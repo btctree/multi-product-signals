@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-30 23:25 UTC",
- "netliq": 210320,
+ "updated": "2026-11-30 23:35 UTC",
+ "netliq": 210334,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 5321,
@@ -36,7 +36,7 @@
    "avg_cost": 46.7785,
    "ccy": "USD",
    "entry": 47.77,
-   "stop": 42.428732499999995
+   "stop": 42.585606
   },
   {
    "symbol": "ALLE",
@@ -45,7 +45,7 @@
    "avg_cost": 184.6133,
    "ccy": "USD",
    "entry": 183.61,
-   "stop": 183.306594
+   "stop": 183.40805999999998
   },
   {
    "symbol": "COP",
@@ -63,7 +63,7 @@
    "avg_cost": 690.51,
    "ccy": "USD",
    "entry": 691.33,
-   "stop": 626.1857885000001
+   "stop": 628.1867425
   },
   {
    "symbol": "HAS",
@@ -99,7 +99,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 306.05216
+   "stop": 306.163434
   },
   {
    "symbol": "WKL.AS",
@@ -108,7 +108,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 80.25451199999999
+   "stop": 80.3349035
   },
   {
    "symbol": "MSFT",
@@ -126,7 +126,7 @@
    "avg_cost": 202.9286,
    "ccy": "EUR",
    "entry": 201.5,
-   "stop": 181.335856
+   "stop": 181.576152
   },
   {
    "symbol": "4661.T",
@@ -1280,9 +1280,9 @@
   }
  ],
  "config": {
-  "at": "2026-11-30 10:00 UTC",
+  "at": "2026-11-30 23:35 UTC",
   "dry": false,
-  "commit": "59c41bcbfb60",
+  "commit": "6736666fea3a",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1312,25 +1312,25 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-11-30 10:00 UTC",
+  "at": "2026-11-30 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7297.49,
-    "sma100": 7605.41,
-    "pct_vs_sma100": -4.05,
+    "close": 7344.73,
+    "sma100": 7603.42,
+    "pct_vs_sma100": -3.4,
     "below": true,
-    "bar": "2026-11-27"
+    "bar": "2026-11-30"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22694.77,
-    "sma100": 24545.44,
-    "pct_vs_sma100": -7.54,
+    "close": 22902.43,
+    "sma100": 24534.17,
+    "pct_vs_sma100": -6.65,
     "below": true,
-    "bar": "2026-11-27"
+    "bar": "2026-11-30"
    },
    "JP": {
     "index": "^N225",
@@ -1344,11 +1344,11 @@
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6089.2,
-    "sma100": 6286.8,
-    "pct_vs_sma100": -3.14,
+    "close": 6092.09,
+    "sma100": 6285.01,
+    "pct_vs_sma100": -3.07,
     "below": true,
-    "bar": "2026-11-27"
+    "bar": "2026-11-30"
    }
   },
   "would_have_skipped": [
@@ -1464,19 +1464,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-11-30 10:00 UTC",
+  "at": "2026-11-30 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-11-27",
+  "evening": true,
+  "close_through": "2026-11-30",
   "first_day": "2026-07-20",
-  "netliq": 210661,
+  "netliq": 210334,
   "peak": 230661,
   "peak_wealth": 238915,
   "peak_date": "2026-10-13",
   "line": 212208,
-  "fall_pct": 8.67,
+  "fall_pct": 8.81,
   "would_block": true,
   "block_start": "2026-11-05",
   "block_end": "2026-12-02",
