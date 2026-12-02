@@ -1,28 +1,64 @@
 {
- "generated": "2026-12-01 23:35 UTC",
+ "generated": "2026-12-02 10:01 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 50,
-   "proceeds_gbp": 47474.0,
-   "gains_gbp": 1993.65,
+   "disposals": 51,
+   "proceeds_gbp": 49212.47,
+   "gains_gbp": 2228.19,
    "losses_gbp": 1733.67,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 64421.05,
-   "all_gains_gbp": 2547.03,
+   "all_proceeds_gbp": 66159.52,
+   "all_gains_gbp": 2781.57,
    "all_losses_gbp": 3584.63,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 50,
+   "in_gains": 51,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": 259.98,
-   "all_net_gain_gbp": -1037.6
+   "net_gain_gbp": 494.52,
+   "all_net_gain_gbp": -803.06
   }
  },
  "disposals": [
+  {
+   "symbol": "4661",
+   "name": "",
+   "ccy": "JPY",
+   "date": "2026-12-02",
+   "tax_year": "2026/27",
+   "qty": 100.0,
+   "price_local": 3650.0,
+   "proceeds_local": 365000.0,
+   "gbp_rate": 0.00476293,
+   "proceeds_gbp": 1738.47,
+   "sell_fee_gbp": 1.39,
+   "cost_gbp": 1502.54,
+   "gain_gbp": 234.54,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 100.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1502.54,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-02",
+   "fills": 1
+  },
   {
    "symbol": "5301",
    "name": "",
@@ -1912,12 +1948,6 @@
    "estimated": false
   },
   {
-   "symbol": "4661",
-   "qty": 100.0,
-   "cost_gbp": 1502.54,
-   "estimated": false
-  },
-  {
    "symbol": "ACN",
    "qty": 6.0,
    "cost_gbp": 1114.79,
@@ -2658,6 +2688,23 @@
  "dividends": {
   "payments": [
    {
+    "date": "2026-12-01",
+    "tax_year": "2026/27",
+    "symbol": "COP",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 11.16,
+    "wht_local": 3.35,
+    "net_local": 7.81,
+    "gbp_rate": 0.76596,
+    "gross_gbp": 8.55,
+    "wht_gbp": 2.57,
+    "net_gbp": 5.98,
+    "wht_pct": 30.0,
+    "estimated": false,
+    "description": "COP(US20825C1045) CASH DIVIDEND USD 0.93 PER SHARE (Ordinary Dividend)"
+   },
+   {
     "date": "2026-10-28",
     "tax_year": "2026/27",
     "symbol": "NTAP",
@@ -3020,10 +3067,10 @@
     "above_allowance_gbp": 0.0
    },
    "2026/27": {
-    "payments": 8,
-    "gross_gbp": 55.89,
-    "wht_gbp": 16.11,
-    "net_gbp": 39.78,
+    "payments": 9,
+    "gross_gbp": 64.44,
+    "wht_gbp": 18.68,
+    "net_gbp": 45.76,
     "excluded_estimated": 0,
     "has_pil": false,
     "allowance_gbp": 500.0,
