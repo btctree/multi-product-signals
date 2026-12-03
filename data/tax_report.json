@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-03 23:20 UTC",
+ "generated": "2026-12-03 23:35 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -2683,6 +2683,15 @@
    "ccy": "HKD",
    "gbp_value": 1.53,
    "side": "SLD"
+  },
+  {
+   "date": "2026-12-03",
+   "symbol": "USD",
+   "qty": 1926.0,
+   "price": 160.905,
+   "ccy": "JPY",
+   "gbp_value": 1485.33,
+   "side": "BOT"
   }
  ],
  "dividends": {
