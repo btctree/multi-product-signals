@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-04 23:25 UTC",
- "netliq": 211626,
+ "updated": "2026-12-04 23:35 UTC",
+ "netliq": 211632,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 98,
@@ -17,7 +17,7 @@
    "avg_cost": 245.1267,
    "ccy": "USD",
    "entry": 247.7,
-   "stop": 217.98
+   "stop": 219.109454
   },
   {
    "symbol": "REGN",
@@ -26,7 +26,7 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 943.966478
+   "stop": 962.490568
   },
   {
    "symbol": "CRWD",
@@ -71,7 +71,7 @@
    "avg_cost": 690.51,
    "ccy": "USD",
    "entry": 691.33,
-   "stop": 634.4955635
+   "stop": 638.6944535
   },
   {
    "symbol": "HAS",
@@ -89,7 +89,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 134.61295099999998
+   "stop": 136.180952
   },
   {
    "symbol": "CRL",
@@ -98,7 +98,7 @@
    "avg_cost": 332.4,
    "ccy": "USD",
    "entry": 332.16,
-   "stop": 330.865966
+   "stop": 332.60895800000003
   },
   {
    "symbol": "ADP",
@@ -107,7 +107,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 306.634644
+   "stop": 306.809208
   },
   {
    "symbol": "WKL.AS",
@@ -116,7 +116,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 84.926906
+   "stop": 87.124528
   },
   {
    "symbol": "MSFT",
@@ -143,21 +143,10 @@
    "avg_cost": 1049.8392,
    "ccy": "JPY",
    "entry": 1072.0,
-   "stop": 1069.859828
+   "stop": 1147.512698
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-03 11:03 UTC",
-   "action": "SELL",
-   "qty": 54.0,
-   "symbol": "BEN",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 33.17",
-   "status": "ok",
-   "error": ""
-  },
   {
    "time": "2026-09-03 11:03 UTC",
    "action": "SELL",
@@ -1277,12 +1266,23 @@
    "status": "sent",
    "error": "",
    "shadow": "market filter would have skipped"
+  },
+  {
+   "time": "2026-12-04 23:35 UTC",
+   "action": "SELL",
+   "qty": 4.0,
+   "symbol": "MSFT",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 455.92",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-12-04 10:00 UTC",
+  "at": "2026-12-04 23:35 UTC",
   "dry": false,
-  "commit": "c85beb42c545",
+  "commit": "b50cbd0076c2",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1312,43 +1312,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-04 10:00 UTC",
+  "at": "2026-12-04 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7405.98,
-    "sma100": 7599.19,
-    "pct_vs_sma100": -2.54,
+    "close": 7297.07,
+    "sma100": 7596.44,
+    "pct_vs_sma100": -3.94,
     "below": true,
-    "bar": "2026-12-03"
+    "bar": "2026-12-04"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22536.62,
-    "sma100": 24486.88,
-    "pct_vs_sma100": -7.96,
+    "close": 22272.52,
+    "sma100": 24462.79,
+    "pct_vs_sma100": -8.95,
     "below": true,
-    "bar": "2026-12-03"
+    "bar": "2026-12-04"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 61609.9,
-    "sma100": 64499.52,
-    "pct_vs_sma100": -4.48,
+    "close": 59944.73,
+    "sma100": 64416.4,
+    "pct_vs_sma100": -6.94,
     "below": true,
-    "bar": "2026-12-03"
+    "bar": "2026-12-04"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6221.01,
-    "sma100": 6282.41,
-    "pct_vs_sma100": -0.98,
+    "close": 6201.54,
+    "sma100": 6282.11,
+    "pct_vs_sma100": -1.28,
     "below": true,
-    "bar": "2026-12-03"
+    "bar": "2026-12-04"
    }
   },
   "would_have_skipped": [
@@ -1470,19 +1470,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-04 10:00 UTC",
+  "at": "2026-12-04 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-03",
+  "evening": true,
+  "close_through": "2026-12-04",
   "first_day": "2026-07-20",
-  "netliq": 210840,
-  "peak": 211133,
-  "peak_wealth": 219387,
-  "peak_date": "2026-12-02",
-  "line": 194242,
-  "fall_pct": 0.14,
+  "netliq": 211632,
+  "peak": 211632,
+  "peak_wealth": 219886,
+  "peak_date": "2026-12-04",
+  "line": 194702,
+  "fall_pct": 0.0,
   "would_block": false,
   "block_start": null,
   "block_end": null,
