@@ -1,11 +1,10 @@
 {
- "updated": "2026-12-04 14:25 UTC",
- "netliq": 211738,
+ "updated": "2026-12-04 15:25 UTC",
+ "netliq": 212264,
  "base_ccy": "HKD",
  "cash": {
-  "JPY": 59804,
-  "EUR": 31,
-  "USD": 1939
+  "JPY": 98,
+  "USD": 441
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -28,6 +27,15 @@
    "ccy": "USD",
    "entry": 923.34,
    "stop": 943.966478
+  },
+  {
+   "symbol": "CRWD",
+   "ib_symbol": "CRWD",
+   "qty": 7.0,
+   "avg_cost": 271.6429,
+   "ccy": "USD",
+   "entry": 271.62,
+   "stop": 239.03
   },
   {
    "symbol": "APA",
