@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-05 00:40 UTC",
- "netliq": 211484,
+ "updated": "2026-12-05 01:25 UTC",
+ "netliq": 211482,
  "base_ccy": "HKD",
  "cash": {
-  "JPY": 98,
-  "USD": 441
+  "HKD": 9,
+  "USD": 440
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
