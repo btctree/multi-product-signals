@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-06 23:25 UTC",
- "netliq": 211508,
+ "updated": "2026-12-06 23:35 UTC",
+ "netliq": 211503,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 9,
@@ -1280,9 +1280,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-06 10:00 UTC",
+  "at": "2026-12-06 23:35 UTC",
   "dry": false,
-  "commit": "411b18efb1fb",
+  "commit": "b519b2d77983",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1312,7 +1312,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-06 10:00 UTC",
+  "at": "2026-12-06 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1470,19 +1470,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-06 10:00 UTC",
+  "at": "2026-12-06 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
   "evening": false,
   "close_through": "2026-12-04",
   "first_day": "2026-07-20",
-  "netliq": 211482,
+  "netliq": 211503,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 0.07,
+  "fall_pct": 0.06,
   "would_block": false,
   "block_start": null,
   "block_end": null,
