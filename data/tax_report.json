@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05 23:35 UTC",
+ "generated": "2026-12-06 10:00 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -1576,7 +1576,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-06",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1684,7 +1684,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-06",
+   "provisional_until": null,
    "fills": 1
   },
   {
