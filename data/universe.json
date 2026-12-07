@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06",
+  "updated": "2026-12-07",
   "tickers": [
     "TXN",
     "WMT",
@@ -2857,7 +2857,7 @@
   "nodata_strikes": {
     "EA": 4,
     "WBD": 4,
-    "AES": 3,
-    "TECH": 3
+    "AES": 4,
+    "TECH": 4
   }
 }
