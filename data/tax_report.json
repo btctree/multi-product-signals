@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-07 14:30 UTC",
+ "generated": "2026-12-07 15:40 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -2773,6 +2773,33 @@
    "ccy": "HKD",
    "gbp_value": 0.44,
    "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 0.01,
+   "price": 7.83779,
+   "ccy": "HKD",
+   "gbp_value": 0.01,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 1.0,
+   "price": 160.347,
+   "ccy": "JPY",
+   "gbp_value": 0.77,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 1.0,
+   "price": 160.223,
+   "ccy": "JPY",
+   "gbp_value": 0.77,
+   "side": "SLD"
   }
  ],
  "dividends": {
