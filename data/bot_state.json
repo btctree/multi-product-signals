@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-07 09:25 UTC",
- "netliq": 213199,
+ "updated": "2026-12-07 10:00 UTC",
+ "netliq": 213299,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 9,
@@ -143,7 +143,7 @@
    "avg_cost": 1049.8392,
    "ccy": "JPY",
    "entry": 1072.0,
-   "stop": 1147.512698
+   "stop": 1153.690362
   }
  ],
  "activity": [
@@ -1280,9 +1280,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-06 23:35 UTC",
+  "at": "2026-12-07 10:00 UTC",
   "dry": false,
-  "commit": "b519b2d77983",
+  "commit": "1587a8b4ef0c",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1312,7 +1312,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-06 23:35 UTC",
+  "at": "2026-12-07 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1335,11 +1335,11 @@
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 59944.73,
-    "sma100": 64416.4,
-    "pct_vs_sma100": -6.94,
+    "close": 59623.36,
+    "sma100": 64344.44,
+    "pct_vs_sma100": -7.34,
     "below": true,
-    "bar": "2026-12-04"
+    "bar": "2026-12-07"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1470,19 +1470,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-06 23:35 UTC",
+  "at": "2026-12-07 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
   "evening": false,
   "close_through": "2026-12-04",
   "first_day": "2026-07-20",
-  "netliq": 211503,
+  "netliq": 213299,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 0.06,
+  "fall_pct": -0.79,
   "would_block": false,
   "block_start": null,
   "block_end": null,
