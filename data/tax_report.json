@@ -1,25 +1,25 @@
 {
- "generated": "2026-12-07 10:40 UTC",
+ "generated": "2026-12-07 14:30 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 51,
-   "proceeds_gbp": 49212.47,
+   "disposals": 52,
+   "proceeds_gbp": 50618.57,
    "gains_gbp": 2228.19,
-   "losses_gbp": 1911.33,
+   "losses_gbp": 2060.54,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 66159.52,
+   "all_proceeds_gbp": 67565.62,
    "all_gains_gbp": 2781.57,
-   "all_losses_gbp": 3762.29,
+   "all_losses_gbp": 3911.5,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 51,
+   "in_gains": 52,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": 316.86,
-   "all_net_gain_gbp": -980.72
+   "net_gain_gbp": 167.65,
+   "all_net_gain_gbp": -1129.93
   }
  },
  "disposals": [
@@ -1112,6 +1112,42 @@
    "fills": 1
   },
   {
+   "symbol": "MSFT",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-07",
+   "tax_year": "2026/27",
+   "qty": 4.0,
+   "price_local": 456.5,
+   "proceeds_local": 1826.0,
+   "gbp_rate": 0.77004524,
+   "proceeds_gbp": 1406.1,
+   "sell_fee_gbp": 0.8,
+   "cost_gbp": 1554.51,
+   "gain_gbp": -149.21,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 4.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1554.51,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-07",
+   "fills": 1
+  },
+  {
    "symbol": "NTAP",
    "name": "",
    "ccy": "USD",
@@ -1996,12 +2032,6 @@
    "estimated": false
   },
   {
-   "symbol": "MSFT",
-   "qty": 4.0,
-   "cost_gbp": 1554.51,
-   "estimated": false
-  },
-  {
    "symbol": "REGN",
    "qty": 1.0,
    "cost_gbp": 709.02,
@@ -2733,6 +2763,15 @@
    "price": 160.786,
    "ccy": "JPY",
    "gbp_value": 285.67,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 0.57,
+   "price": 7.83784,
+   "ccy": "HKD",
+   "gbp_value": 0.44,
    "side": "BOT"
   }
  ],

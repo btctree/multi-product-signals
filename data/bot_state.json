@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-07 14:25 UTC",
- "netliq": 212517,
+ "updated": "2026-12-07 14:30 UTC",
+ "netliq": 212947,
  "base_ccy": "HKD",
  "cash": {
-  "HKD": 9,
-  "USD": 440
+  "HKD": 5,
+  "USD": 2266
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -117,15 +117,6 @@
    "ccy": "EUR",
    "entry": 85.66,
    "stop": 87.124528
-  },
-  {
-   "symbol": "MSFT",
-   "ib_symbol": "MSFT",
-   "qty": 4.0,
-   "avg_cost": 511.08,
-   "ccy": "USD",
-   "entry": 508.29,
-   "stop": 455.92
   },
   {
    "symbol": "SAP.DE",
