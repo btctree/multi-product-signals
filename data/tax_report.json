@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-08 16:30 UTC",
+ "generated": "2026-12-08 23:35 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -2799,6 +2799,15 @@
    "price": 160.223,
    "ccy": "JPY",
    "gbp_value": 0.77,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-08",
+   "symbol": "USD",
+   "qty": 2190.0,
+   "price": 160.74,
+   "ccy": "JPY",
+   "gbp_value": 1682.74,
    "side": "SLD"
   }
  ],

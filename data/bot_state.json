@@ -1,10 +1,11 @@
 {
- "updated": "2026-12-08 23:25 UTC",
- "netliq": 210942,
+ "updated": "2026-12-08 23:35 UTC",
+ "netliq": 210978,
  "base_ccy": "HKD",
  "cash": {
-  "HKD": 9,
-  "USD": 2265
+  "HKD": -7,
+  "JPY": 352021,
+  "USD": 75
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -26,7 +27,7 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 979.894106
+   "stop": 1003.7238140000001
   },
   {
    "symbol": "CRWD",
@@ -71,7 +72,7 @@
    "avg_cost": 690.51,
    "ccy": "USD",
    "entry": 691.33,
-   "stop": 643.189741
+   "stop": 649.7270225
   },
   {
    "symbol": "HAS",
@@ -89,7 +90,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 136.847135
+   "stop": 137.496539
   },
   {
    "symbol": "CRL",
@@ -107,7 +108,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 307.170084
+   "stop": 308.832222
   },
   {
    "symbol": "WKL.AS",
@@ -116,7 +117,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 87.862776
+   "stop": 88.77972
   },
   {
    "symbol": "SAP.DE",
@@ -138,28 +139,6 @@
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-03 11:03 UTC",
-   "action": "SELL",
-   "qty": 5.0,
-   "symbol": "PANW",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 350.01",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-03 23:35 UTC",
-   "action": "BUY",
-   "qty": 100,
-   "symbol": "7733",
-   "limit": 2078,
-   "ccy": "JPY",
-   "reason": "entry signal, score 65",
-   "status": "REJECTED",
-   "error": "unrecognised order question 3efa2ea9-6d5c-413c-a616-ca7c2500e25e declined: The following order \"BUY 100 7733 TSEJ @ 2078.0\" price exceeds \nthe Percentage constr"
-  },
   {
    "time": "2026-09-04 23:35 UTC",
    "action": "FX SELL",
@@ -1268,12 +1247,35 @@
    "reason": "trailing stop 455.92",
    "status": "sent",
    "error": ""
+  },
+  {
+   "time": "2026-12-08 23:35 UTC",
+   "action": "FX SELL",
+   "qty": 2190,
+   "symbol": "USD.JPY",
+   "limit": "MKT",
+   "ccy": "JPY",
+   "reason": "USD->JPY",
+   "status": "filled",
+   "error": ""
+  },
+  {
+   "time": "2026-12-08 23:35 UTC",
+   "action": "BUY",
+   "qty": 100,
+   "symbol": "9843",
+   "limit": 3470,
+   "ccy": "JPY",
+   "reason": "entry signal E, score 88",
+   "status": "sent",
+   "error": "",
+   "shadow": "market filter would have skipped"
   }
  ],
  "config": {
-  "at": "2026-12-08 10:00 UTC",
+  "at": "2026-12-08 23:35 UTC",
   "dry": false,
-  "commit": "1b89a49d5508",
+  "commit": "ebb7cf2e06db",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1303,43 +1305,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-08 10:00 UTC",
+  "at": "2026-12-08 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7222.54,
-    "sma100": 7593.33,
-    "pct_vs_sma100": -4.88,
+    "close": 7257.08,
+    "sma100": 7591.32,
+    "pct_vs_sma100": -4.4,
     "below": true,
-    "bar": "2026-12-07"
+    "bar": "2026-12-08"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22351.86,
-    "sma100": 24436.23,
-    "pct_vs_sma100": -8.53,
+    "close": 22552.78,
+    "sma100": 24416.13,
+    "pct_vs_sma100": -7.63,
     "below": true,
-    "bar": "2026-12-07"
+    "bar": "2026-12-08"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 59623.36,
-    "sma100": 64344.44,
-    "pct_vs_sma100": -7.34,
+    "close": 60012.33,
+    "sma100": 64267.13,
+    "pct_vs_sma100": -6.62,
     "below": true,
-    "bar": "2026-12-07"
+    "bar": "2026-12-08"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6188.39,
-    "sma100": 6281.72,
-    "pct_vs_sma100": -1.49,
+    "close": 6173.87,
+    "sma100": 6280.61,
+    "pct_vs_sma100": -1.7,
     "below": true,
-    "bar": "2026-12-07"
+    "bar": "2026-12-08"
    }
   },
   "would_have_skipped": [
@@ -1456,24 +1458,30 @@
     "symbol": "CRWD",
     "market": "US",
     "pct": -2.54
+   },
+   {
+    "time": "2026-12-08 23:35 UTC",
+    "symbol": "9843.T",
+    "market": "JP",
+    "pct": -6.62
    }
   ]
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-08 10:00 UTC",
+  "at": "2026-12-08 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-07",
+  "evening": true,
+  "close_through": "2026-12-08",
   "first_day": "2026-07-20",
-  "netliq": 209407,
+  "netliq": 210978,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 1.05,
+  "fall_pct": 0.31,
   "would_block": false,
   "block_start": null,
   "block_end": null,
