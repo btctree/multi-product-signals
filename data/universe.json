@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "tickers": [
     "TXN",
     "WMT",
@@ -335,7 +335,6 @@
     "ETHA",
     "MMM",
     "AOS",
-    "AES",
     "AFL",
     "A",
     "APD",
@@ -382,7 +381,6 @@
     "BAX",
     "BDX",
     "BBY",
-    "TECH",
     "BIIB",
     "BLK",
     "BX",
@@ -2036,6 +2034,14 @@
       "tickers": [
         "3401.T"
       ]
+    },
+    {
+      "date": "2026-12-08",
+      "tickers": [
+        "AES",
+        "TECH"
+      ],
+      "via": "no Yahoo data 5 days running (delisted/renamed?)"
     }
   ],
   "add_reasons": {
@@ -2856,8 +2862,6 @@
   "lowvol_strikes": {},
   "nodata_strikes": {
     "EA": 4,
-    "WBD": 4,
-    "AES": 4,
-    "TECH": 4
+    "WBD": 4
   }
 }
