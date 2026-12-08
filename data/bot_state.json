@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-08 09:25 UTC",
- "netliq": 209611,
+ "updated": "2026-12-08 10:00 UTC",
+ "netliq": 209407,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 9,
@@ -26,7 +26,7 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 979.8933900000001
+   "stop": 979.894106
   },
   {
    "symbol": "CRWD",
@@ -107,7 +107,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 307.169726
+   "stop": 307.170084
   },
   {
    "symbol": "WKL.AS",
@@ -1271,9 +1271,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-07 23:35 UTC",
+  "at": "2026-12-08 10:00 UTC",
   "dry": false,
-  "commit": "55d876b60f49",
+  "commit": "1b89a49d5508",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1303,7 +1303,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-07 23:35 UTC",
+  "at": "2026-12-08 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1461,19 +1461,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-07 23:35 UTC",
+  "at": "2026-12-08 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-07",
   "first_day": "2026-07-20",
-  "netliq": 209945,
+  "netliq": 209407,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 0.79,
+  "fall_pct": 1.05,
   "would_block": false,
   "block_start": null,
   "block_end": null,
