@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-08 23:35 UTC",
+ "generated": "2026-12-09 08:40 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -1984,6 +1984,12 @@
    "estimated": false
   },
   {
+   "symbol": "9843",
+   "qty": 100.0,
+   "cost_gbp": 1653.99,
+   "estimated": false
+  },
+  {
    "symbol": "ACN",
    "qty": 6.0,
    "cost_gbp": 1114.79,
@@ -2808,6 +2814,24 @@
    "price": 160.74,
    "ccy": "JPY",
    "gbp_value": 1682.74,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-09",
+   "symbol": "USD",
+   "qty": 2.0,
+   "price": 160.908,
+   "ccy": "JPY",
+   "gbp_value": 1.53,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-09",
+   "symbol": "USD",
+   "qty": 0.85,
+   "price": 7.82878,
+   "ccy": "HKD",
+   "gbp_value": 0.65,
    "side": "SLD"
   }
  ],
