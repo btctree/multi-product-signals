@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-08 23:35 UTC",
- "netliq": 210978,
+ "updated": "2026-12-09 00:25 UTC",
+ "netliq": 211018,
  "base_ccy": "HKD",
  "cash": {
   "HKD": -7,
-  "JPY": 352021,
+  "JPY": 4743,
   "USD": 75
  },
  "excluded_cash": 0,
@@ -46,6 +46,15 @@
    "ccy": "USD",
    "entry": 47.77,
    "stop": 42.673424499999996
+  },
+  {
+   "symbol": "9843.T",
+   "ib_symbol": "9843",
+   "qty": 100.0,
+   "avg_cost": 3472.776,
+   "ccy": "JPY",
+   "entry": 3452.0,
+   "stop": 3037.76
   },
   {
    "symbol": "ALLE",
