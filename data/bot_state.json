@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-10 09:25 UTC",
- "netliq": 210055,
+ "updated": "2026-12-10 10:00 UTC",
+ "netliq": 210060,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -54,7 +54,7 @@
    "avg_cost": 3472.776,
    "ccy": "JPY",
    "entry": 3452.0,
-   "stop": 3056.188161
+   "stop": 3154.7461475
   },
   {
    "symbol": "ALLE",
@@ -117,7 +117,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 309.24395799999996
+   "stop": 309.244102
   },
   {
    "symbol": "WKL.AS",
@@ -1282,9 +1282,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-09 23:35 UTC",
+  "at": "2026-12-10 10:00 UTC",
   "dry": false,
-  "commit": "fa421dc6dba0",
+  "commit": "019f298ca67c",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1314,7 +1314,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-09 23:35 UTC",
+  "at": "2026-12-10 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1337,11 +1337,11 @@
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 59354.99,
-    "sma100": 64175.1,
-    "pct_vs_sma100": -7.51,
+    "close": 59814.04,
+    "sma100": 64100.81,
+    "pct_vs_sma100": -6.69,
     "below": true,
-    "bar": "2026-12-09"
+    "bar": "2026-12-10"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1478,19 +1478,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-09 23:35 UTC",
+  "at": "2026-12-10 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-09",
   "first_day": "2026-07-20",
-  "netliq": 209917,
+  "netliq": 210060,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 0.81,
+  "fall_pct": 0.74,
   "would_block": false,
   "block_start": null,
   "block_end": null,
