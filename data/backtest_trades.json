@@ -574,7 +574,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-08-20",
   "exit_date": "2026-09-03",
-  "entry_px": 53.2154,
+  "entry_px": 53.0237,
   "ret_pct": -14.05,
   "hold_days": 9,
   "reason": "trail"
@@ -864,7 +864,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-05-21",
   "exit_date": "2026-06-26",
-  "entry_px": 1834.149,
+  "entry_px": 1834.1491,
   "ret_pct": 1.75,
   "hold_days": 23,
   "reason": "trail"
@@ -1104,7 +1104,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-24",
   "exit_date": "2026-05-13",
-  "entry_px": 2537.2935,
+  "entry_px": 2537.2932,
   "ret_pct": 23.61,
   "hold_days": 31,
   "reason": "trail(gap)"
@@ -1204,7 +1204,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-09",
   "exit_date": "2026-04-23",
-  "entry_px": 16526.2929,
+  "entry_px": 16526.291,
   "ret_pct": -7.48,
   "hold_days": 31,
   "reason": "trail"
@@ -1244,7 +1244,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-03",
   "exit_date": "2026-04-10",
-  "entry_px": 3400.0686,
+  "entry_px": 3400.0683,
   "ret_pct": -1.44,
   "hold_days": 26,
   "reason": "trail(gap)"
@@ -1324,7 +1324,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-12-09",
   "exit_date": "2026-03-10",
-  "entry_px": 482.6684,
+  "entry_px": 482.6685,
   "ret_pct": 11.86,
   "hold_days": 60,
   "reason": "time"
@@ -1334,7 +1334,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-05",
   "exit_date": "2026-03-09",
-  "entry_px": 3339.2786,
+  "entry_px": 3339.2784,
   "ret_pct": -14.52,
   "hold_days": 1,
   "reason": "trail"
@@ -1395,7 +1395,7 @@
   "entry_date": "2026-02-17",
   "exit_date": "2026-03-04",
   "entry_px": 16638.088,
-  "ret_pct": 11.03,
+  "ret_pct": 11.04,
   "hold_days": 9,
   "reason": "trail"
  },
@@ -1484,7 +1484,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-01-21",
   "exit_date": "2026-02-13",
-  "entry_px": 15301.4021,
+  "entry_px": 15301.4012,
   "ret_pct": 10.65,
   "hold_days": 15,
   "reason": "trail"
@@ -1674,7 +1674,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-11-18",
   "exit_date": "2025-12-17",
-  "entry_px": 165.0852,
+  "entry_px": 165.0851,
   "ret_pct": 14.01,
   "hold_days": 19,
   "reason": "trail"
@@ -1684,7 +1684,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-11-21",
   "exit_date": "2025-12-17",
-  "entry_px": 336.4619,
+  "entry_px": 336.462,
   "ret_pct": 4.1,
   "hold_days": 16,
   "reason": "trail"
@@ -1914,7 +1914,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-10-23",
   "exit_date": "2025-11-04",
-  "entry_px": 789.063,
+  "entry_px": 789.0629,
   "ret_pct": 16.96,
   "hold_days": 7,
   "reason": "trail"
