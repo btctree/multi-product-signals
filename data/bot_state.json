@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-10 23:25 UTC",
- "netliq": 205556,
+ "updated": "2026-12-10 23:35 UTC",
+ "netliq": 205503,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -27,7 +27,7 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 1004.0249680000001
+   "stop": 1005.223172
   },
   {
    "symbol": "CRWD",
@@ -99,7 +99,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 137.5934015
+   "stop": 137.7683945
   },
   {
    "symbol": "CRL",
@@ -126,7 +126,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 89.91116799999999
+   "stop": 89.983228
   },
   {
    "symbol": "SAP.DE",
@@ -148,39 +148,6 @@
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-04 23:35 UTC",
-   "action": "FX SELL",
-   "qty": 1847,
-   "symbol": "USD.JPY",
-   "limit": "MKT",
-   "ccy": "JPY",
-   "reason": "USD->JPY",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-04 23:35 UTC",
-   "action": "FX SELL",
-   "qty": 1847,
-   "symbol": "USD.JPY",
-   "limit": "MKT",
-   "ccy": "JPY",
-   "reason": "USD->JPY",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-04 23:35 UTC",
-   "action": "FX SELL",
-   "qty": 1847,
-   "symbol": "USD.JPY",
-   "limit": "MKT",
-   "ccy": "JPY",
-   "reason": "USD->JPY",
-   "status": "ok",
-   "error": ""
-  },
   {
    "time": "2026-09-04 23:36 UTC",
    "action": "BUY",
@@ -1279,12 +1246,45 @@
    "status": "sent",
    "error": "",
    "shadow": "market filter would have skipped"
+  },
+  {
+   "time": "2026-12-10 23:35 UTC",
+   "action": "SELL",
+   "qty": 7.0,
+   "symbol": "CRWD",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 239.03",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-10 23:35 UTC",
+   "action": "SELL",
+   "qty": 12.0,
+   "symbol": "ALLE",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 184.45",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-10 23:35 UTC",
+   "action": "SELL",
+   "qty": 4.0,
+   "symbol": "CRL",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 332.61",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-12-10 10:00 UTC",
+  "at": "2026-12-10 23:35 UTC",
   "dry": false,
-  "commit": "019f298ca67c",
+  "commit": "77c4bc479862",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1314,25 +1314,25 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-10 10:00 UTC",
+  "at": "2026-12-10 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7258.07,
-    "sma100": 7589.47,
-    "pct_vs_sma100": -4.37,
+    "close": 7046.57,
+    "sma100": 7584.84,
+    "pct_vs_sma100": -7.1,
     "below": true,
-    "bar": "2026-12-09"
+    "bar": "2026-12-10"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22443.29,
-    "sma100": 24389.13,
-    "pct_vs_sma100": -7.98,
+    "close": 22424.43,
+    "sma100": 24362.06,
+    "pct_vs_sma100": -7.95,
     "below": true,
-    "bar": "2026-12-09"
+    "bar": "2026-12-10"
    },
    "JP": {
     "index": "^N225",
@@ -1346,11 +1346,11 @@
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6210.3,
-    "sma100": 6279.54,
-    "pct_vs_sma100": -1.1,
+    "close": 6120.96,
+    "sma100": 6278.65,
+    "pct_vs_sma100": -2.51,
     "below": true,
-    "bar": "2026-12-09"
+    "bar": "2026-12-10"
    }
   },
   "would_have_skipped": [
@@ -1478,19 +1478,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-10 10:00 UTC",
+  "at": "2026-12-10 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-09",
+  "evening": true,
+  "close_through": "2026-12-10",
   "first_day": "2026-07-20",
-  "netliq": 210060,
+  "netliq": 205503,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 0.74,
+  "fall_pct": 2.89,
   "would_block": false,
   "block_start": null,
   "block_end": null,
