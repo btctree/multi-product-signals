@@ -1,11 +1,11 @@
 {
- "updated": "2026-12-11 14:25 UTC",
- "netliq": 203203,
+ "updated": "2026-12-11 15:25 UTC",
+ "netliq": 201794,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
   "JPY": 5021,
-  "USD": 73
+  "USD": 5221
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -30,15 +30,6 @@
    "stop": 1005.223172
   },
   {
-   "symbol": "CRWD",
-   "ib_symbol": "CRWD",
-   "qty": 7.0,
-   "avg_cost": 271.6429,
-   "ccy": "USD",
-   "entry": 271.62,
-   "stop": 239.03
-  },
-  {
    "symbol": "APA",
    "ib_symbol": "APA",
    "qty": 54.0,
@@ -55,15 +46,6 @@
    "ccy": "JPY",
    "entry": 3452.0,
    "stop": 3154.7461475
-  },
-  {
-   "symbol": "ALLE",
-   "ib_symbol": "ALLE",
-   "qty": 12.0,
-   "avg_cost": 184.6133,
-   "ccy": "USD",
-   "entry": 183.61,
-   "stop": 184.445906
   },
   {
    "symbol": "COP",
@@ -100,15 +82,6 @@
    "ccy": "USD",
    "entry": 148.85,
    "stop": 137.7683945
-  },
-  {
-   "symbol": "CRL",
-   "ib_symbol": "CRL",
-   "qty": 4.0,
-   "avg_cost": 332.4,
-   "ccy": "USD",
-   "entry": 332.16,
-   "stop": 332.60895800000003
   },
   {
    "symbol": "ADP",
