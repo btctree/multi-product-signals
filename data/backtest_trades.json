@@ -1,5 +1,35 @@
 [
  {
+  "sym": "APA",
+  "sleeve": "DIP",
+  "entry_date": "2026-11-04",
+  "exit_date": "2026-12-11",
+  "entry_px": 46.73,
+  "ret_pct": -12.46,
+  "hold_days": 25,
+  "reason": "trail(gap)"
+ },
+ {
+  "sym": "COP",
+  "sleeve": "DIP",
+  "entry_date": "2026-11-05",
+  "exit_date": "2026-12-11",
+  "entry_px": 138.8067,
+  "ret_pct": -7.22,
+  "hold_days": 24,
+  "reason": "trail(gap)"
+ },
+ {
+  "sym": "CRL",
+  "sleeve": "DIP",
+  "entry_date": "2026-11-03",
+  "exit_date": "2026-12-10",
+  "entry_px": 339.88,
+  "ret_pct": -2.24,
+  "hold_days": 25,
+  "reason": "trail"
+ },
+ {
   "sym": "1997.HK",
   "sleeve": "DIP",
   "entry_date": "2026-11-16",
@@ -1164,7 +1194,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-03",
   "exit_date": "2026-04-28",
-  "entry_px": 222.7525,
+  "entry_px": 222.7524,
   "ret_pct": 12.01,
   "hold_days": 38,
   "reason": "trail"
@@ -1204,7 +1234,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-09",
   "exit_date": "2026-04-23",
-  "entry_px": 16526.291,
+  "entry_px": 16526.2929,
   "ret_pct": -7.48,
   "hold_days": 31,
   "reason": "trail"
@@ -1224,7 +1254,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-10",
   "exit_date": "2026-04-15",
-  "entry_px": 6156.369,
+  "entry_px": 6156.3695,
   "ret_pct": -1.01,
   "hold_days": 24,
   "reason": "trail"
@@ -1264,7 +1294,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-02-09",
   "exit_date": "2026-03-24",
-  "entry_px": 320.3622,
+  "entry_px": 320.3623,
   "ret_pct": -8.07,
   "hold_days": 29,
   "reason": "trail"
@@ -1304,7 +1334,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-09",
   "exit_date": "2026-03-23",
-  "entry_px": 5744.6697,
+  "entry_px": 5744.6692,
   "ret_pct": 0.79,
   "hold_days": 8,
   "reason": "trail"
@@ -1334,7 +1364,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-05",
   "exit_date": "2026-03-09",
-  "entry_px": 3339.2784,
+  "entry_px": 3339.2786,
   "ret_pct": -14.52,
   "hold_days": 1,
   "reason": "trail"
@@ -1344,7 +1374,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-03-05",
   "exit_date": "2026-03-09",
-  "entry_px": 1259.0896,
+  "entry_px": 1259.0898,
   "ret_pct": -12.3,
   "hold_days": 1,
   "reason": "trail"
@@ -1354,7 +1384,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-02-06",
   "exit_date": "2026-03-06",
-  "entry_px": 326.2931,
+  "entry_px": 326.293,
   "ret_pct": -9.68,
   "hold_days": 18,
   "reason": "trail(gap)"
@@ -1395,7 +1425,7 @@
   "entry_date": "2026-02-17",
   "exit_date": "2026-03-04",
   "entry_px": 16638.088,
-  "ret_pct": 11.04,
+  "ret_pct": 11.03,
   "hold_days": 9,
   "reason": "trail"
  },
@@ -1454,7 +1484,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-02-05",
   "exit_date": "2026-02-27",
-  "entry_px": 1135.2648,
+  "entry_px": 1135.2647,
   "ret_pct": 5.19,
   "hold_days": 15,
   "reason": "trail"
@@ -1484,7 +1514,7 @@
   "sleeve": "DIP",
   "entry_date": "2026-01-21",
   "exit_date": "2026-02-13",
-  "entry_px": 15301.4012,
+  "entry_px": 15301.4021,
   "ret_pct": 10.65,
   "hold_days": 15,
   "reason": "trail"
@@ -1614,7 +1644,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-12-15",
   "exit_date": "2026-01-20",
-  "entry_px": 310.4761,
+  "entry_px": 310.476,
   "ret_pct": 2.86,
   "hold_days": 22,
   "reason": "trail(gap)"
@@ -1674,7 +1704,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-11-18",
   "exit_date": "2025-12-17",
-  "entry_px": 165.0851,
+  "entry_px": 165.0852,
   "ret_pct": 14.01,
   "hold_days": 19,
   "reason": "trail"
@@ -1884,7 +1914,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-08-21",
   "exit_date": "2025-11-05",
-  "entry_px": 1835.3783,
+  "entry_px": 1835.3785,
   "ret_pct": 73.22,
   "hold_days": 49,
   "reason": "trail(gap)"
@@ -1914,7 +1944,7 @@
   "sleeve": "DIP",
   "entry_date": "2025-10-23",
   "exit_date": "2025-11-04",
-  "entry_px": 789.0629,
+  "entry_px": 789.063,
   "ret_pct": 16.96,
   "hold_days": 7,
   "reason": "trail"
@@ -1968,35 +1998,5 @@
   "ret_pct": 1.3,
   "hold_days": 3,
   "reason": "regime"
- },
- {
-  "sym": "ETH-USD",
-  "sleeve": "CRY",
-  "entry_date": "2025-10-23",
-  "exit_date": "2025-10-26",
-  "entry_px": 3808.085,
-  "ret_pct": 3.4,
-  "hold_days": 2,
-  "reason": "regime"
- },
- {
-  "sym": "BTC-USD",
-  "sleeve": "CRY",
-  "entry_date": "2025-10-21",
-  "exit_date": "2025-10-24",
-  "entry_px": 110587.6328,
-  "ret_pct": -0.87,
-  "hold_days": 2,
-  "reason": "regime"
- },
- {
-  "sym": "GEV",
-  "sleeve": "DIP",
-  "entry_date": "2025-08-14",
-  "exit_date": "2025-10-22",
-  "entry_px": 625.2137,
-  "ret_pct": -9.5,
-  "hold_days": 47,
-  "reason": "trail"
  }
 ]
