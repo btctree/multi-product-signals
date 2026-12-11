@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-11 23:25 UTC",
+ "updated": "2026-12-11 23:36 UTC",
  "netliq": 202071,
  "base_ccy": "HKD",
  "cash": {
@@ -27,7 +27,7 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 1005.223172
+   "stop": 1005.672948
   },
   {
    "symbol": "APA",
@@ -72,7 +72,7 @@
    "avg_cost": 117.8469,
    "ccy": "USD",
    "entry": 118.35,
-   "stop": 108.51635950000001
+   "stop": 108.5344125
   },
   {
    "symbol": "RVTY",
@@ -81,7 +81,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 137.7683945
+   "stop": 138.0274365
   },
   {
    "symbol": "ADP",
@@ -99,7 +99,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 89.983228
+   "stop": 90.092998
   },
   {
    "symbol": "SAP.DE",
@@ -121,50 +121,6 @@
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-04 23:36 UTC",
-   "action": "BUY",
-   "qty": 100,
-   "symbol": "7733",
-   "limit": 2071,
-   "ccy": "JPY",
-   "reason": "entry signal, score 68",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-05 23:35 UTC",
-   "action": "BUY",
-   "qty": 1,
-   "symbol": "LLY",
-   "limit": 1155.11,
-   "ccy": "USD",
-   "reason": "entry signal, score 64",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-06 23:35 UTC",
-   "action": "BUY",
-   "qty": 20,
-   "symbol": "DXCM",
-   "limit": 88.34,
-   "ccy": "USD",
-   "reason": "entry signal, score 96",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-10 23:35 UTC",
-   "action": "SELL",
-   "qty": 8.0,
-   "symbol": "CRL",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 277.14",
-   "status": "sent",
-   "error": ""
-  },
   {
    "time": "2026-09-11 23:35 UTC",
    "action": "SELL",
@@ -1252,12 +1208,57 @@
    "reason": "trailing stop 332.61",
    "status": "sent",
    "error": ""
+  },
+  {
+   "time": "2026-12-11 23:35 UTC",
+   "action": "SELL",
+   "qty": 54.0,
+   "symbol": "APA",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "regime break (close < SMA200)",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:35 UTC",
+   "action": "SELL",
+   "qty": 12.0,
+   "symbol": "COP",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 134.35",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:35 UTC",
+   "action": "SELL",
+   "qty": 7.0,
+   "symbol": "SAP",
+   "limit": "MKT-open",
+   "ccy": "EUR",
+   "reason": "trailing stop 183.17",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:36 UTC",
+   "action": "BUY",
+   "qty": 4,
+   "symbol": "TYL",
+   "limit": 415.7,
+   "ccy": "USD",
+   "reason": "entry signal E, score 70",
+   "status": "sent",
+   "error": "",
+   "shadow": "market filter would have skipped"
   }
  ],
  "config": {
-  "at": "2026-12-11 10:00 UTC",
+  "at": "2026-12-11 23:35 UTC",
   "dry": false,
-  "commit": "e4adf3c69e03",
+  "commit": "9b3085ea9a01",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1287,43 +1288,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-11 10:00 UTC",
+  "at": "2026-12-11 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7046.57,
-    "sma100": 7584.84,
-    "pct_vs_sma100": -7.1,
+    "close": 7066.17,
+    "sma100": 7580.51,
+    "pct_vs_sma100": -6.79,
     "below": true,
-    "bar": "2026-12-10"
+    "bar": "2026-12-11"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22424.43,
-    "sma100": 24362.06,
-    "pct_vs_sma100": -7.95,
+    "close": 22227.41,
+    "sma100": 24335.4,
+    "pct_vs_sma100": -8.66,
     "below": true,
-    "bar": "2026-12-10"
+    "bar": "2026-12-11"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 59814.04,
-    "sma100": 64100.81,
-    "pct_vs_sma100": -6.69,
+    "close": 57564.61,
+    "sma100": 63999.02,
+    "pct_vs_sma100": -10.05,
     "below": true,
-    "bar": "2026-12-10"
+    "bar": "2026-12-11"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6120.96,
-    "sma100": 6278.65,
-    "pct_vs_sma100": -2.51,
+    "close": 6075.43,
+    "sma100": 6276.59,
+    "pct_vs_sma100": -3.2,
     "below": true,
-    "bar": "2026-12-10"
+    "bar": "2026-12-11"
    }
   },
   "would_have_skipped": [
@@ -1446,24 +1447,30 @@
     "symbol": "9843.T",
     "market": "JP",
     "pct": -6.62
+   },
+   {
+    "time": "2026-12-11 23:36 UTC",
+    "symbol": "TYL",
+    "market": "US",
+    "pct": -6.79
    }
   ]
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-11 10:00 UTC",
+  "at": "2026-12-11 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-10",
+  "evening": true,
+  "close_through": "2026-12-11",
   "first_day": "2026-07-20",
-  "netliq": 203167,
+  "netliq": 202071,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 4.0,
+  "fall_pct": 4.52,
   "would_block": false,
   "block_start": null,
   "block_end": null,
