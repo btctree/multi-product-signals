@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10 23:35 UTC",
+ "generated": "2026-12-11 10:01 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -2838,6 +2838,23 @@
  "dividends": {
   "payments": [
    {
+    "date": "2026-12-10",
+    "tax_year": "2026/27",
+    "symbol": "LLY",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 1.73,
+    "wht_local": 0.52,
+    "net_local": 1.21,
+    "gbp_rate": 0.76848,
+    "gross_gbp": 1.33,
+    "wht_gbp": 0.4,
+    "net_gbp": 0.93,
+    "wht_pct": 30.1,
+    "estimated": false,
+    "description": "LLY(US5324571083) CASH DIVIDEND USD 1.73 PER SHARE (Ordinary Dividend)"
+   },
+   {
     "date": "2026-12-01",
     "tax_year": "2026/27",
     "symbol": "COP",
@@ -3217,10 +3234,10 @@
     "above_allowance_gbp": 0.0
    },
    "2026/27": {
-    "payments": 9,
-    "gross_gbp": 64.44,
-    "wht_gbp": 18.68,
-    "net_gbp": 45.76,
+    "payments": 10,
+    "gross_gbp": 65.77,
+    "wht_gbp": 19.08,
+    "net_gbp": 46.69,
     "excluded_estimated": 0,
     "has_pil": false,
     "allowance_gbp": 500.0,
