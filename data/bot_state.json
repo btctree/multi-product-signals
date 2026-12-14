@@ -1,11 +1,12 @@
 {
- "updated": "2026-12-14 07:25 UTC",
- "netliq": 201620,
+ "updated": "2026-12-14 08:25 UTC",
+ "netliq": 201935,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
   "JPY": 5021,
-  "USD": 5221
+  "EUR": 1284,
+  "USD": 5218
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -100,15 +101,6 @@
    "ccy": "EUR",
    "entry": 85.66,
    "stop": 90.092998
-  },
-  {
-   "symbol": "SAP.DE",
-   "ib_symbol": "SAP",
-   "qty": 7.0,
-   "avg_cost": 202.9286,
-   "ccy": "EUR",
-   "entry": 201.5,
-   "stop": 183.165152
   },
   {
    "symbol": "3697.T",
