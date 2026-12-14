@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-14 14:25 UTC",
- "netliq": 202233,
+ "updated": "2026-12-14 15:25 UTC",
+ "netliq": 201771,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
   "JPY": 5021,
   "EUR": 1284,
-  "USD": 5218
+  "USD": 7278
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -31,15 +31,6 @@
    "stop": 1005.672948
   },
   {
-   "symbol": "APA",
-   "ib_symbol": "APA",
-   "qty": 54.0,
-   "avg_cost": 46.7785,
-   "ccy": "USD",
-   "entry": 47.77,
-   "stop": 42.7231525
-  },
-  {
    "symbol": "9843.T",
    "ib_symbol": "9843",
    "qty": 100.0,
@@ -47,15 +38,6 @@
    "ccy": "JPY",
    "entry": 3452.0,
    "stop": 3154.7461475
-  },
-  {
-   "symbol": "COP",
-   "ib_symbol": "COP",
-   "qty": 12.0,
-   "avg_cost": 134.2833,
-   "ccy": "USD",
-   "entry": 136.27,
-   "stop": 134.34659
   },
   {
    "symbol": "TMO",
@@ -101,6 +83,15 @@
    "ccy": "EUR",
    "entry": 85.66,
    "stop": 90.092998
+  },
+  {
+   "symbol": "TYL",
+   "ib_symbol": "TYL",
+   "qty": 4.0,
+   "avg_cost": 415.95,
+   "ccy": "USD",
+   "entry": 413.63,
+   "stop": 371.36
   },
   {
    "symbol": "3697.T",
