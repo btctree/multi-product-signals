@@ -1,25 +1,25 @@
 {
- "generated": "2026-12-13 23:35 UTC",
+ "generated": "2026-12-14 10:03 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 55,
-   "proceeds_gbp": 54606.06,
+   "disposals": 56,
+   "proceeds_gbp": 55678.12,
    "gains_gbp": 2240.47,
-   "losses_gbp": 2084.38,
+   "losses_gbp": 2198.65,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 71553.11,
+   "all_proceeds_gbp": 72625.17,
    "all_gains_gbp": 2793.85,
-   "all_losses_gbp": 3935.34,
+   "all_losses_gbp": 4049.61,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 55,
+   "in_gains": 56,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": 156.09,
-   "all_net_gain_gbp": -1141.49
+   "net_gain_gbp": 41.82,
+   "all_net_gain_gbp": -1255.76
   }
  },
  "disposals": [
@@ -1538,6 +1538,42 @@
    "fills": 1
   },
   {
+   "symbol": "SAP",
+   "name": "",
+   "ccy": "EUR",
+   "date": "2026-12-14",
+   "tax_year": "2026/27",
+   "qty": 7.0,
+   "price_local": 183.4,
+   "proceeds_local": 1283.8,
+   "gbp_rate": 0.835065,
+   "proceeds_gbp": 1072.06,
+   "sell_fee_gbp": 2.51,
+   "cost_gbp": 1183.82,
+   "gain_gbp": -114.27,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 7.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1183.82,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-14",
+   "fills": 1
+  },
+  {
    "symbol": "SNOW",
    "name": "",
    "ccy": "USD",
@@ -2167,12 +2203,6 @@
    "symbol": "RVTY",
    "qty": 10.0,
    "cost_gbp": 1131.8,
-   "estimated": false
-  },
-  {
-   "symbol": "SAP",
-   "qty": 7.0,
-   "cost_gbp": 1183.82,
    "estimated": false
   },
   {
@@ -2953,6 +2983,15 @@
    "ccy": "HKD",
    "gbp_value": 0.65,
    "side": "SLD"
+  },
+  {
+   "date": "2026-12-14",
+   "symbol": "EUR",
+   "qty": 3.01,
+   "price": 1.07717,
+   "ccy": "USD",
+   "gbp_value": 2.52,
+   "side": "BOT"
   }
  ],
  "dividends": {
