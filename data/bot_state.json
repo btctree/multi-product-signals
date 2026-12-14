@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-14 23:25 UTC",
- "netliq": 201034,
+ "updated": "2026-12-14 23:35 UTC",
+ "netliq": 201048,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -19,7 +19,7 @@
    "avg_cost": 245.1267,
    "ccy": "USD",
    "entry": 247.7,
-   "stop": 219.109454
+   "stop": 219.7704255
   },
   {
    "symbol": "REGN",
@@ -28,7 +28,7 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 1005.672948
+   "stop": 1006.133444
   },
   {
    "symbol": "9843.T",
@@ -37,7 +37,7 @@
    "avg_cost": 3472.776,
    "ccy": "JPY",
    "entry": 3452.0,
-   "stop": 3154.7461475
+   "stop": 3155.286222
   },
   {
    "symbol": "TMO",
@@ -64,7 +64,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 138.0274365
+   "stop": 138.322623
   },
   {
    "symbol": "ADP",
@@ -73,7 +73,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 309.45774
+   "stop": 309.668612
   },
   {
    "symbol": "WKL.AS",
@@ -82,7 +82,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 90.092998
+   "stop": 90.580642
   },
   {
    "symbol": "TYL",
@@ -91,7 +91,7 @@
    "avg_cost": 415.95,
    "ccy": "USD",
    "entry": 413.63,
-   "stop": 371.36
+   "stop": 372.7297035
   },
   {
    "symbol": "3697.T",
@@ -104,28 +104,6 @@
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-11 23:35 UTC",
-   "action": "SELL",
-   "qty": 4.0,
-   "symbol": "UNH",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 380.63",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-12 23:35 UTC",
-   "action": "FX BUY",
-   "qty": 1539,
-   "symbol": "EUR.USD",
-   "limit": "MKT",
-   "ccy": "USD",
-   "reason": "USD->EUR",
-   "status": "pending",
-   "error": ""
-  },
   {
    "time": "2026-09-13 23:35 UTC",
    "action": "BUY",
@@ -1236,12 +1214,34 @@
    "status": "sent",
    "error": "",
    "shadow": "market filter would have skipped"
+  },
+  {
+   "time": "2026-12-14 23:35 UTC",
+   "action": "SELL",
+   "qty": 9.0,
+   "symbol": "ADP",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 309.67",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-14 23:35 UTC",
+   "action": "SELL",
+   "qty": 200.0,
+   "symbol": "3697",
+   "limit": "MKT-open",
+   "ccy": "JPY",
+   "reason": "trailing stop 1153.69",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-12-14 10:00 UTC",
+  "at": "2026-12-14 23:35 UTC",
   "dry": false,
-  "commit": "539e3ff7e358",
+  "commit": "249819ac50bb",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1271,43 +1271,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-14 10:00 UTC",
+  "at": "2026-12-14 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7066.17,
-    "sma100": 7580.51,
-    "pct_vs_sma100": -6.79,
+    "close": 6984.58,
+    "sma100": 7576.28,
+    "pct_vs_sma100": -7.81,
     "below": true,
-    "bar": "2026-12-11"
+    "bar": "2026-12-14"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22227.41,
-    "sma100": 24335.4,
-    "pct_vs_sma100": -8.66,
+    "close": 22332.37,
+    "sma100": 24306.62,
+    "pct_vs_sma100": -8.12,
     "below": true,
-    "bar": "2026-12-11"
+    "bar": "2026-12-14"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 57564.61,
-    "sma100": 63999.02,
-    "pct_vs_sma100": -10.05,
+    "close": 58683.56,
+    "sma100": 63898.34,
+    "pct_vs_sma100": -8.16,
     "below": true,
-    "bar": "2026-12-11"
+    "bar": "2026-12-14"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6075.43,
-    "sma100": 6276.59,
-    "pct_vs_sma100": -3.2,
+    "close": 6075.15,
+    "sma100": 6274.52,
+    "pct_vs_sma100": -3.18,
     "below": true,
-    "bar": "2026-12-11"
+    "bar": "2026-12-14"
    }
   },
   "would_have_skipped": [
@@ -1441,19 +1441,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-14 10:00 UTC",
+  "at": "2026-12-14 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-11",
+  "evening": true,
+  "close_through": "2026-12-14",
   "first_day": "2026-07-20",
-  "netliq": 202052,
+  "netliq": 201048,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 4.52,
+  "fall_pct": 5.0,
   "would_block": false,
   "block_start": null,
   "block_end": null,
