@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-14 23:35 UTC",
- "netliq": 201048,
+ "updated": "2026-12-15 00:25 UTC",
+ "netliq": 200558,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
-  "JPY": 5021,
+  "JPY": 228442,
   "EUR": 1284,
   "USD": 7278
  },
@@ -92,15 +92,6 @@
    "ccy": "USD",
    "entry": 413.63,
    "stop": 372.7297035
-  },
-  {
-   "symbol": "3697.T",
-   "ib_symbol": "3697",
-   "qty": 200.0,
-   "avg_cost": 1049.8392,
-   "ccy": "JPY",
-   "entry": 1072.0,
-   "stop": 1153.690362
   }
  ],
  "activity": [
