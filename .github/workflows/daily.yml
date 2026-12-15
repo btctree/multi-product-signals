@@ -32,7 +32,7 @@ jobs:
       id-token: write          # deploy-pages
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     outputs:
       # non-empty only when the daily files were handed over (see "Hand the
       # daily files to the persist job"); the persist job keys on it
@@ -192,7 +192,18 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
+      # deploy-pages sometimes cannot yet see the artifact uploaded one second
+      # earlier ("No artifacts named github-pages were found" - 21 Nov, 22 Nov,
+      # and three times on 15 Dec 2026, every time with the artifact present).
+      # So: one try, then one retry after a pause. A real failure fails both.
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Wait before retrying the Pages deploy
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: deploy_retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
   # Persist universe + name cache (daily runs only - keeps repo lean). The only
