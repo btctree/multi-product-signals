@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-15 14:25 UTC",
- "netliq": 200983,
+ "updated": "2026-12-15 15:25 UTC",
+ "netliq": 200258,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
   "JPY": 228442,
   "EUR": 1284,
-  "USD": 7278
+  "USD": 10065
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -65,15 +65,6 @@
    "ccy": "USD",
    "entry": 148.85,
    "stop": 138.322623
-  },
-  {
-   "symbol": "ADP",
-   "ib_symbol": "ADP",
-   "qty": 9.0,
-   "avg_cost": 286.9111,
-   "ccy": "USD",
-   "entry": 285.37,
-   "stop": 309.668612
   },
   {
    "symbol": "WKL.AS",
