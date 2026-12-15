@@ -1,0 +1,143 @@
+{
+ "schema": "v19_target_book/1",
+ "advisory_only": true,
+ "note": "What V19-Cap30-Live would hold. The live bot runs D3+E1 and does not read this file. Not an instruction to trade.",
+ "model": "V19-Cap30-Live",
+ "generated_utc": "2026-12-14T22:00:52Z",
+ "as_of_bar": "2026-12-11",
+ "bars": 3023,
+ "start_capital_hkd": 200000.0,
+ "sim_nav_hkd": 3529807.55,
+ "backtest": {
+  "cagr_pct": 28.06,
+  "max_dd_pct": -13.91,
+  "sharpe_rf3": 1.4
+ },
+ "split_pct": {
+  "stocks": 19.27,
+  "etfs": 57.39,
+  "cash": 23.34
+ },
+ "stocks": [
+  {
+   "ticker": "COP",
+   "market": "US",
+   "shares": 173,
+   "weight_pct": 4.93,
+   "stop": 128.085,
+   "entry": 138.807,
+   "last": 128.37,
+   "signal": "E-Dip",
+   "entered": "2026-11-05",
+   "held_days": 26,
+   "open_return_pct": -5.68
+  },
+  {
+   "ticker": "BDX",
+   "market": "US",
+   "shares": 103,
+   "weight_pct": 4.79,
+   "stop": 200.264,
+   "entry": 214.44,
+   "last": 209.73,
+   "signal": "E-Dip",
+   "entered": "2026-12-02",
+   "held_days": 8,
+   "open_return_pct": -2.32
+  },
+  {
+   "ticker": "7832.T",
+   "market": "JP",
+   "shares": 400,
+   "weight_pct": 3.89,
+   "stop": 6854.955,
+   "entry": 5873.0,
+   "last": 7088.0,
+   "signal": "E-Dip",
+   "entered": "2026-10-29",
+   "held_days": 30,
+   "open_return_pct": 11.65
+  },
+  {
+   "ticker": "TMO",
+   "market": "US",
+   "shares": 15,
+   "weight_pct": 2.23,
+   "stop": 640.524,
+   "entry": 690.01,
+   "last": 671.34,
+   "signal": "E-Dip",
+   "entered": "2026-11-17",
+   "held_days": 18,
+   "open_return_pct": -2.92
+  },
+  {
+   "ticker": "BBY",
+   "market": "US",
+   "shares": 93,
+   "weight_pct": 2.01,
+   "stop": 91.955,
+   "entry": 87.05,
+   "last": 97.54,
+   "signal": "E-Dip",
+   "entered": "2026-10-06",
+   "held_days": 48,
+   "open_return_pct": 10.0
+  },
+  {
+   "ticker": "PANW",
+   "market": "US",
+   "shares": 14,
+   "weight_pct": 1.37,
+   "stop": 370.889,
+   "entry": 461.29,
+   "last": 439.82,
+   "signal": "D3-Brk",
+   "entered": "2026-12-04",
+   "held_days": 6,
+   "open_return_pct": -4.72
+  },
+  {
+   "ticker": "CRWD",
+   "market": "US",
+   "shares": 1,
+   "weight_pct": 0.05,
+   "stop": 206.264,
+   "entry": 270.985,
+   "last": 231.4,
+   "signal": "D3-Brk",
+   "entered": "2026-12-04",
+   "held_days": 6,
+   "open_return_pct": -14.77
+  }
+ ],
+ "etfs": [
+  {
+   "ticker": "TBF",
+   "shares": 4655,
+   "px_usd": 25.46,
+   "hkd": 928338.17,
+   "weight_pct": 26.3
+  },
+  {
+   "ticker": "USDU",
+   "shares": 4980,
+   "px_usd": 28.13,
+   "hkd": 1097304.6,
+   "weight_pct": 31.09
+  }
+ ],
+ "cash_by_ccy": {
+  "HKD": 0.0,
+  "USD": 84333.68,
+  "JPY": 19470.37
+ },
+ "cash_hkd_equiv": 823560.9,
+ "guards": {
+  "max_gross": 0.999988,
+  "min_cash_ccy": 0.0,
+  "max_non_cash_etf_realized_wt": 0.330451,
+  "max_non_cash_etf_sym": "TBF",
+  "tlt_tbf_overlap_days": 0
+ }
+}

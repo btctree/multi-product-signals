@@ -1,0 +1,102 @@
+name: V19 target book (advisory)
+
+# Computes what V19-Cap30-Live would hold and commits it to data/v19_target_book.json.
+#
+# This does NOT trade and does NOT change what the bot does. execution/ never reads
+# the file; the live bot still runs D3+E1 and places every order itself. Replacing the
+# live model is a separate, board-reviewed change.
+#
+# It runs here rather than on the VM because one V19 run peaks at ~1.58 GB RSS and the
+# VM has 946 MB with ~491 MB free and no pandas. See engine/v19_runtime/README.md.
+#
+# 02:00 UTC deliberately: clear of the VM's 22:40 post-close build, 23:35 bot run and
+# 23:40 daily signal, and late enough that Yahoo has settled the prior US session.
+
+on:
+  schedule:
+    - cron: "0 2 * * 2-6"      # Tue-Sat 02:00 UTC = after each US weekday close
+  workflow_dispatch:
+    inputs:
+      cold_build:
+        description: "Rebuild the price cache from scratch (slow, ~20-40 min)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: v19-target-book
+  cancel-in-progress: false
+
+jobs:
+  book:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install --quiet "numpy>=2" "pandas>=2.2" yfinance requests psutil
+
+      # ~380 MB of pickles. Key rotates daily so each run saves the freshened cache;
+      # restore-keys fall back to the most recent one we have.
+      - name: Restore price cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: engine/v19_runtime/cache
+          key: v19-cache-${{ github.run_id }}
+          restore-keys: |
+            v19-cache-
+
+      - name: Cold-build cache (first run, or on request)
+        if: steps.cache.outputs.cache-matched-key == '' || inputs.cold_build
+        working-directory: engine/v19_runtime
+        run: python cold_build_cache.py
+
+      - name: Build the target book
+        id: build
+        working-directory: engine/v19_runtime
+        run: |
+          # --refresh is a no-op right after a cold build, but keeps the warm path current
+          python build_target_book.py --refresh
+          echo "as_of=$(python -c "import json;print(json.load(open('../../data/v19_target_book.json'))['as_of_bar'])")" >> "$GITHUB_OUTPUT"
+
+      - name: Sanity-check before committing
+        run: |
+          python - <<'PY'
+          import json, sys, datetime
+          b = json.load(open("data/v19_target_book.json"))
+          assert b["schema"] == "v19_target_book/1", b["schema"]
+          assert b["advisory_only"] is True
+          assert b["guards"]["max_gross"] <= 1.0 + 1e-6, b["guards"]
+          assert b["guards"]["min_cash_ccy"] >= -1e-6, b["guards"]
+          assert b["guards"]["tlt_tbf_overlap_days"] == 0, b["guards"]
+          assert b["guards"]["max_non_cash_etf_realized_wt"] <= 0.40, b["guards"]
+          tot = sum(b["split_pct"].values())
+          assert abs(tot - 100.0) < 0.5, f"weights sum to {tot}"
+          age = (datetime.date.today() - datetime.date.fromisoformat(b["as_of_bar"])).days
+          assert age <= 6, f"last bar is {age} days old - cache did not refresh"
+          print(f"OK  {b['as_of_bar']}  {len(b['stocks'])} stocks + {len(b['etfs'])} ETFs  "
+                f"gross {b['guards']['max_gross']}")
+          PY
+
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- data/v19_target_book.json; then
+            echo "no change"; exit 0
+          fi
+          git add data/v19_target_book.json
+          git commit -m "v19: advisory target book ${{ steps.build.outputs.as_of }} [skip ci]"
+          # the VM force-syncs main every run, so rebase rather than force anything
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin main && git push origin HEAD:main && exit 0
+            echo "push race, retry $i"; sleep 10
+          done
+          exit 1

@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Multi-Product · V19 + Live Shadow</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1220">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0b1220;--card:#151f31;--card2:#1c2942;--line:#243352;--txt:#e8eef7;--dim:#93a4c0;
+  --green:#37d67a;--red:#ff6b6b;--amber:#ffc14d;--blue:#4d9bff;--cyan:#22d3ee}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-size:15px;line-height:1.45;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;
+  overflow-x:hidden;max-width:100vw}
+header{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#0e1830,#0b1220);
+  padding:calc(env(safe-area-inset-top) + 12px) 16px 10px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:17px;font-weight:700}
+header .sub{color:var(--dim);font-size:12px;margin-top:2px}
+.wrap{padding:14px 16px 64px;max-width:1180px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.card h2{margin:0 0 4px;font-size:15px;font-weight:700}
+.card .hint{color:var(--dim);font-size:12px;margin:0 0 10px}
+.banner{border-radius:12px;padding:11px 13px;font-size:13px;margin:10px 0;border:1px solid}
+.banner.warn{background:#2a1f0c;border-color:#6b4e12;color:#ffd98a}
+.banner.info{background:#0d2033;border-color:#1f4a6b;color:#aee0ff}
+.stats{display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.stat{flex:0 0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:104px}
+.stat .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.3px}
+.stat .v{font-size:17px;font-weight:700;margin-top:1px}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+.btn{background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:999px;
+  padding:5px 11px;font-size:12px;cursor:pointer;font-family:inherit}
+.btn.on{background:var(--blue);border-color:var(--blue);color:#07152b;font-weight:700}
+.btn:active{transform:scale(.97)}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.lg{display:flex;align-items:center;gap:6px;background:var(--card2);border:1px solid var(--line);
+  border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;user-select:none}
+.lg.off{opacity:.35}
+.sw{width:16px;height:3px;border-radius:2px;flex:0 0 auto}
+.chartbox{position:relative;height:330px}
+.chartbox.tall{height:380px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+th{color:var(--dim);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.tag{display:inline-block;font-size:10px;padding:1px 7px;border-radius:999px;vertical-align:middle;
+  margin-left:5px;font-weight:700;letter-spacing:.3px}
+.tag.sim{background:#3a2c0b;color:#ffd98a;border:1px solid #6b4e12}
+.tag.real{background:#0b2e1c;color:#7ff0b0;border:1px solid #1d6b43}
+.tag.bm{background:#1b2740;color:#a9bbd8;border:1px solid #2d3d5e}
+.hm td{text-align:center;font-weight:600;border:1px solid var(--bg);padding:6px 3px;font-size:11.5px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:13px}
+.kv .k{color:var(--dim)}
+.kv .v{text-align:right;font-variant-numeric:tabular-nums}
+details{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}
+summary{cursor:pointer;font-size:13px;color:var(--blue);font-weight:600}
+details p,details li{font-size:12.5px;color:#c7d4e8}
+.bar{height:7px;border-radius:4px;background:var(--card2);overflow:hidden;margin-top:3px}
+.bar>i{display:block;height:100%;border-radius:4px}
+footer{color:var(--dim);font-size:11px;text-align:center;padding:18px 16px 30px}
+code{background:var(--card2);padding:1px 5px;border-radius:4px;font-size:11.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Multi-Product · V19 + Live Shadow</h1>
+  <div class="sub">build <code>__BUILD_ID__</code> · __BUILT_UTC__ · <span id="hdr-src">loading…</span></div>
+</header>
+
+<div class="wrap">
+
+  <div class="banner warn" id="routing-banner">
+    <b>What is actually trading your account right now:</b> <span id="routing-text">checking…</span>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <!-- ============ GROWTH ============ -->
+  <div class="card">
+    <h2>Growth</h2>
+    <p class="hint">Every line is rebased to 1.00 on its own first day. The live line is a real brokerage
+      record; the model lines are backtests on survivor-complete data and have never placed an order.</p>
+    <div class="ctl">
+      <button class="btn on" id="b-log" onclick="tog('log')">Log scale</button>
+      <button class="btn" id="b-pct" onclick="tog('pct')">Show %</button>
+      <span style="flex:1 0 8px"></span>
+      <button class="btn on" data-rng="all" onclick="setRange('all')">All 11.6y</button>
+      <button class="btn" data-rng="5y" onclick="setRange('5y')">5y</button>
+      <button class="btn" data-rng="3y" onclick="setRange('3y')">3y</button>
+      <button class="btn" data-rng="live" onclick="setRange('live')">Live window</button>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="chartbox tall"><canvas id="c-growth"></canvas></div>
+  </div>
+
+  <!-- ============ LIKE FOR LIKE ============ -->
+  <div class="card">
+    <h2>Like for like — the only honest comparison</h2>
+    <p class="hint" id="l4l-hint">Your account has a short real history. Comparing its figure to an
+      11.6-year backtest is not a comparison. This card puts every line on the same window.</p>
+    <div class="scroll"><table id="t-l4l"></table></div>
+    <div class="banner info" id="l4l-note"></div>
+  </div>
+
+  <!-- ============ YEAR HEATMAP ============ -->
+  <div class="card">
+    <h2>Year by year</h2>
+    <p class="hint">Backtest years only. 2015 is an 8-month warm-up stub and is omitted.
+      <b>All 11 years positive was a search objective during development</b> — it is not a forward guarantee.</p>
+    <div class="ctl">
+      <button class="btn on" id="b-hm-ret" onclick="setHm('ret')">Return %</button>
+      <button class="btn" id="b-hm-sh" onclick="setHm('sh')">Sharpe</button>
+    </div>
+    <div class="scroll"><table class="hm" id="t-heat"></table></div>
+  </div>
+
+  <!-- ============ ROLLING ============ -->
+  <div class="card">
+    <h2>Rolling 360-day return</h2>
+    <p class="hint">Every calendar start date, not just January. This is the honest answer to
+      “what if I had started on a bad day?”</p>
+    <div class="chartbox"><canvas id="c-roll"></canvas></div>
+    <div class="scroll" style="margin-top:10px"><table id="t-roll"></table></div>
+  </div>
+
+  <!-- ============ DRAWDOWN ============ -->
+  <div class="card">
+    <h2>Drawdown</h2>
+    <p class="hint">Depth below the running peak. The audited live expectation is a
+      <b>−25% to −35%</b> drawdown, materially worse than any backtest line below.</p>
+    <div class="chartbox"><canvas id="c-dd"></canvas></div>
+  </div>
+
+  <!-- ============ SCORECARD ============ -->
+  <div class="card">
+    <h2>Scorecard</h2>
+    <p class="hint">Backtest figures as published by the model author, independently reproduced
+      byte-for-byte on 2026-12-14.</p>
+    <div class="scroll"><table id="t-score"></table></div>
+  </div>
+
+  <!-- ============ HANDOVER ============ -->
+  <div class="card">
+    <h2>V19-Cap30-Live target book <span class="pill sim">advisory</span></h2>
+    <p class="hint">What the model would hand over on 2026-12-11. Note this is <b>not</b> a stock
+      portfolio — it is mostly a long-dollar, short-duration macro book.</p>
+    <div id="handover"></div>
+  </div>
+
+  <!-- ============ AUDIT ============ -->
+  <div class="card">
+    <h2>Audit standing</h2>
+    <div id="audit"></div>
+  </div>
+
+  <footer>
+    Static page. Model lines are simulations; the live line is this account's real net liquidation,
+    flow-adjusted. Rebuild with <code>python engine/build_v19_dashboard.py</code>.
+  </footer>
+</div>
+
+<script>
+const F = (n,d=2)=> (n===null||n===undefined||isNaN(n)) ? '—' : Number(n).toFixed(d);
+const PC = (n,d=1)=> (n===null||n===undefined||isNaN(n)) ? '—' : (n>=0?'+':'')+Number(n).toFixed(d)+'%';
+const cls = n => n>0?'pos':(n<0?'neg':'');
+const LIVE_COLOR = '#37d67a';
+let D=null, off=new Set(), st={log:true,pct:false,range:'all',hm:'ret'}, charts={};
+
+function tog(k){ st[k]=!st[k];
+  document.getElementById('b-log').className='btn'+(st.log?' on':'');
+  document.getElementById('b-pct').className='btn'+(st.pct?' on':'');
+  drawGrowth(); }
+function setRange(r){ st.range=r;
+  document.querySelectorAll('[data-rng]').forEach(b=>b.className='btn'+(b.dataset.rng===r?' on':''));
+  drawGrowth(); }
+function setHm(m){ st.hm=m;
+  document.getElementById('b-hm-ret').className='btn'+(m==='ret'?' on':'');
+  document.getElementById('b-hm-sh').className='btn'+(m==='sh'?' on':'');
+  renderHeat(); }
+
+/* ---------- series assembly ---------- */
+function seriesFor(key){
+  if(key==='live'){ const L=D.live||{}; return {dates:L.dates||[], vals:L.equity||[]}; }
+  const m=D.models[key]; return {dates:D.dates, vals:m.equity||[]};
+}
+function rangeStart(){
+  if(st.range==='all') return D.dates[0];
+  if(st.range==='live') return (D.live&&D.live.first)||D.dates[0];
+  const yrs = st.range==='5y'?5:3, d=new Date(D.dates[D.dates.length-1]);
+  d.setFullYear(d.getFullYear()-yrs); return d.toISOString().slice(0,10);
+}
+/* rebase a series to 1.0 at the first point on/after `from` */
+function rebase(s, from){
+  const out=[]; let base=null;
+  for(let i=0;i<s.dates.length;i++){
+    if(s.dates[i] < from) continue;
+    if(base===null) base = s.vals[i];
+    if(!base) continue;
+    out.push({x:s.dates[i], y:s.vals[i]/base});
+  }
+  return out;
+}
+function allKeys(){ const k=D.order.slice(); if(D.live&&D.live.dates&&D.live.dates.length) k.unshift('live'); return k; }
+function meta(key){
+  if(key==='live') return {label:'Live account (D3+E1)', color:LIVE_COLOR, dash:'solid', kind:'real',
+                           note:'real brokerage record, flow-adjusted'};
+  return D.models[key];
+}
+
+/* ---------- legend ---------- */
+function renderLegend(){
+  document.getElementById('legend').innerHTML = allKeys().map(k=>{
+    const m=meta(k);
+    return `<span class="lg${off.has(k)?' off':''}" onclick="toggleKey('${k}')">
+      <i class="sw" style="background:${m.color};${m.dash==='dot'?'opacity:.75':''}"></i>${m.label}</span>`;
+  }).join('');
+}
+function toggleKey(k){ off.has(k)?off.delete(k):off.add(k); renderLegend(); drawGrowth(); drawDD(); drawRoll(); }
+
+/* ---------- charts ---------- */
+const GRID={color:'#243352'}, TICK={color:'#93a4c0',font:{size:10}};
+function baseOpts(extra){
+  return Object.assign({responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:false},tooltip:{backgroundColor:'#0e1830',borderColor:'#243352',
+      borderWidth:1,titleColor:'#e8eef7',bodyColor:'#c7d4e8',padding:9,
+      itemSort:(a,b)=>b.parsed.y-a.parsed.y}}}, extra||{});
+}
+function dashOf(d){ return d==='dash'?[7,4]:(d==='dot'?[2,3]:[]); }
+
+function drawGrowth(){
+  const from=rangeStart(), keys=allKeys().filter(k=>!off.has(k));
+  /* one sorted date axis shared by every series: the live line is daily and the model lines are
+     weekly, so without an explicit sorted union Chart.js unions them in dataset order and the
+     live dates land at the front of the axis. */
+  const u=new Set();
+  keys.forEach(k=>seriesFor(k).dates.forEach(d=>{ if(d>=from) u.add(d); }));
+  const labels=[...u].sort();
+  const ds=keys.map(k=>{
+    const m=meta(k), pts=rebase(seriesFor(k), from), by=new Map(pts.map(p=>[p.x,p.y]));
+    return {label:m.label,
+      data:labels.map(d=>{const v=by.get(d); return v===undefined?null:(st.pct?(v-1)*100:v);}),
+      borderColor:m.color, borderWidth:k==='live'?3:(m.kind==='bm'?1.3:2.1),
+      borderDash:dashOf(m.dash), pointRadius:0, tension:.12, spanGaps:true,
+      fill:false, order:k==='live'?0:(m.kind==='bm'?3:1)};
+  });
+  const o=baseOpts({scales:{
+      x:{type:'category',grid:GRID,ticks:Object.assign({maxTicksLimit:7,autoSkip:true,maxRotation:0},TICK)},
+      y:{type:(st.log&&!st.pct)?'logarithmic':'linear',grid:GRID,
+         ticks:Object.assign({maxTicksLimit:8,callback:v=>{
+           if(st.pct) return v+'%';
+           const a=Math.abs(v); if(a>=10) return '×'+v.toFixed(0);
+           if(a>=1) return '×'+v.toFixed(1); return '×'+v.toFixed(2);}},TICK)}}});
+  o.plugins.tooltip.callbacks={label:c=> c.parsed.y===null?null:
+    ` ${c.dataset.label}  ${st.pct?PC(c.parsed.y):'×'+F(c.parsed.y)}`};
+  if(charts.g) charts.g.destroy();
+  charts.g=new Chart(document.getElementById('c-growth'),
+    {type:'line',data:{labels:labels,datasets:ds},options:o});
+}
+
+function drawDD(){
+  const ds=D.order.filter(k=>!off.has(k)&&D.models[k].dd_curve).map(k=>{
+    const m=D.models[k];
+    return {label:m.label,data:(m.dd_curve||[]).slice(),
+      borderColor:m.color,borderWidth:m.kind==='bm'?1.2:2,borderDash:dashOf(m.dash),
+      pointRadius:0,tension:.1,fill:false};
+  });
+  const o=baseOpts({scales:{x:{type:'category',grid:GRID,ticks:Object.assign({maxTicksLimit:7},TICK)},
+    y:{grid:GRID,ticks:Object.assign({callback:v=>v+'%'},TICK)}}});
+  o.plugins.tooltip.callbacks={label:c=>` ${c.dataset.label}  ${F(c.parsed.y,1)}%`};
+  if(charts.d) charts.d.destroy();
+  charts.d=new Chart(document.getElementById('c-dd'),
+    {type:'line',data:{labels:D.dates,datasets:ds},options:o});
+}
+
+function drawRoll(){
+  const ds=D.order.filter(k=>!off.has(k)&&D.models[k].r360_vals).map(k=>{
+    const m=D.models[k];
+    return {label:m.label,data:(m.r360_vals||[]).slice(),
+      borderColor:m.color,borderWidth:m.kind==='bm'?1.2:1.9,borderDash:dashOf(m.dash),
+      pointRadius:0,tension:.1,fill:false};
+  });
+  const o=baseOpts({scales:{x:{type:'category',grid:GRID,ticks:Object.assign({maxTicksLimit:6},TICK)},
+    y:{grid:GRID,ticks:Object.assign({callback:v=>v+'%'},TICK)}}});
+  o.plugins.tooltip.callbacks={label:c=>` ${c.dataset.label}  ${PC(c.parsed.y)}`};
+  if(charts.r) charts.r.destroy();
+  charts.r=new Chart(document.getElementById('c-roll'),
+    {type:'line',data:{labels:D.r360_dates||[],datasets:ds},options:o});
+  document.getElementById('t-roll').innerHTML =
+    '<tr><th>Model</th><th>% of 360d windows positive</th><th>Worst 360d</th><th>Median 360d</th><th>Worst 180d</th></tr>'
+    + D.order.map(k=>{const m=D.models[k];
+      return `<tr><td>${m.label}<span class="tag ${m.kind}">${m.kind==='bm'?'index':'sim'}</span></td>
+        <td>${F(m.win360,1)}%</td><td class="${cls(m.worst360)}">${PC(m.worst360)}</td>
+        <td class="${cls(m.med360)}">${PC(m.med360)}</td>
+        <td class="${cls(m.worst180)}">${PC(m.worst180)}</td></tr>`;}).join('');
+}
+
+/* ---------- tables ---------- */
+function renderHeat(){
+  const yrs=D.years, mode=st.hm;
+  let h='<tr><th>Model</th>'+yrs.map(y=>`<th>${y}</th>`).join('')+'</tr>';
+  D.order.forEach(k=>{
+    const m=D.models[k], src=mode==='ret'?(m.yearly||{}):(m.yearly_sh||{});
+    h+=`<tr><td>${m.label}</td>`+yrs.map(y=>{
+      const v=src[y]; if(v===undefined||v===null) return '<td>—</td>';
+      const lo=mode==='ret'?-25:-0.5, hi=mode==='ret'?60:2.6;
+      const t=Math.max(0,Math.min(1,(v-lo)/(hi-lo)));
+      const bg = v>=0 ? `rgba(55,214,122,${0.10+0.55*t})` : `rgba(255,107,107,${0.15+0.5*Math.min(1,Math.abs(v)/(mode==='ret'?30:1))})`;
+      return `<td style="background:${bg}">${mode==='ret'?PC(v,0):F(v,2)}</td>`;
+    }).join('')+'</tr>';
+  });
+  document.getElementById('t-heat').innerHTML=h;
+}
+
+function renderScore(){
+  const rows=D.order.map(k=>{const m=D.models[k];
+    return `<tr><td>${m.label}<span class="tag ${m.kind}">${m.kind==='bm'?'index':'sim'}</span></td>
+      <td>${F(m.cagr,1)}%</td><td class="neg">${F(m.dd,1)}%</td><td>${F(m.sh,2)}</td>
+      <td>${F(m.sh252,2)}</td><td>${F(m.calmar,2)}</td><td>${F(m.ulcer,1)}</td>
+      <td>${m.yr_wins!==undefined?m.yr_wins+'/'+m.yr_tot:'—'}</td>
+      <td class="${cls(m.worst_yr)}">${PC(m.worst_yr)}</td>
+      <td>${m.trade_n||'—'}</td><td>${m.trade_win!==undefined?F(m.trade_win,1)+'%':'—'}</td></tr>`;}).join('');
+  document.getElementById('t-score').innerHTML =
+    `<tr><th>Model</th><th>CAGR</th><th>Max DD</th><th>Sharpe<br>rf 3%</th><th>Sharpe<br>raw</th>
+     <th>Calmar</th><th>Ulcer</th><th>Yrs +</th><th>Worst yr</th><th>Trades</th><th>Win %</th></tr>${rows}`;
+}
+
+function renderL4L(){
+  const L=D.live||{};
+  if(!L.dates||!L.dates.length){ document.getElementById('t-l4l').innerHTML='<tr><td>No live history published yet.</td></tr>'; return; }
+  const from=L.first, to=L.last;
+  const rows=[['live','Live account (D3+E1)']].concat(D.order.map(k=>[k,D.models[k].label])).map(([k,label])=>{
+    const s=seriesFor(k); let a=null,b=null;
+    for(let i=0;i<s.dates.length;i++){
+      if(s.dates[i]>=from && a===null) a=s.vals[i];
+      if(s.dates[i]<=to) b=s.vals[i];
+    }
+    if(!a||!b) return '';
+    const r=(b/a-1)*100, m=meta(k);
+    return `<tr><td>${label}<span class="tag ${m.kind}">${m.kind==='real'?'real':(m.kind==='bm'?'index':'sim')}</span></td>
+      <td class="${cls(r)}">${PC(r)}</td>
+      <td><div class="bar"><i style="width:${Math.min(100,Math.abs(r)*3)}%;background:${r>=0?'var(--green)':'var(--red)'}"></i></div></td></tr>`;
+  }).join('');
+  document.getElementById('t-l4l').innerHTML =
+    `<tr><th>Line</th><th>Return ${from} → ${to}</th><th></th></tr>${rows}`;
+  document.getElementById('l4l-hint').textContent =
+    `All lines restricted to ${from} → ${to}, the window in which this account has a real published record `
+    + `(${L.days} trading days ≈ ${(L.days/21).toFixed(1)} months).`;
+  document.getElementById('l4l-note').innerHTML =
+    `<b>Read this before drawing a conclusion.</b> ${L.days} days is far too short to rank strategies. `
+    + `At this account's measured ${F(L.ann_vol_pct,1)}% annualised volatility it takes roughly `
+    + `<b>39 years</b> to pin a CAGR to ±5pp and <b>6–10 years</b> to show a Sharpe above zero. `
+    + `What a short window <i>can</i> catch is execution going wrong — slippage, fees, missed fills — so judge those, not the return.`;
+}
+
+function renderStats(){
+  const v=D.models['v19_cap30_live']||{}, L=D.live||{};
+  const S=[['V19 backtest CAGR',F(v.cagr,1)+'%','var(--cyan)'],
+           ['Audited live band','12–19%','var(--amber)'],
+           ['V19 backtest DD',F(v.dd,1)+'%','var(--red)'],
+           ['Audited live DD','−25 to −35%','var(--amber)'],
+           ['Live account '+(L.days||0)+'d',PC(L.total_ret_pct),L.total_ret_pct>=0?'var(--green)':'var(--red)'],
+           ['Live vol (ann.)',F(L.ann_vol_pct,1)+'%','var(--txt)'],
+           ['Live max DD',F(L.dd_pct,1)+'%','var(--red)']];
+  document.getElementById('stats').innerHTML=S.map(([k,val,c])=>
+    `<div class="stat"><div class="k">${k}</div><div class="v" style="color:${c}">${val}</div></div>`).join('');
+}
+
+const HANDOVER=__HANDOVER__;
+function renderHandover(){
+  const H=HANDOVER, stk=H.stocks.reduce((a,b)=>a+b[3],0), etf=H.etfs.reduce((a,b)=>a+b.w,0),
+        csh=H.cash.hkd/H.nav*100;
+  document.getElementById('handover').innerHTML = `
+    <div class="kv" style="margin-bottom:10px">
+      <span class="k">Macro ETF sleeve (2 names)</span><span class="v" style="color:var(--amber)">${F(etf,1)}%</span>
+      <span class="k">Equities (7 names)</span><span class="v">${F(stk,1)}%</span>
+      <span class="k">Cash (HKD 0 / USD 84,334 / JPY 19,470)</span><span class="v">${F(csh,1)}%</span>
+    </div>
+    <div class="bar" style="height:14px;display:flex">
+      <i style="width:${etf}%;background:var(--amber);border-radius:4px 0 0 4px"></i>
+      <i style="width:${stk}%;background:var(--cyan)"></i>
+      <i style="width:${csh}%;background:#3b4a6b;border-radius:0 4px 4px 0"></i>
+    </div>
+    <div class="scroll" style="margin-top:12px"><table>
+      <tr><th>Holding</th><th>Shares</th><th>Px (US$)</th><th>HK$</th><th>% NAV</th></tr>
+      ${H.etfs.map(e=>`<tr><td>${e.s} <span class="tag bm">macro ETF</span></td><td>${e.sh.toLocaleString()}</td>
+        <td>${F(e.px)}</td><td>${e.hkd.toLocaleString()}</td><td style="color:var(--amber)">${F(e.w,2)}%</td></tr>`).join('')}
+      ${H.stocks.map(s=>`<tr><td>${s[0]} <span class="tag bm">${s[1]}</span></td><td>${s[2]}</td>
+        <td>—</td><td>—</td><td>${F(s[3],2)}%</td></tr>`).join('')}
+    </table></div>
+    <div class="banner warn" style="margin-bottom:0">
+      Funding this book on day one buys a <b>long-dollar, short-duration macro position</b> (57.4% in
+      <code>USDU</code> + <code>TBF</code>), not a diversified stock portfolio. That is the model working as
+      designed — it is defensive right now — but it is what day one looks like.
+    </div>`;
+}
+
+function renderAudit(){
+  document.getElementById('audit').innerHTML = `
+  <div class="kv">
+    <span class="k">Independent audit verdict (2026-12-14)</span><span class="v" style="color:var(--green)">GO, conditional</span>
+    <span class="k">Prior findings resolved</span><span class="v">F1–F8 (8/8) · G1–G9 (9/9)</span>
+    <span class="k">Exact reproduction</span><span class="v">byte-perfect, 3 models</span>
+    <span class="k">Causality channels bit-exact</span><span class="v">10 / 10</span>
+    <span class="k">IBKR HK cash compliance</span><span class="v">gross 0.999988 · 0 shorts · 0 PTPs · 0 EU</span>
+    <span class="k">Open findings</span><span class="v">1 P0-doc · 2 P1 · 4 P2</span>
+  </div>
+  <details open><summary>Why the headline says 12–19% and not 28%</summary>
+    <ul>
+      <li><b>Survivorship.</b> The backtest universe is survivor-complete — 885 of 888 names still valid at
+        the final bar. Dropping the top 5 winners against a random-5 control costs <b>3.3pp</b>; the top 10,
+        <b>8.1pp</b>.</li>
+      <li><b>Back-adjusted lot prices.</b> Dividend-adjusted history makes HK and JP board lots look cheaper
+        than they were. Re-measured on V19: <b>−2.8pp</b>.</li>
+      <li><b>Search.</b> ~260 configurations have been evaluated on this one dataset. The observed Sharpe of
+        1.36 clears the pure-search expectation at N=260 by 0.199, and stops clearing near N≈1,600.</li>
+      <li><b>Path noise.</b> The same strategy on the same data over a ±HK$100 starting-capital jitter spans
+        <b>2.63pp</b> of CAGR. Any single figure here is one draw from that.</li>
+      <li><b>“11/11 positive years” was a search objective</b> during development, not a discovered property.</li>
+    </ul></details>
+  <details><summary>Open findings from the audit</summary>
+    <ul>
+      <li><b>V1 (P0, documentation).</b> V19 is described as “V17 core + exactly two changes”. It is four:
+        the cap, the lot guard, the <code>SHY→BIL</code> cash swap, and an undocumented defensive sleeve
+        <code>top-2 → top-3</code> kept from V18. Reverting the last two reproduces V17 to the cent on 15/15
+        seeds. Isolated, the cap costs nothing (+0.50pp, p=0.54) — the conclusion holds, the evidence given
+        for it does not.</li>
+      <li><b>V2 (P1).</b> Cap30 was chosen over its Cap20 variant on p=0.0911 and a one-seed 2022 figure.
+        A 9-level cap sweep shows the surface is flat, the argmax is 0.40, and max drawdown does not move
+        at all (0.93pp spread) across the whole range. Cap30 is still the right choice — on governance
+        grounds, not return. The Cap20 variant is not shown on this page.</li>
+      <li><b>V3 (P1).</b> The arm count is 25, not 17; the 8 structural arms (3 of them cap variants) were
+        left out.</li>
+      <li><b>V4 (P2).</b> The “hard 30% cap” is a target cap: it sits above 30% on 290 of 3,023 days, peaking
+        at 33.0%. Day one hands over <code>USDU</code> at 31.09%.</li>
+      <li><b>V6 (P2, operational).</b> The HKEX board-lot file is stamped 14/09/2026. The Day-0 guard raises
+        on a <i>missing</i> ticker but cannot see a <i>changed</i> lot — a share consolidation would size
+        orders wrong silently.</li>
+    </ul></details>
+  <details><summary>What would have to be true before V19 routes an order</summary>
+    <ul>
+      <li>A signal path in <code>execution/ib_bot.py</code>. V19 as shipped is a backtest over a frozen panel;
+        its final bar is a target book, but nothing diffs that against live IB positions and emits orders.</li>
+      <li>The V19 runtime vendored into this repo. It needs 3 modules that live only in the model author's
+        private scratch folder, plus a ~380 MB price cache.</li>
+      <li>A daily refresh on the VM. <code>update_live_cache.py</code> does this with yfinance and public FRED
+        CSVs — <b>no API keys or logins</b> — but it is incremental and needs the cache seeded first.</li>
+      <li>Board review, per <code>CLAUDE.md</code>. This is a wholesale replacement of the trading logic,
+        not a parameter change.</li>
+    </ul></details>`;
+}
+
+function renderRouting(){
+  const L=D.live||{};
+  document.getElementById('routing-text').innerHTML =
+    `<b>D3+E1</b> — score&gt;60 dips, 15 positions. V19-Cap30-Live is <b>approved but not wired</b>: `
+    + `it has no signal path into <code>execution/ib_bot.py</code>, so nothing on this page labelled `
+    + `<span class="tag sim">sim</span> has traded a single share. The green line is your real account.`;
+  document.getElementById('hdr-src').textContent =
+    (L.first? `live ${L.first} → ${L.last}` : 'no live history') + ` · models to ${D.dates[D.dates.length-1]}`;
+}
+
+fetch('v19_models.json?t='+Date.now()).then(r=>r.json()).then(j=>{
+  D=j; renderStats(); renderLegend(); drawGrowth(); renderL4L(); renderHeat();
+  drawRoll(); drawDD(); renderScore(); renderHandover(); renderAudit(); renderRouting();
+}).catch(e=>{
+  document.getElementById('stats').innerHTML =
+    '<div class="banner warn">Could not load <code>v19_models.json</code>: '+e+'</div>';
+});
+</script>
+</body>
+</html>
