@@ -1,25 +1,25 @@
 {
- "generated": "2026-12-15 11:00 UTC",
+ "generated": "2026-12-15 20:00 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 59,
-   "proceeds_gbp": 59653.39,
-   "gains_gbp": 2318.41,
+   "disposals": 60,
+   "proceeds_gbp": 61822.48,
+   "gains_gbp": 2548.4,
    "losses_gbp": 2378.7,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 76600.44,
-   "all_gains_gbp": 2871.79,
+   "all_proceeds_gbp": 78769.53,
+   "all_gains_gbp": 3101.78,
    "all_losses_gbp": 4229.66,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 59,
+   "in_gains": 60,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": -60.29,
-   "all_net_gain_gbp": -1357.87
+   "net_gain_gbp": 169.7,
+   "all_net_gain_gbp": -1127.88
   }
  },
  "disposals": [
@@ -201,6 +201,42 @@
    "proceeds_unvalued": false,
    "cost_unknown": false,
    "provisional_until": null,
+   "fills": 1
+  },
+  {
+   "symbol": "ADP",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-15",
+   "tax_year": "2026/27",
+   "qty": 9.0,
+   "price_local": 309.76,
+   "proceeds_local": 2787.84,
+   "gbp_rate": 0.77805572,
+   "proceeds_gbp": 2169.09,
+   "sell_fee_gbp": 0.82,
+   "cost_gbp": 1938.28,
+   "gain_gbp": 229.99,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 9.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1938.28,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-15",
    "fills": 1
   },
   {
@@ -2289,12 +2325,6 @@
    "symbol": "ACN",
    "qty": 6.0,
    "cost_gbp": 1114.79,
-   "estimated": false
-  },
-  {
-   "symbol": "ADP",
-   "qty": 9.0,
-   "cost_gbp": 1938.28,
    "estimated": false
   },
   {
