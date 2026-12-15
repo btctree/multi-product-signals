@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-15 23:25 UTC",
- "netliq": 199459,
+ "updated": "2026-12-15 23:35 UTC",
+ "netliq": 199471,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -19,7 +19,7 @@
    "avg_cost": 245.1267,
    "ccy": "USD",
    "entry": 247.7,
-   "stop": 219.7704255
+   "stop": 220.259589
   },
   {
    "symbol": "REGN",
@@ -37,7 +37,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 138.322623
+   "stop": 138.7410935
   },
   {
    "symbol": "9843.T",
@@ -64,7 +64,7 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 90.580642
+   "stop": 90.960598
   },
   {
    "symbol": "HAS",
@@ -1221,9 +1221,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-15 10:00 UTC",
+  "at": "2026-12-15 23:35 UTC",
   "dry": false,
-  "commit": "c40dd711cf8f",
+  "commit": "e27288b0a725",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1253,43 +1253,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-15 10:00 UTC",
+  "at": "2026-12-15 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 6984.58,
-    "sma100": 7576.28,
-    "pct_vs_sma100": -7.81,
+    "close": 6893.46,
+    "sma100": 7571.09,
+    "pct_vs_sma100": -8.95,
     "below": true,
-    "bar": "2026-12-14"
+    "bar": "2026-12-15"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22332.37,
-    "sma100": 24306.62,
-    "pct_vs_sma100": -8.12,
+    "close": 22126.36,
+    "sma100": 24278.25,
+    "pct_vs_sma100": -8.86,
     "below": true,
-    "bar": "2026-12-14"
+    "bar": "2026-12-15"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 58683.56,
-    "sma100": 63898.34,
-    "pct_vs_sma100": -8.16,
+    "close": 58198.21,
+    "sma100": 63811.97,
+    "pct_vs_sma100": -8.8,
     "below": true,
-    "bar": "2026-12-14"
+    "bar": "2026-12-15"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6075.15,
-    "sma100": 6274.52,
-    "pct_vs_sma100": -3.18,
+    "close": 6008.3,
+    "sma100": 6271.71,
+    "pct_vs_sma100": -4.2,
     "below": true,
-    "bar": "2026-12-14"
+    "bar": "2026-12-15"
    }
   },
   "would_have_skipped": [
@@ -1423,19 +1423,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-15 10:00 UTC",
+  "at": "2026-12-15 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-14",
+  "evening": true,
+  "close_through": "2026-12-15",
   "first_day": "2026-07-20",
-  "netliq": 200714,
+  "netliq": 199471,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.16,
+  "fall_pct": 5.74,
   "would_block": false,
   "block_start": null,
   "block_end": null,
