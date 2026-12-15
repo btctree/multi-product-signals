@@ -40,13 +40,14 @@ from test_components import (
     CAL, COMMOD_ETFS, COUNTRY_ETFS, COUNTRY_IDX, DATA, P, SECTOR_ETFS, T,
     precompute_enhanced_features, run_macro_etf_rotation,
 )
-from test_engines_v2 import blend_curves
-from all_weather_and_shorts_study import (
-    build_panel_with_crypto_as_stocks, eval_all_weather, fmt_row,
-)
-from all_weather_round2 import make_inverse_etf_df
-from check_2022_and_11of11 import run_strict_bear_hedge_overlay
-from market_country_industry_deep_dive import precompute_extra_signals, run_global_customized_portfolio
+# V19 runtime: five module-level imports removed here - test_engines_v2 (blend_curves),
+# all_weather_and_shorts_study (build_panel_with_crypto_as_stocks, eval_all_weather,
+# fmt_row), all_weather_round2 (make_inverse_etf_df), check_2022_and_11of11
+# (run_strict_bear_hedge_overlay), market_country_industry_deep_dive
+# (precompute_extra_signals, run_global_customized_portfolio). They live only in
+# Antigravity's private scratch folder, so CI could not import this file. V19 uses only
+# load_fred_series and build_macro_indicators, which call none of them; apply_macro_overlay
+# and main() below do, and will raise NameError if run here.
 
 
 def load_fred_series(sid: str, pub_lag_days: int = 0) -> pd.Series:

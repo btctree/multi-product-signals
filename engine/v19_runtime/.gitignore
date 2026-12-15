@@ -1,0 +1,2 @@
+# the default price cache (~400 MB of pickles, FRED and ETF CSVs); CI keeps it in actions/cache
+cache/

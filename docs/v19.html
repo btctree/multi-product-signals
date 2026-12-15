@@ -68,7 +68,7 @@ code{background:var(--card2);padding:1px 5px;border-radius:4px;font-size:11.5px}
 <body>
 <header>
   <h1>Multi-Product · V19 + Live Shadow</h1>
-  <div class="sub">build <code>20261214-220147</code> · 2026-12-14 22:01:47Z · <span id="hdr-src">loading…</span></div>
+  <div class="sub">build <code>20261215-193942</code> · 2026-12-15 19:39:42Z · <span id="hdr-src">loading…</span></div>
 </header>
 
 <div class="wrap">
@@ -168,6 +168,24 @@ const F = (n,d=2)=> (n===null||n===undefined||isNaN(n)) ? '—' : Number(n).toFi
 const PC = (n,d=1)=> (n===null||n===undefined||isNaN(n)) ? '—' : (n>=0?'+':'')+Number(n).toFixed(d)+'%';
 const cls = n => n>0?'pos':(n<0?'neg':'');
 const LIVE_COLOR = '#37d67a';
+/* The account ran the old model E until the 26 Oct 2026 release, D3+E1 from it and D3+E1
+   with tie-break A from the 27 Oct run. A live record that starts earlier is not D3+E1. */
+const D3E1A_FROM='2026-10-27';
+function liveLabel(){
+  const L=(D&&D.live)||{};
+  if(L.label) return L.label;
+  if(L.first&&L.first<D3E1A_FROM) return (L.last&&L.last>=D3E1A_FROM)
+    ? 'Live account (old model E to 26 Oct, then D3+E1)' : 'Live account (old model E)';
+  return 'Live account (D3+E1)';
+}
+/* The live block is a copy taken when this page was built: say so once it is old. */
+function liveStaleNote(){
+  const L=(D&&D.live)||{}; if(!L.last) return '';
+  const age=(Date.now()-Date.parse(L.last+'T00:00:00Z'))/864e5;
+  return age>6 ? `<b style="color:var(--red)">This live record is a copy that ends ${L.last} `
+    + `(${Math.round(age)} days ago) and is refreshed only when this page is rebuilt.</b> `
+    + `The main dashboard's Calendar and Model tabs have the current record. ` : '';
+}
 let D=null, off=new Set(), st={log:true,pct:false,range:'all',hm:'ret'}, charts={};
 
 function tog(k){ st[k]=!st[k];
@@ -206,7 +224,7 @@ function rebase(s, from){
 }
 function allKeys(){ const k=D.order.slice(); if(D.live&&D.live.dates&&D.live.dates.length) k.unshift('live'); return k; }
 function meta(key){
-  if(key==='live') return {label:'Live account (D3+E1)', color:LIVE_COLOR, dash:'solid', kind:'real',
+  if(key==='live') return {label:liveLabel(), color:LIVE_COLOR, dash:'solid', kind:'real',
                            note:'real brokerage record, flow-adjusted'};
   return D.models[key];
 }
@@ -332,8 +350,12 @@ function renderScore(){
 function renderL4L(){
   const L=D.live||{};
   if(!L.dates||!L.dates.length){ document.getElementById('t-l4l').innerHTML='<tr><td>No live history published yet.</td></tr>'; return; }
-  const from=L.first, to=L.last;
-  const rows=[['live','Live account (D3+E1)']].concat(D.order.map(k=>[k,D.models[k].label])).map(([k,label])=>{
+  /* the same dates for every line: model points are weekly, the live record daily, so the
+     window runs from the first to the last model date that the live record also has */
+  const onLive=new Set(L.dates), both=D.dates.filter(d=>d>=L.first&&d<=L.last&&onLive.has(d));
+  if(both.length<2){ document.getElementById('t-l4l').innerHTML='<tr><td>Too few dates shared by the live record and the model lines.</td></tr>'; return; }
+  const from=both[0], to=both[both.length-1];
+  const rows=[['live',liveLabel()]].concat(D.order.map(k=>[k,D.models[k].label])).map(([k,label])=>{
     const s=seriesFor(k); let a=null,b=null;
     for(let i=0;i<s.dates.length;i++){
       if(s.dates[i]>=from && a===null) a=s.vals[i];
@@ -348,9 +370,9 @@ function renderL4L(){
   document.getElementById('t-l4l').innerHTML =
     `<tr><th>Line</th><th>Return ${from} → ${to}</th><th></th></tr>${rows}`;
   document.getElementById('l4l-hint').textContent =
-    `All lines restricted to ${from} → ${to}, the window in which this account has a real published record `
-    + `(${L.days} trading days ≈ ${(L.days/21).toFixed(1)} months).`;
-  document.getElementById('l4l-note').innerHTML =
+    `Every line on the same dates, ${from} → ${to}: the first and last model dates inside this `
+    + `account's published record (${L.first} → ${L.last}, ${L.days} days on file).`;
+  document.getElementById('l4l-note').innerHTML = liveStaleNote() +
     `<b>Read this before drawing a conclusion.</b> ${L.days} days is far too short to rank strategies. `
     + `At this account's measured ${F(L.ann_vol_pct,1)}% annualised volatility it takes roughly `
     + `<b>39 years</b> to pin a CAGR to ±5pp and <b>6–10 years</b> to show a Sharpe above zero. `
@@ -457,7 +479,7 @@ function renderAudit(){
 function renderRouting(){
   const L=D.live||{};
   document.getElementById('routing-text').innerHTML =
-    `<b>D3+E1</b> — score&gt;60 dips, 15 positions. V19-Cap30-Live is <b>approved but not wired</b>: `
+    `<b>D3+E1</b> — score&gt;60 dips, 15 positions. V19-Cap30-Live is <b>a candidate, not approved to trade, and not wired</b>: `
     + `it has no signal path into <code>execution/ib_bot.py</code>, so nothing on this page labelled `
     + `<span class="tag sim">sim</span> has traded a single share. The green line is your real account.`;
   document.getElementById('hdr-src').textContent =

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="5df0237ccd52">
+  <meta name="app-build" content="7d08deac6f8e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -286,6 +286,8 @@ async function forceRefresh(){
     PARTS_TRIED=null; refreshParts().then(ok=>{ if(ok) posRerender(); });
     checkAppVersion();                           // is the PAGE itself stale?
     if(document.querySelector('#v-calendar.active')) loadCal();
+    V19LOADED=false;                             // the model curves and book refetch too
+    if(document.querySelector('#v-model.active')) loadModel();
     renderActions&&renderActions(); renderAllProducts&&renderAllProducts();
     // If this device has the command token, ALSO ask the VM to capture a fresh
     // snapshot straight from IB. That request is a GitHub ISSUE, and it used to
@@ -2735,7 +2737,8 @@ async function loadCal(){
   if(!CAL){
     try{
       let r=await fetch('https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/netliq_history.json?t='+Date.now());
-      if(!r.ok){ r=await fetch('netliq_history.json'); CAL_STALE=true; }   // local-preview fallback
+      CAL_STALE=!r.ok;                     // and back to false once the live feed answers again
+      if(!r.ok){ r=await fetch('netliq_history.json'); }   // local-preview fallback
       CAL=await r.json();
     }catch(e){ $('#v-calendar').innerHTML='<div class="muted" style="padding:20px">Could not load NetLiq history.</div>'; return; }
   }
@@ -4626,108 +4629,500 @@ async function boot(){
 }
 boot();
 
-// ================= Model view: V19 shadow vs the live account =================
-// V19-Cap30-Live is NOT live. The bot runs D3+E1 and places every order. Everything
-// under this tab is advisory. The other tabs read real broker state and are untouched -
-// when V19 is armed they show V19's positions automatically, with no change here.
-const V19_BOOK_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/v19_target_book.json';
-let V19B=null, V19M=null, V19LOADED=false;
+// ================= Model view: V19 and the original model, side by side =================
+// V19-Cap30-Live is NOT live and is not approved to trade. The bot runs D3+E1 with
+// tie-break A and places every order. Everything under this tab is advisory. The other
+// tabs read real broker state and are untouched.
+//
+// Per model, two files, each read raw with a cache-buster as the target book is:
+//   a backtest curve (model_curve/1): the whole backtest, re-run in full every night from the
+//     same first day (May 2015) and the same HK$200,000, on TODAY's stock list, which neither
+//     model could have achieved. Its past can move from night to night (V19 re-runs on
+//     re-adjusted prices). It draws the Backtest view only.
+//   a forward log (forward_log/1): add-only. Each night appends the day return its run reports
+//     for every new date on or after FORWARD_START, and a logged row is never changed (the
+//     commit check refuses it). The Forward view is 100 x the product of (1 + ret) from these
+//     rows, never from the curve, so a re-run cannot rewrite it.
+//   V19-Cap30-Live:  data/v19_curve.json, data/v19_forward_log.json
+//   Original model:  data/d3e1_shadow_curve.json, data/d3e1_forward_log.json
+//                    (D3+E1 with tie-break A, the rules the bot trades, on this repo's
+//                     live-faithful simulator)
+const V19_RAW='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/';
+const V19_BOOK_URL=V19_RAW+'v19_target_book.json';
+const MODEL_CURVES=[
+  {key:'v19', must:'V19', label:'V19-Cap30-Live', short:'V19', color:'#338ced',
+   file:'v19_curve.json', logFile:'v19_forward_log.json'},
+  {key:'d3e1', must:'D3+E1', label:'Original model (D3+E1, tie-break A)', short:'Original model',
+   color:'#e76624', file:'d3e1_shadow_curve.json', logFile:'d3e1_forward_log.json'}];
+// FORWARD_START is the one place the page sets where the forward record begins. It MUST be the
+// first nightly build after this release (set it at merge). Each forward log carries its own
+// forward_start, and a log that names another day is refused as malformed, so the page and
+// the pipelines cannot silently disagree.
+const FORWARD_START='2026-12-16';
+// The account ran the old model E until the 26 Oct 2026 release, D3+E1 from it, and
+// D3+E1 with tie-break A from the 27 Oct run. Only from here on is it the original model.
+const REAL_D3E1A_FROM='2026-10-27';
+const CURVE_LAG_WEEKDAYS=3;   // further behind its peer, its own curve or the book than this: stale
+const MODEL_OLD_DAYS=6;       // more whole days old than this: stale (the book's rule since the tab began)
+const HISTORY_MOVED_RED=1;    // a re-run that moved its own past by more than this % is shown in red
+let V19B=null, V19BF=null, MCURVES=[], MLOGS=[], V19LOADED=false, MODEL_VIEW=null, MODEL_CHART=null;
 
 const v19Pct=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(1)+'%';
 const v19Col=x=>x>=0?'var(--green)':'var(--red)';
+// file text (engine, stock list, an error) goes into innerHTML: escape it
+const mEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,
+  c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mDay=(d,yr)=>{ const t=Date.parse(d+'T00:00:00Z'); return isFinite(t)?new Date(t)
+  .toLocaleDateString('en-GB',yr===false?{day:'numeric',month:'short',timeZone:'UTC'}
+                                        :{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):String(d); };
+const mNw=s=>'<span style="white-space:nowrap">'+s+'</span>';   // a date never splits at its hyphen
+const mPct1=x=>(typeof x==='number'&&isFinite(x))?x.toFixed(1)+'%':'—';
+const hkShort=v=>v>=1e6?'HK$'+(+(v/1e6).toFixed(v>=1e7?0:1))+'M':'HK$'+Math.round(v/1e3)+'k';
+const mSwatch=c=>'<span style="display:inline-block;width:12px;height:3px;border-radius:2px;'+
+  'vertical-align:middle;margin-right:6px;background:'+c.color+(c.state==='stale'?';opacity:.55':'')+'"></span>';
+const mIsDay=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&isFinite(Date.parse(d+'T00:00:00Z'));
+// Whole days since a bar date, so "7 days old" is never shown for 6.4 days.
+const mAgeDays=(d,now)=>mIsDay(d)?Math.floor((now-Date.parse(d+'T00:00:00Z'))/864e5):Infinity;
+const TODAYS_LIST_NOTE='Backtest on today’s stock list: inflated, and not something either model could have achieved.';
 
+// One raw data file: {kind:'ok', j}, or what went wrong, in words the cards can use apart:
+// 'notbuilt' (404: not in the repo yet), 'rate' (429: GitHub rate limit, try again),
+// 'unreachable' (offline or another HTTP error), 'badjson'.
+async function fetchRaw(file){
+  let r=null;
+  try{ r=await fetch(V19_RAW+file+'?t='+Date.now()); }catch(e){ return {kind:'unreachable',status:0}; }
+  if(!r) return {kind:'unreachable',status:0};
+  if(r.status===404) return {kind:'notbuilt',status:404};
+  if(r.status===429) return {kind:'rate',status:429};
+  if(!r.ok) return {kind:'unreachable',status:r.status||0};
+  try{ return {kind:'ok',j:await r.json()}; }catch(e){ return {kind:'badjson',status:r.status}; }
+}
+const mFetchWhy=f=>f.kind==='notbuilt'?'not built yet (HTTP 404): the nightly job has not published it'
+  :f.kind==='rate'?'GitHub is rate-limiting this phone (HTTP 429): try again in a minute'
+  :f.kind==='badjson'?'not valid JSON'
+  :'could not be fetched ('+(f.status?'HTTP '+f.status:'offline or unreachable')+'): try again';
+
+// What is wrong with a model_curve/1 file, or '' when nothing is. Checked before a single
+// point is drawn: dates ascending, every value a positive number, the right model.
+function curveProblem(j,must){
+  if(!j||typeof j!=='object'||Array.isArray(j)) return 'not a curve file';
+  if(j.schema!=='model_curve/1') return 'unknown schema '+String(j.schema).slice(0,30);
+  if(must&&String(j.model||'').indexOf(must)<0) return 'it names another model';
+  if(!(Number(j.start_capital_hkd)>0)) return 'no start capital';
+  const s=j.series;
+  if(!Array.isArray(s)||s.length<2) return 'fewer than two points';
+  let prev='';
+  for(const p of s){
+    if(!Array.isArray(p)||!mIsDay(p[0])) return 'a point without a date';
+    if(typeof p[1]!=='number'||!isFinite(p[1])||p[1]<=0) return 'a bad value on '+p[0];
+    if(p[0]<=prev) return 'dates out of order at '+p[0];
+    prev=p[0];
+  }
+  return '';
+}
+// The same for a forward_log/1 file. An empty log is fine (nothing logged yet).
+function forwardLogProblem(j,must){
+  if(!j||typeof j!=='object'||Array.isArray(j)) return 'not a forward log';
+  if(j.schema!=='forward_log/1') return 'unknown schema '+String(j.schema).slice(0,30);
+  if(must&&String(j.model||'').indexOf(must)<0) return 'it names another model';
+  if(j.forward_start!==FORWARD_START)
+    return 'it starts on '+String(j.forward_start).slice(0,12)+', the page on '+FORWARD_START;
+  if(!Array.isArray(j.rows)) return 'no rows';
+  let prev='';
+  for(const r of j.rows){
+    if(!r||typeof r!=='object'||!mIsDay(r.date)) return 'a row without a date';
+    if(r.date<FORWARD_START) return 'a row before the forward start ('+r.date+')';
+    if(r.date<=prev) return 'dates out of order at '+r.date;
+    if(typeof r.ret!=='number'||!isFinite(r.ret)||Math.abs(r.ret)>0.5) return 'a bad return on '+r.date;
+    if(typeof r.history_moved_pct!=='number'||!isFinite(r.history_moved_pct))
+      return 'no history_moved_pct on '+r.date;
+    prev=r.date;
+  }
+  return '';
+}
+// One curve: {..spec, state:'ok', c, s, end}, or state 'missing' (with kind) or 'malformed'.
+async function fetchModelCurve(m){
+  const f=await fetchRaw(m.file);
+  if(f.kind==='badjson') return Object.assign({},m,{state:'malformed',why:'not valid JSON'});
+  if(f.kind!=='ok') return Object.assign({},m,{state:'missing',kind:f.kind,why:mFetchWhy(f)});
+  const bad=curveProblem(f.j,m.must);
+  if(bad) return Object.assign({},m,{state:'malformed',why:bad});
+  return Object.assign({},m,{state:'ok',c:f.j,s:f.j.series,end:f.j.series[f.j.series.length-1][0]});
+}
+// One forward log: {..spec, state:'ok', rows, last} (rows may be empty), 'none' (404: not
+// built yet, which is normal at launch), 'error' (rate limit, offline) or 'malformed'.
+async function fetchForwardLog(m){
+  const f=await fetchRaw(m.logFile);
+  if(f.kind==='notbuilt') return Object.assign({},m,{state:'none',rows:[],why:mFetchWhy(f)});
+  if(f.kind==='badjson') return Object.assign({},m,{state:'malformed',rows:[],why:'not valid JSON'});
+  if(f.kind!=='ok') return Object.assign({},m,{state:'error',kind:f.kind,rows:[],why:mFetchWhy(f)});
+  const bad=forwardLogProblem(f.j,m.must);
+  if(bad) return Object.assign({},m,{state:'malformed',rows:[],why:bad});
+  const rows=f.j.rows;
+  return Object.assign({},m,{state:'ok',j:f.j,rows,last:rows.length?rows[rows.length-1].date:null});
+}
+// Weekdays after a, up to and including b; 0 when b is not later.
+function weekdaysAfter(a,b){
+  if(!a||!b||b<=a) return 0;
+  const t0=Date.parse(a+'T00:00:00Z'), t1=Date.parse(b+'T00:00:00Z');
+  if(!isFinite(t0)||!isFinite(t1)) return 0;
+  let n=0;
+  for(let t=t0+864e5;t<=t1&&n<9999;t+=864e5){ const w=new Date(t).getUTCDay(); if(w>0&&w<6) n++; }
+  return n;
+}
+// Each loaded curve against the clock, its peer and the book. A stale line is still drawn,
+// dashed, faded and named stale, and is left out of the same-dates comparison; a missing or
+// malformed one is not drawn at all. Either way the tab says so.
+function judgeCurves(curves,book,now){
+  for(const c of curves){
+    if(c.state!=='ok') continue;
+    const why=[], age=mAgeDays(c.end,now);
+    if(age>MODEL_OLD_DAYS){ why.push('it ends '+c.end+', '+age+' days ago'); c.old=age; }
+    const refs=curves.filter(p=>p!==c&&p.end).map(p=>[p.short+' curve',p.end]);
+    if(book&&mIsDay(book.as_of_bar)) refs.push(['target book',book.as_of_bar]);
+    for(const [name,day] of refs){
+      const lag=weekdaysAfter(c.end,day);
+      if(lag>CURVE_LAG_WEEKDAYS) why.push('it is '+lag+' weekdays behind the '+name+' ('+day+')');
+    }
+    if(why.length){ c.state='stale'; c.why=why.join('; '); }
+  }
+  return curves;
+}
+// Each forward log against its own curve (same job, same night), its peer log and the clock.
+// A 404 is normal until the curve has run on past FORWARD_START; after that it is lost.
+function judgeLogs(logs,curves,now){
+  logs.forEach((l,i)=>{
+    const c=curves[i]||{};
+    if(l.state==='none'){
+      const past=c.s?c.s.filter(p=>p[0]>=FORWARD_START).length:0;
+      if(past>CURVE_LAG_WEEKDAYS){ l.state='lost';
+        l.why='not in the repo (HTTP 404), though its curve has '+past+' days from '+FORWARD_START; }
+      return;
+    }
+    if(l.state!=='ok'||!l.last) return;
+    const why=[], age=mAgeDays(l.last,now);
+    if(age>MODEL_OLD_DAYS){ why.push('its last day is '+l.last+', '+age+' days ago'); l.old=age; }
+    const refs=[];
+    if(c.end) refs.push([c.short+' curve',c.end]);
+    logs.forEach((p,j)=>{ if(j!==i&&p.last) refs.push([p.short+' forward log',p.last]); });
+    for(const [name,day] of refs){
+      const lag=weekdaysAfter(l.last,day);
+      if(lag>CURVE_LAG_WEEKDAYS) why.push('it is '+lag+' weekdays behind the '+name+' ('+day+')');
+    }
+    if(why.length){ l.state='stale'; l.why=why.join('; '); }
+  });
+  return logs;
+}
+function modelRetry(){ V19LOADED=false; loadModel(); }
+function mCard(color,head,body,retry){
+  return '<div class="card" style="border-left:3px solid var(--'+color+')"><b style="color:var(--'+
+    color+')">'+mEsc(head)+'</b><div class="muted">'+body+'</div>'+(retry?'<button class="btn-sm" '+
+    'style="margin-top:8px" onclick="modelRetry()">Retry</button>':'')+'</div>';
+}
+// One card per problem, in words that say which it is: not built yet, rate-limited or
+// unreachable (try again), malformed, or stopped updating.
+function curveWarnHTML(c){
+  const file='data/'+c.file+': ';
+  if(c.state==='ok') return '';
+  if(c.state==='stale') return mCard('red',(c.old?c.short+' curve is '+c.old+' days old: it stopped updating.'
+      :c.short+' curve stopped updating.'),file+mEsc(c.why)+'. Its line is drawn dashed and faded, and is '+
+      'left out of the comparison with your account. The nightly build may have stopped.');
+  if(c.state==='malformed') return mCard('red',c.short+' curve is malformed.',file+mEsc(c.why)+
+      '. No line is drawn for it.');
+  if(c.kind==='notbuilt') return mCard('red',c.short+' curve is not built yet.',file+mEsc(c.why)+
+      '. No line is drawn for it until it is.');
+  return mCard('amber',c.short+' curve could not be fetched.',file+mEsc(c.why)+'. No line is drawn for it.',true);
+}
+function logWarnHTML(l){
+  const file='data/'+l.logFile+': ';
+  if(l.state==='stale') return mCard('red',(l.old?l.short+' forward log is '+l.old+' days old: it stopped updating.'
+      :l.short+' forward log stopped updating.'),file+mEsc(l.why)+'. Its Forward line is drawn dashed '+
+      'and faded, and is left out of the comparison with your account.');
+  if(l.state==='malformed') return mCard('red',l.short+' forward log is malformed.',file+mEsc(l.why)+
+      '. Its Forward line is not drawn.');
+  if(l.state==='lost') return mCard('red',l.short+' forward log is missing.',file+mEsc(l.why)+
+      '. Its Forward line is not drawn.');
+  if(l.state==='error') return mCard('amber',l.short+' forward log could not be fetched.',file+mEsc(l.why)+'.',true);
+  return '';   // ok, or 'none' before the first forward night: nothing is wrong
+}
+const mDrawn=curves=>(curves||[]).filter(c=>c.state==='ok'||c.state==='stale');
+const mLogged=logs=>(logs||[]).filter(l=>(l.state==='ok'||l.state==='stale')&&l.rows.length);
+const mMoved=l=>l&&l.rows&&l.rows.length?l.rows[l.rows.length-1].history_moved_pct:null;
+
+// Backtest view: HK$ from the shared start, one point a week (the week's last day) so a
+// phone draws ~600 points, not ~3,000. Weeks start on Monday.
+function modelBacktest(curves){
+  const lines=mDrawn(curves);
+  const wk=d=>Math.floor((Date.parse(d+'T00:00:00Z')/864e5+3)/7);
+  const last=new Map();
+  const per=lines.map(c=>{ const m=new Map();
+    for(const [d,v] of c.s){ const w=wk(d); m.set(w,v); if(!last.has(w)||last.get(w)<d) last.set(w,d); }
+    return m; });
+  const weeks=[...last.keys()].sort((a,b)=>a-b);
+  const labels=weeks.map(w=>last.get(w)),
+        sets=lines.map((c,i)=>({c,data:weeks.map(w=>per[i].has(w)?per[i].get(w):null)}));
+  // and the very first day, so the lines start at the HK$200,000 they start with
+  const first=lines.map(c=>c.s[0][0]).sort()[0];
+  if(first&&labels[0]!==first){ labels.unshift(first);
+    sets.forEach(x=>x.data.unshift(x.c.s[0][0]===first?x.c.s[0][1]:null)); }
+  return {labels,sets};
+}
+// Forward view, from the forward logs only: 100 at the start, then 100 x the product of
+// (1 + ret) through each logged day. On a date one log lacks, that line keeps its last value;
+// after its own last day it stops (a stale line is never carried on as if current).
+// null: no logged day yet.
+function modelForward(logs){
+  const lines=mLogged(logs);
+  if(!lines.length) return null;
+  const dates=[...new Set([].concat(...lines.map(l=>l.rows.map(r=>r.date))))].sort();
+  const sets=lines.map(l=>{
+    const at=new Map(); let v=100;
+    for(const r of l.rows){ v*=1+r.ret; at.set(r.date,v); }
+    let cur=100; const data=[100];
+    for(const d of dates){ if(at.has(d)) cur=at.get(d); data.push(d>l.last?null:cur); }
+    return {l,data,end:v,days:l.rows.length};
+  });
+  return {labels:['start'].concat(dates),sets,first:dates[0],last:dates[dates.length-1],
+          most:Math.max(...lines.map(l=>l.rows.length))};
+}
+function curveStats(s){
+  const a=s[0], z=s[s.length-1];
+  const yrs=(Date.parse(z[0]+'T00:00:00Z')-Date.parse(a[0]+'T00:00:00Z'))/(365.25*864e5);
+  let pk=a[1], dd=0;
+  for(const p of s){ if(p[1]>pk) pk=p[1]; else dd=Math.min(dd,p[1]/pk-1); }
+  return {from:a[0],startV:a[1],to:z[0],endV:z[1],
+          cagr:yrs>=1?(Math.pow(z[1]/a[1],1/yrs)-1)*100:null, dd:dd*100};
+}
+
+// Any throw while loading or drawing lands here: a red card with Retry, and the tab is left
+// unloaded so the next visit tries again (it used to sit on "Loading model…" for good).
+function modelFailed(e){
+  V19LOADED=false;
+  const el=$('#v-model');
+  el.innerHTML=mCard('red','The Model tab could not be drawn.',mEsc(String((e&&e.message)||e||'error'))+
+    '. The other tabs are not affected.',true);
+}
 async function loadModel(){
   if(V19LOADED) return;
   const el=$('#v-model'); el.innerHTML='<div class="muted">Loading model…</div>';
   try{
-    const [b,m]=await Promise.all([
-      fetch(V19_BOOK_URL+'?t='+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null),
-      fetch('v19_models.json?t='+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null)]);
-    if(!b&&!m) throw new Error('no model data');   // leave V19LOADED false so Retry works
-    V19B=b; V19M=m; V19LOADED=true;
+    const got=await Promise.all([fetchRaw('v19_target_book.json'),
+      ...MODEL_CURVES.map(fetchModelCurve),...MODEL_CURVES.map(fetchForwardLog)]);
+    const n=MODEL_CURVES.length, bf=got[0];
+    V19BF=bf; V19B=(bf.kind==='ok'&&bf.j&&typeof bf.j==='object'&&!Array.isArray(bf.j))?bf.j:null;
+    MCURVES=judgeCurves(got.slice(1,1+n),V19B,Date.now());
+    MLOGS=judgeLogs(got.slice(1+n),MCURVES,Date.now());
+    // nothing usable came back: leave V19LOADED false, so the next visit (or Retry) fetches again
+    V19LOADED=!!V19B||mDrawn(MCURVES).length>0||mLogged(MLOGS).length>0;
     if(!CAL){ try{ await loadCal(); }catch(e){} }  // the real-account series
     renderModel();
-  }catch(e){
-    el.innerHTML='<div class="card"><b>The model book has not published yet.</b>'+
-      '<div class="muted">It updates overnight.</div>'+
-      '<button class="btn-sm" onclick="V19LOADED=false;loadModel()">Retry</button></div>';
-  }
+  }catch(e){ modelFailed(e); }
 }
+function modelView(v){ MODEL_VIEW=v==='fwd'?'fwd':'bt'; try{ renderModel(); }catch(e){ modelFailed(e); } }
 
 function renderModel(){
   const el=$('#v-model');
-  if(!V19B){ el.innerHTML='<div class="card"><b>The model book has not published yet.</b>'+
-    '<div class="muted">It updates overnight.</div>'+
-    '<button class="btn-sm" onclick="V19LOADED=false;loadModel()">Retry</button></div>'; return; }
-  const b=V19B, g=b.guards||{};
-  const stale=(()=>{const d=(Date.now()-Date.parse(b.as_of_bar+'T00:00:00Z'))/864e5; return d>6?Math.round(d):0;})();
-  const live=new Map(((BOT&&BOT.positions)||[]).filter(x=>Number(x.qty||x.position||0)!==0)
-    .map(x=>[String(x.symbol).toUpperCase(),Number(x.qty||x.position||0)]));
-  const want=new Set([...(b.stocks||[]).map(x=>x.ticker.toUpperCase()),
-                      ...(b.etfs||[]).map(x=>x.ticker.toUpperCase())]);
-  const onlyV19=[...want].filter(t=>!live.has(t)), onlyLive=[...live.keys()].filter(t=>!want.has(t));
-
+  const b=V19B, g=(b&&b.guards)||{}, curves=MCURVES||[], logs=MLOGS||[];
   let h='<div class="card" style="border-left:3px solid var(--amber)">'+
     '<b>Not live — nothing here has been traded.</b><div class="muted">The bot runs '+
-    '<b>D3+E1</b> and places every order. This tab shows what V19-Cap30-Live <i>would</i> '+
-    'hold. Positions, History and Calendar show your real account.</div></div>';
-  if(stale) h+='<div class="card" style="border-left:3px solid var(--red)"><b>Book is '+stale+
-    ' days old.</b><div class="muted">The nightly build has stopped.</div></div>';
+    '<b>D3+E1</b> with tie-break A and places every order. This tab shows what V19-Cap30-Live '+
+    '<i>would</i> hold, and V19 and the original model, the rules the bot trades, side by side. '+
+    'V19 is a candidate, not approved to trade. Positions, History and Calendar show your real '+
+    'account.</div></div>';
+  if(!b){ const f=V19BF||{kind:'unreachable'};
+    h+=f.kind==='rate'||f.kind==='unreachable'
+      ?mCard('amber','The V19 target book could not be fetched.',mEsc(mFetchWhy(f))+'. Its holdings and guards are not shown.',true)
+      :mCard('red',f.kind==='notbuilt'?'The V19 target book is not built yet.':'The V19 target book is malformed.',
+             mEsc(f.kind==='notbuilt'?mFetchWhy(f):'not a book file')+'. Its holdings and guards are not shown.',true);
+  } else if(!mIsDay(b.as_of_bar)) h+=mCard('red','The V19 target book has no as-of date.',
+      'Its age cannot be checked, so treat it as out of date.');
+  else{
+    const age=mAgeDays(b.as_of_bar,Date.now());
+    if(age>MODEL_OLD_DAYS) h+=mCard('red','Book is '+age+' days old.','The nightly build has stopped.');
+  }
+  for(const c of curves) h+=curveWarnHTML(c);
+  for(const l of logs) h+=logWarnHTML(l);
 
-  h+='<div class="stats">'+
-     '<div class="stat">As of<b>'+b.as_of_bar+'</b></div>'+
-     '<div class="stat">Backtest CAGR<b>'+(b.backtest?b.backtest.cagr_pct.toFixed(1)+'%':'—')+'</b></div>'+
-     '<div class="stat">Backtest max DD<b style="color:var(--red)">'+
-       (b.backtest?b.backtest.max_dd_pct.toFixed(1)+'%':'—')+'</b></div></div>';
+  if(b){ const bt=b.backtest||{};
+    h+='<div class="stats">'+
+     '<div class="stat">Book as of<b>'+mEsc(b.as_of_bar||'—')+'</b></div>'+
+     '<div class="stat">V19 backtest CAGR<b>'+mPct1(bt.cagr_pct)+'</b></div>'+
+     '<div class="stat">V19 backtest max DD<b style="color:var(--red)">'+mPct1(bt.max_dd_pct)+'</b></div></div>'+
+     '<div class="nm" style="margin:0 2px 12px">'+TODAYS_LIST_NOTE+'</div>'; }
 
-  h+='<div class="sec-h">V19 target book</div><div class="card">'+
-     '<div class="muted" style="margin-bottom:8px">Weights, not share counts — the sim ran to '+
-     'HK$'+Math.round(b.sim_nav_hkd).toLocaleString()+', so sizes rescale to your NAV. Some names '+
-     'cost more than one board lot at your size and get skipped.</div>'+
-     '<div class="v19-hdr"><span>Holding</span><span>Weight · open return</span></div>'+
-     '<div class="list-wrap">';
-  for(const x of (b.stocks||[])) h+='<div class="list-row"><span class="sym">'+x.ticker+
-    '</span><span class="muted">'+x.market+' · '+(x.signal||'')+'</span><span>'+
-    x.weight_pct.toFixed(2)+'%</span><span style="color:'+v19Col(x.open_return_pct)+'">'+
-    v19Pct(x.open_return_pct)+'</span></div>';
-  for(const x of (b.etfs||[])) h+='<div class="list-row"><span class="sym">'+x.ticker+
-    '</span><span class="muted">ETF</span><span>'+x.weight_pct.toFixed(2)+'%</span><span></span></div>';
-  const sp=b.split_pct||{};
-  h+='</div><div class="muted" style="margin-top:8px">stocks '+(sp.stocks||0).toFixed(1)+
-     '% · ETFs '+(sp.etfs||0).toFixed(1)+'% · cash '+(sp.cash||0).toFixed(1)+'%</div></div>';
+  h+=modelChartHTML(curves,logs);
+  h+=headToHeadHTML(curves,logs);
 
-  h+='<div class="sec-h">Where V19 differs from your account</div><div class="card">'+
-     '<div class="muted" style="margin-bottom:6px">A comparison, <b>not</b> an instruction. '+
-     'Nothing below will be bought or sold.</div>';
-  if(!live.size) h+='<div class="muted">No live positions published yet.</div>';
-  else h+='<div class="muted">V19 holds, you do not: <b>'+(onlyV19.join(', ')||'nothing')+
-       '</b></div><div class="muted" style="margin-top:4px">You hold, V19 does not: <b>'+
-       (onlyLive.join(', ')||'nothing')+'</b></div>';
-  h+='</div>';
+  if(b){
+    const live=new Map(((BOT&&BOT.positions)||[]).filter(x=>Number(x.qty||x.position||0)!==0)
+      .map(x=>[String(x.symbol).toUpperCase(),Number(x.qty||x.position||0)]));
+    const want=new Set([...(b.stocks||[]).map(x=>x.ticker.toUpperCase()),
+                        ...(b.etfs||[]).map(x=>x.ticker.toUpperCase())]);
+    const onlyV19=[...want].filter(t=>!live.has(t)), onlyLive=[...live.keys()].filter(t=>!want.has(t));
+    h+='<div class="sec-h">V19 target book</div><div class="card">'+
+       '<div class="muted" style="margin-bottom:8px">Weights, not share counts — the sim ran to '+
+       'HK$'+Math.round(b.sim_nav_hkd).toLocaleString()+', so sizes rescale to your NAV. Some names '+
+       'cost more than one board lot at your size and get skipped.</div>'+
+       '<div class="v19-hdr"><span>Holding</span><span>Weight · open return</span></div>'+
+       '<div class="list-wrap">';
+    for(const x of (b.stocks||[])) h+='<div class="list-row"><span class="sym">'+x.ticker+
+      '</span><span class="muted">'+x.market+' · '+(x.signal||'')+'</span><span>'+
+      x.weight_pct.toFixed(2)+'%</span><span style="color:'+v19Col(x.open_return_pct)+'">'+
+      v19Pct(x.open_return_pct)+'</span></div>';
+    for(const x of (b.etfs||[])) h+='<div class="list-row"><span class="sym">'+x.ticker+
+      '</span><span class="muted">ETF</span><span>'+x.weight_pct.toFixed(2)+'%</span><span></span></div>';
+    const sp=b.split_pct||{};
+    h+='</div><div class="muted" style="margin-top:8px">stocks '+(sp.stocks||0).toFixed(1)+
+       '% · ETFs '+(sp.etfs||0).toFixed(1)+'% · cash '+(sp.cash||0).toFixed(1)+'%</div></div>';
 
-  h+='<div class="sec-h">Guards on this book</div><div class="card"><div class="list-wrap">'+
-     '<div class="list-row"><span>Gross exposure</span><span>'+(g.max_gross!=null?g.max_gross.toFixed(4):'—')+'x</span></div>'+
-     '<div class="list-row"><span>Largest non-cash ETF</span><span>'+
-       (g.max_non_cash_etf_realized_wt!=null?(g.max_non_cash_etf_realized_wt*100).toFixed(1)+'% '+(g.max_non_cash_etf_sym||''):'—')+'</span></div>'+
-     '<div class="list-row"><span>TLT/TBF overlap</span><span>'+(g.tlt_tbf_overlap_days??'—')+' days</span></div>'+
-     '</div></div>';
+    h+='<div class="sec-h">Where V19 differs from your account</div><div class="card">'+
+       '<div class="muted" style="margin-bottom:6px">A comparison, <b>not</b> an instruction. '+
+       'Nothing below will be bought or sold.</div>';
+    if(!live.size) h+='<div class="muted">No live positions published yet.</div>';
+    else h+='<div class="muted">V19 holds, you do not: <b>'+(onlyV19.join(', ')||'nothing')+
+         '</b></div><div class="muted" style="margin-top:4px">You hold, V19 does not: <b>'+
+         (onlyLive.join(', ')||'nothing')+'</b></div>';
+    h+='</div>';
 
-  if(V19M){ h+=headToHeadHTML();
-    h+='<div class="sec-h">V19 vs the market</div><div class="card">'+
-       '<div class="chart-wrap"><canvas id="v19cv"></canvas></div>'+
-       '<div class="muted">Backtest, survivor-complete, never placed an order.</div></div>'; }
+    h+='<div class="sec-h">Guards on this book</div><div class="card"><div class="list-wrap">'+
+       '<div class="list-row"><span>Gross exposure</span><span>'+(g.max_gross!=null?g.max_gross.toFixed(4):'—')+'x</span></div>'+
+       '<div class="list-row"><span>Largest non-cash ETF</span><span>'+
+         (g.max_non_cash_etf_realized_wt!=null?(g.max_non_cash_etf_realized_wt*100).toFixed(1)+'% '+(g.max_non_cash_etf_sym||''):'—')+'</span></div>'+
+       '<div class="list-row"><span>TLT/TBF overlap</span><span>'+(g.tlt_tbf_overlap_days??'—')+' days</span></div>'+
+       '</div></div>';
+  }
   h+='<div class="card"><b>Before V19 can trade</b><div class="muted">An order adapter exists '+
      'and is tested, but is not connected to the bot. Turning it on is a reviewed change. At '+
      'your account size the book reaches only about 0.68x invested, because several names cost '+
      'more than one board lot.</div></div>';
   el.innerHTML=h;
-  if(V19M) drawV19Chart();
+  drawModelChart();
+}
+
+function modelChartHTML(curves,logs){
+  const drawn=mDrawn(curves), fwd=modelForward(logs), hasFwd=!!fwd;
+  if(MODEL_VIEW===null) MODEL_VIEW=(fwd&&fwd.most>=2)?'fwd':'bt';
+  const F=MODEL_VIEW==='fwd';
+  const btn=(v,lab)=>'<button class="btn-sm" style="flex:1 1 0;min-width:0;padding:7px 4px;font-size:12px;'+
+    (MODEL_VIEW===v?'background:rgba(77,155,255,.20);color:var(--blue)':'')+
+    '" onclick="modelView(\''+v+'\')">'+lab+'</button>';
+  let h='<div class="sec-h">V19 vs the original model</div><div class="card">'+
+    '<div class="btn-row" style="margin-top:0">'+btn('bt','Backtest since 2015')+
+    btn('fwd','Forward from '+mDay(FORWARD_START,false))+'</div>';
+  if(F){
+    const n=fwd?fwd.sets.length:0;
+    if(!hasFwd) h+='<div class="muted" style="margin-top:10px"><b>No forward data yet.</b> The forward '+
+      'record starts on '+mDay(FORWARD_START)+', the first nightly build after the release: each night '+
+      'adds that day’s return from its run, and a logged day is never rewritten.</div>';
+    else h+='<div class="chart-wrap" style="margin:10px 0 8px"><canvas id="v19cv"></canvas></div>'+
+      '<div class="muted" style="margin-top:8px">Since '+mDay(FORWARD_START,false)+', from each night’s '+
+      'run, frozen once logged: '+(n===2?'both lines are':'the line is')+' 100 × the product of each '+
+      'logged day’s return, so a later re-run cannot rewrite '+(n===2?'them':'it')+'. The rules and both '+
+      'stock lists were fixed before '+mDay(FORWARD_START,false)+'. Still one path, and far too short to '+
+      'rank anything for many months.</div>';
+    for(const x of (fwd?fwd.sets:[])){ const mv=mMoved(x.l);
+      if(mv!=null&&Math.abs(mv)>HISTORY_MOVED_RED) h+='<div class="muted" style="margin-top:6px;color:var(--red)">'+
+        '<b>'+mEsc(x.l.short)+'’s last run moved its own past by '+v19Pct(mv)+'</b> against what it had '+
+        'logged. The logged forward days stand; its backtest line moved.</div>'; }
+  } else {
+    if(!drawn.length) h+='<div class="muted" style="margin-top:10px"><b style="color:var(--red)">'+
+      'No backtest line to draw.</b> Neither curve file loaded (see above).</div>';
+    else h+='<div class="chart-wrap" style="margin:10px 0 8px"><canvas id="v19cv"></canvas></div>';
+    h+='<div class="muted" style="margin-top:8px"><b style="color:var(--amber)">Backtest — neither model '+
+      'could have achieved this.</b> Both lines start at HK$200,000 and trade <b>today’s stock '+
+      'list</b>, picked in 2026 with the winners already in it, so both are inflated. They run on '+
+      'different simulators (V19 on its author’s engine and price cache, the original model on '+
+      'this repo’s live-faithful one), so part of any gap is engine, not rules. Each night re-runs '+
+      'the whole line, so its past can move. Log scale.'+
+      (drawn.some(c=>c.end>=FORWARD_START)?' The frozen record from '+mDay(FORWARD_START,false)+
+        ' is under Forward.':'')+'</div>';
+    if(drawn.length===2){
+      const [x,y]=drawn, cx=Number(x.c.start_capital_hkd), cy=Number(y.c.start_capital_hkd);
+      if(x.s[0][0]!==y.s[0][0]||cx!==cy) h+='<div class="muted" style="margin-top:8px;color:var(--red)">'+
+        'The two backtests do not start alike ('+mEsc(x.short)+' '+x.s[0][0]+' with '+hkShort(cx)+', '+
+        mEsc(y.short)+' '+y.s[0][0]+' with '+hkShort(cy)+'), so the gap between them is not like for like.</div>';
+    }
+  }
+  // the figures behind the chart, one row per model: forward record first, then the backtest,
+  // which always says it is on today's list
+  h+='<div class="list-wrap">';
+  MODEL_CURVES.forEach((m,i)=>{
+    const c=curves[i]||Object.assign({},m,{state:'missing'}), l=logs[i]||Object.assign({},m,{state:'none',rows:[]});
+    const fs=fwd?fwd.sets.find(x=>x.l.key===m.key):null, fv=fs?fs.end-100:null, mv=mMoved(l);
+    const cOk=c.state==='ok'||c.state==='stale', st=cOk?curveStats(c.s):null;
+    const pill=F?(l.state==='stale'?'<span class="pill" style="color:var(--red)">stale</span>'
+                   :'<span class="pill">forward log</span>')
+                :(c.state==='stale'?'<span class="pill" style="color:var(--red)">stale</span>'
+                   :'<span class="pill">backtest · today’s list</span>');
+    const big=F?(fv==null?'—':v19Pct(fv)):(st?hkShort(st.endV):'—');
+    const fwdLine=fs?'Forward since '+mDay(FORWARD_START,false)+': '+v19Pct(fv)+' over '+fs.days+' logged day'+
+        (fs.days===1?'':'s')+', last '+mNw(l.last)
+      :l.state==='error'?'Forward log could not be fetched: try again'
+      :l.state==='malformed'||l.state==='lost'?'<span style="color:var(--red)">Forward log '+l.state+'</span>'
+      :'Forward: no forward data yet';
+    const movedLine=mv==null?'':(' · last run moved its past '+(Math.abs(mv)>HISTORY_MOVED_RED
+      ?'<b style="color:var(--red)">'+v19Pct(mv)+'</b>':v19Pct(mv)));
+    const btLine=st?TODAYS_LIST_NOTE.split(':')[0]+': '+hkShort(st.startV)+' on '+mNw(st.from)+' → '+
+        hkShort(st.endV)+' on '+mNw(st.to)+(st.cagr!=null?' · '+st.cagr.toFixed(1)+'% a year':'')+
+        ' · worst fall '+(st.dd<0?'−':'')+Math.abs(st.dd).toFixed(1)+'%'+
+        (c.c.generated_utc?' · built '+mNw(mEsc(String(c.c.generated_utc).slice(0,16).replace('T',' '))+' UTC'):'')
+      :'Backtest curve '+(c.state==='malformed'?'malformed':c.kind==='notbuilt'?'not built yet':'not loaded');
+    h+='<div class="list-row" style="display:block"><div class="row" style="align-items:center">'+
+       '<span style="min-width:0">'+mSwatch(F?l:c)+'<b>'+mEsc(m.label)+'</b>'+pill+'</span>'+
+       '<span style="font-weight:700;white-space:nowrap">'+big+'</span></div>'+
+       '<div class="nm" style="margin-top:3px;overflow-wrap:anywhere">'+fwdLine+movedLine+'<br>'+btLine+
+       (cOk&&c.c.engine?'<br>Engine: '+mEsc(c.c.engine):'')+(cOk&&c.c.stock_list?'<br>List: '+mEsc(c.c.stock_list):'')+
+       '</div></div>';
+  });
+  return h+'</div></div>';
+}
+
+async function drawModelChart(){
+  try{
+    if(MODEL_CHART){ try{MODEL_CHART.destroy()}catch(e){} MODEL_CHART=null; }
+    const cv=document.getElementById('v19cv'); if(!cv) return;
+    const F=MODEL_VIEW==='fwd';
+    const r=F?modelForward(MLOGS):modelBacktest(MCURVES);
+    if(!r||!r.sets.length) return;
+    if(!await loadChartLib()){
+      if(cv.parentElement) cv.parentElement.innerHTML='<div class="muted" style="padding:14px">'+
+        'Chart needs an internet connection (Chart.js) — the figures below still work.</div>';
+      return;
+    }
+    // A stale line: dashed, faded, and "STALE" in its name, never drawn as if current.
+    const ds=r.sets.map(x=>{ const o=F?x.l:x.c, st=o.state==='stale';
+      const end=F?o.last:o.end;
+      return {label:o.short+(st?' — STALE, ends '+end:''), data:x.data,
+        borderColor:st?o.color+'8c':o.color, borderWidth:2, borderDash:st?[5,4]:[],
+        pointRadius:F&&r.labels.length<12?2:0, pointHitRadius:8, tension:.1, spanGaps:true}; });
+    // log axis: ticks on a 1-2-5 ladder (HK$200k, 500k, 1M, 2M...), every one labelled
+    const ladder=ax=>{ const t=[];
+      for(let e=Math.floor(Math.log10(ax.min));e<=Math.ceil(Math.log10(ax.max));e++)
+        for(const k of [1,2,5]){ const v=k*Math.pow(10,e); if(v>=ax.min*0.999&&v<=ax.max*1.001) t.push({value:v}); }
+      if(t.length>=2) ax.ticks=t; };
+    MODEL_CHART=new Chart(cv,{type:'line',data:{labels:r.labels,datasets:ds},options:{responsive:true,
+      maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{labels:{color:'#93a4c0',boxWidth:10,font:{size:10}}},
+        tooltip:{callbacks:{label:c=>c.dataset.label+': '+(F?c.parsed.y.toFixed(1)
+          :'HK$'+Math.round(c.parsed.y).toLocaleString())}}},
+      scales:{y:F?{ticks:{color:'#5f6f8c',font:{size:10},maxTicksLimit:6},grid:{color:'#1c2942'}}
+                 :{type:'logarithmic',afterBuildTicks:ladder,ticks:{color:'#5f6f8c',font:{size:10},
+                   callback:v=>hkShort(v)},grid:{color:'#1c2942'}},
+              x:{ticks:{color:'#5f6f8c',font:{size:10},maxTicksLimit:F?5:6,maxRotation:0,autoSkip:true,
+                   callback(v){ const d=r.labels[v]||''; return d==='start'?'start':F?mDay(d,false):d.slice(0,4); }},
+                 grid:{display:false}}}}});
+  }catch(e){
+    const cv=document.getElementById('v19cv');
+    if(cv&&cv.parentElement) cv.parentElement.innerHTML='<div class="muted" style="padding:14px;color:var(--red)">'+
+      'The chart could not be drawn: '+mEsc(String((e&&e.message)||e))+'. The figures below still work.</div>';
+  }
 }
 
 // Flow-adjusted total return of the real account, same rule as the Calendar: a deposit or
 // withdrawal is removed from the RETURN of the day it lands, never from the level.
-function realReturnPct(from,to){
-  const src=(CAL&&CAL.series)||[], flows=(CAL&&CAL.flows)||[];
+function realReturnPct(from,to,cal){
+  cal=cal||CAL;
+  const src=(cal&&cal.series)||[], flows=(cal&&cal.flows)||[];
   const s=src.filter(r=>r.d>=from&&r.d<=to);
   if(s.length<2) return null;
   let eq=1, prev=Number(s[0].nl)-Number(s[0].exc||0);
@@ -4740,54 +5135,88 @@ function realReturnPct(from,to){
   return {pct:(eq-1)*100, from:s[0].d, to:s[s.length-1].d, days:s.length};
 }
 
-function simReturnPct(key,from,to){
-  if(!V19M||!V19M.models[key]) return null;
-  const D=V19M.dates||[], e=V19M.models[key].equity||[];
-  let a=null,b=null;
-  for(let i=0;i<D.length;i++){ if(D[i]>=from&&a===null&&e[i]>0) a=e[i]; if(D[i]<=to&&e[i]>0) b=e[i]; }
-  return (a&&b)?(b/a-1)*100:null;
+// Before FORWARD_START: the real account and every CURRENT backtest curve over the SAME dates,
+// the first to the last day all of them have, from `from` and before `before`. Stale and
+// missing curves are left out (and listed), so they cannot drag the window back.
+function modelSameWindow(curves,cal,from,before){
+  before=before||'9999';
+  const real=((cal&&cal.series)||[]).filter(r=>r.d>=from&&r.d<before);
+  const lines=(curves||[]).filter(c=>c.state==='ok');
+  if(real.length<2||!lines.length) return null;
+  const maps=lines.map(c=>new Map(c.s.filter(p=>p[0]>=from&&p[0]<before)));
+  const days=real.map(r=>r.d).filter(d=>maps.every(m=>m.has(d))).sort();
+  if(days.length<2) return null;
+  const a=days[0], z=days[days.length-1], rr=realReturnPct(a,z,cal);
+  if(!rr) return null;
+  return {from:a, to:z, n:days.length, real:rr,
+          models:lines.map((c,i)=>({c, pct:(maps[i].get(z)/maps[i].get(a)-1)*100}))};
+}
+// From FORWARD_START: the account from its last day-end before the first logged day, to the
+// last day it has on or before every current log's last day; each log compounds its rows up
+// to that day (a date it lacks keeps its last value).
+function modelForwardWindow(logs,cal){
+  const lines=(logs||[]).filter(l=>l.state==='ok'&&l.rows.length);
+  const real=(cal&&cal.series)||[];
+  if(!lines.length||real.length<2) return null;
+  const first=lines.map(l=>l.rows[0].date).sort()[0];
+  const upto=lines.map(l=>l.last).sort()[0];
+  const before=real.filter(r=>r.d<first), after=real.filter(r=>r.d>=first&&r.d<=upto);
+  if(!before.length||!after.length) return null;
+  const a=before[before.length-1].d, z=after[after.length-1].d, rr=realReturnPct(a,z,cal);
+  if(!rr) return null;
+  const days=new Set();
+  const models=lines.map(l=>{ let v=1;
+    for(const r of l.rows) if(r.date<=z){ v*=1+r.ret; days.add(r.date); }
+    return {l, pct:(v-1)*100}; });
+  return {from:a, to:z, first, n:days.size, real:rr, models};
 }
 
-function headToHeadHTML(){
-  const lm=(V19M&&V19M.live)||null; if(!lm||!lm.first) return '';
-  const real=realReturnPct(lm.first,'9999');
-  if(!real) return '';
-  let h='<div class="sec-h">Real account vs V19</div><div class="card">'+
-    '<div class="muted" style="margin-bottom:8px">Same window: <b>'+real.from+'</b> → <b>'+
-    real.to+'</b> ('+real.days+' trading days)'+(CAL_STALE?
-      ' — <b style="color:var(--red)">live feed unreachable, this is a local copy</b>':'')+
-    '. The first line is your money. Every other line is a backtest that never placed an order.'+
-    '</div><div class="list-wrap">';
-  h+='<div class="list-row"><span class="sym">Real account (D3+E1) <span class="pill">real</span></span>'+
-     '<span style="color:'+v19Col(real.pct)+';font-weight:800">'+v19Pct(real.pct)+'</span></div>';
-  for(const k of (V19M.order||[])){
-    const v=simReturnPct(k,real.from,real.to); if(v===null) continue;
-    const m=V19M.models[k];
-    h+='<div class="list-row"><span class="muted"><span style="display:inline-block;width:8px;'+
-       'height:8px;border-radius:50%;background:'+(m.color||'#888')+';margin-right:6px"></span>'+
-       m.label+'</span><span style="color:'+v19Col(v)+'">'+v19Pct(v)+'</span></div>';
+function headToHeadHTML(curves,logs){
+  const w=modelSameWindow(curves,CAL,REAL_D3E1A_FROM,FORWARD_START), fw=modelForwardWindow(logs,CAL);
+  const row=(sw,label,pill,pct,bold)=>'<div class="list-row"><span class="'+(bold?'sym':'muted')+'"'+
+    (bold?' style="font-size:14px"':'')+'>'+sw+label+' '+pill+'</span><span style="color:'+v19Col(pct)+
+    ';font-weight:'+(bold?800:400)+'">'+v19Pct(pct)+'</span></div>';
+  const left=(xs,ok)=>xs.filter(x=>!ok(x)).map(x=>'<div class="list-row"><span class="muted">'+mSwatch(x)+
+    mEsc(x.label)+'</span><span style="color:var(--red);font-size:12px;font-weight:700">'+
+    (x.state==='stale'?'stale, not compared':'not compared')+'</span></div>').join('');
+  let h='<div class="sec-h">Your account vs the two models</div><div class="card">';
+  if(!CAL) return h+'<div class="muted">Nothing to compare yet: your account history did not load.</div></div>';
+  h+='<div class="muted" style="margin-bottom:8px">Your line starts on '+mDay(REAL_D3E1A_FROM)+': the '+
+    'account ran the old model E until 26 Oct, D3+E1 from that release and tie-break A from the 27 Oct '+
+    'run, so earlier days are not the original model (and some holdings that day were still model '+
+    'E’s). Your line is your money; the others never placed an order.'+(CAL_STALE?
+      ' <b style="color:var(--red)">Live feed unreachable, this is a local copy.</b>':'')+'</div>';
+  // 1. before the forward start: the model lines are backtests on today's list
+  h+='<div class="nm" style="margin:10px 0 0;font-weight:700;color:var(--txt)">Before '+
+    mDay(FORWARD_START,false)+' · model lines are backtests on today’s list</div>';
+  if(!w) h+='<div class="muted" style="margin-top:6px">Nothing to compare yet: this needs at least one '+
+    'current backtest curve with two or more days in common with your account since '+mDay(REAL_D3E1A_FROM)+'.</div>';
+  else{
+    h+='<div class="muted" style="margin-top:6px">Same dates for every line: <b>'+w.from+'</b> → <b>'+
+      w.to+'</b> ('+w.n+' days that every line has on record). In sample: both stock lists were picked '+
+      'with these days already known, and the lines are re-run every night.</div><div class="list-wrap">';
+    h+=row('','Your account · D3+E1, tie-break A','<span class="pill">real</span>',w.real.pct,true);
+    for(const m of w.models) h+=row(mSwatch(m.c),mEsc(m.c.label),'<span class="pill">backtest · today’s list</span>',m.pct,false);
+    h+=left(curves,c=>c.state==='ok')+'</div>';
   }
-  return h+'</div><div class="muted" style="margin-top:8px">'+real.days+' days is far too short '+
-    'to rank anything — at this account’s volatility it takes <b>6–10 years</b> to show '+
-    'a Sharpe above zero. Judge execution, not the ranking.</div></div>';
-}
-
-async function drawV19Chart(){
-  if(!await loadChartLib()) return;
-  const cv=document.getElementById('v19cv'); if(!cv||!V19M) return;
-  const labels=V19M.dates||[];
-  const ds=(V19M.order||[]).filter(k=>V19M.models[k]).map(k=>{
-    const m=V19M.models[k], e=m.equity||[], base=e.find(v=>v>0)||1;
-    return {label:m.label,data:e.map(v=>v==null?null:v/base),borderColor:m.color||'#888',
-      borderWidth:m.kind==='bm'?1:2,
-      borderDash:m.dash==='dash'?[5,3]:(m.dash==='dot'?[2,2]:[]),
-      pointRadius:0,spanGaps:true,tension:0.1};});
-  new Chart(cv,{type:'line',data:{labels,datasets:ds},options:{responsive:true,
-    maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
-    scales:{y:{type:'logarithmic',ticks:{maxTicksLimit:6,callback:v=>'x'+v}},
-            x:{ticks:{maxTicksLimit:4,maxRotation:0,
-                      callback(v){const d=this.getLabelForValue(v);return d?d.slice(0,4):d;}}}},
-    plugins:{legend:{labels:{boxWidth:10,font:{size:10}}}}}});
+  // 2. from the forward start: the model lines are the frozen forward logs
+  h+='<div class="nm" style="margin:12px 0 0;font-weight:700;color:var(--txt)">From '+
+    mDay(FORWARD_START,false)+' · model lines are the frozen forward logs</div>';
+  if(!fw) h+='<div class="muted" style="margin-top:6px">'+((logs||[]).some(l=>l.state==='ok'&&l.rows.length)
+    ?'Not yet: your account history has no day-end on or after '+mDay(FORWARD_START,false)+' on record.'
+    :'No forward data yet.')+'</div>';
+  else{
+    h+='<div class="muted" style="margin-top:6px">Same dates for every line: <b>'+fw.from+'</b> (the day-end '+
+      'before the first logged day) → <b>'+fw.to+'</b> ('+fw.n+' logged day'+(fw.n===1?'':'s')+').</div>'+
+      '<div class="list-wrap">';
+    h+=row('','Your account · D3+E1, tie-break A','<span class="pill">real</span>',fw.real.pct,true);
+    for(const m of fw.models) h+=row(mSwatch(m.l),mEsc(m.l.label),'<span class="pill">forward log</span>',m.pct,false);
+    h+=left(logs.filter(l=>l.state!=='none'),l=>l.state==='ok')+'</div>';
+  }
+  return h+'<div class="muted" style="margin-top:8px">Weeks or months are far too short to rank '+
+    'anything — at this account’s volatility it takes <b>6–10 years</b> to show a Sharpe above zero. '+
+    'The model lines started from HK$200,000 in 2015 and are millions of HK$ in size by now, where order '+
+    'caps and board lots act unlike at your size.</div></div>';
 }
 
 </script>

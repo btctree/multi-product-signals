@@ -1,16 +1,29 @@
 name: V19 target book (advisory)
 
-# Computes what V19-Cap30-Live would hold and commits it to data/v19_target_book.json.
+# Re-runs V19-Cap30-Live from 2015 on fresh prices every US weekday night and commits
+#   data/v19_target_book.json   what the model would hold now
+#   data/v19_curve.json         its daily equity line from HK$200,000 (model_curve/1)
+#   data/v19_forward_log.json   add-only: one frozen day-return per new trading date from
+#                               2026-12-16 (forward_log/1); logged rows never change
 #
-# This does NOT trade and does NOT change what the bot does. execution/ never reads
-# the file; the live bot still runs D3+E1 and places every order itself. Replacing the
-# live model is a separate, board-reviewed change.
+# This does NOT trade and does NOT change what the bot does. The live bot still runs
+# D3+E1 and places every order itself. Replacing the live model is a separate,
+# board-reviewed change.
 #
-# It runs here rather than on the VM because one V19 run peaks at ~1.58 GB RSS and the
-# VM has 946 MB with ~491 MB free and no pandas. See engine/v19_runtime/README.md.
+# It runs here rather than on the VM because one V19 run peaks at ~2 GB RSS and the VM
+# has 946 MB with ~491 MB free and no pandas. See engine/v19_runtime/README.md.
 #
 # 02:00 UTC deliberately: clear of the VM's 22:40 post-close build, 23:35 bot run and
-# 23:40 daily signal, and late enough that Yahoo has settled the prior US session.
+# 23:40 daily signal, and late enough that Yahoo has settled the prior US session. A
+# manual run at any other hour books only up to the last settled close.
+#
+# Two jobs so the write token never meets third-party code:
+#   build   read-only token; installs the hash-pinned libraries, downloads prices, runs the
+#           model, checks the files, uploads them as an artifact.
+#   commit  write token; no pip install, no downloads - re-checks the files with the
+#           standard-library checker (the log against git HEAD: add-only) and commits them
+#           together on top of the newest main. Only these three files are ever pushed.
+# Both jobs run only for main.
 
 on:
   schedule:
@@ -18,85 +31,139 @@ on:
   workflow_dispatch:
     inputs:
       cold_build:
-        description: "Rebuild the price cache from scratch (slow, ~20-40 min)"
+        description: "Rebuild the price cache from scratch (slow, ~5-40 min)"
         type: boolean
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: v19-target-book
   cancel-in-progress: false
 
 jobs:
-  book:
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - run: pip install --quiet "numpy>=2" "pandas>=2.2" yfinance requests psutil
+      - name: Install pinned libraries (exact versions + hashes)
+        run: |
+          pip install --quiet --require-hashes --only-binary=:all: -r engine/v19_runtime/requirements-v19.txt
 
-      # ~380 MB of pickles. Key rotates daily so each run saves the freshened cache;
-      # restore-keys fall back to the most recent one we have.
+      - name: Offline tests
+        working-directory: engine/v19_runtime
+        run: python -m unittest -v test_pipeline
+
+      # ~400 MB of pickles + FRED CSVs + tonight's ETF CSVs. Restored from the newest
+      # saved copy; saved again only after tonight's files pass every check, so a bad
+      # night never becomes tomorrow's starting point. "v2": not the old workflow's caches.
       - name: Restore price cache
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: engine/v19_runtime/cache
-          key: v19-cache-${{ github.run_id }}
+          key: v19-cache-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            v19-cache-
+            v19-cache-v2-
 
       - name: Cold-build cache (first run, or on request)
         if: steps.cache.outputs.cache-matched-key == '' || inputs.cold_build
         working-directory: engine/v19_runtime
-        run: python cold_build_cache.py
+        run: |
+          rm -rf cache && mkdir cache
+          python cold_build_cache.py
 
-      - name: Build the target book
-        id: build
+      # Fails (and commits nothing) if: fewer than 95% of tickers refresh, a required
+      # index/ETF/FX ticker is missing, CPI is missing a month the model already reads
+      # (FRED first, then the BLS public API), any of the seven real ETF/FX CSVs V19 reads
+      # cannot be downloaded or ends more than 3 weekdays before the newest stock bar, or
+      # any check in book_checks.py fails. --parity re-runs V19 to 2026-12-11 on this
+      # cache and records the gap to the audited run in the book (never fails on it).
+      - name: Refresh prices, build the book + curve, append the forward log
         working-directory: engine/v19_runtime
-        run: |
-          # --refresh is a no-op right after a cold build, but keeps the warm path current
-          python build_target_book.py --refresh
-          echo "as_of=$(python -c "import json;print(json.load(open('../../data/v19_target_book.json'))['as_of_bar'])")" >> "$GITHUB_OUTPUT"
+        run: python build_target_book.py --refresh --parity
 
-      - name: Sanity-check before committing
-        run: |
-          python - <<'PY'
-          import json, sys, datetime
-          b = json.load(open("data/v19_target_book.json"))
-          assert b["schema"] == "v19_target_book/1", b["schema"]
-          assert b["advisory_only"] is True
-          assert b["guards"]["max_gross"] <= 1.0 + 1e-6, b["guards"]
-          assert b["guards"]["min_cash_ccy"] >= -1e-6, b["guards"]
-          assert b["guards"]["tlt_tbf_overlap_days"] == 0, b["guards"]
-          assert b["guards"]["max_non_cash_etf_realized_wt"] <= 0.40, b["guards"]
-          tot = sum(b["split_pct"].values())
-          assert abs(tot - 100.0) < 0.5, f"weights sum to {tot}"
-          age = (datetime.date.today() - datetime.date.fromisoformat(b["as_of_bar"])).days
-          assert age <= 6, f"last bar is {age} days old - cache did not refresh"
-          print(f"OK  {b['as_of_bar']}  {len(b['stocks'])} stocks + {len(b['etfs'])} ETFs  "
-                f"gross {b['guards']['max_gross']}")
-          PY
+      - name: Check the files
+        run: >-
+          python engine/v19_runtime/book_checks.py data/v19_target_book.json data/v19_curve.json
+          --log data/v19_forward_log.json --max-age-days 6
 
-      - name: Commit if changed
+      - name: Save price cache
+        uses: actions/cache/save@v4
+        with:
+          path: engine/v19_runtime/cache
+          key: v19-cache-v2-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v19-book
+          path: |
+            data/v19_target_book.json
+            data/v19_curve.json
+            data/v19_forward_log.json
+          if-no-files-found: error
+          retention-days: 7
+
+  commit:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: v19-book
+          path: ${{ runner.temp }}/v19-book
+
+      # On a push race: fetch the newest main, reset to it and rebuild the one commit from
+      # the artifact - never a rebase, so nothing but these files can reach main.
+      - name: Re-check and commit the files together
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- data/v19_target_book.json; then
-            echo "no change"; exit 0
-          fi
-          git add data/v19_target_book.json
-          git commit -m "v19: advisory target book ${{ steps.build.outputs.as_of }} [skip ci]"
-          # the VM force-syncs main every run, so rebase rather than force anything
+          set -euo pipefail
+          A="$RUNNER_TEMP/v19-book"
+          git config user.name "v19-book-bot"
+          git config user.email ""
           for i in 1 2 3; do
-            git pull --rebase --autostash origin main && git push origin HEAD:main && exit 0
+            git fetch --depth=1 origin main
+            git reset --hard origin/main
+            cp "$A/v19_target_book.json" data/v19_target_book.json
+            cp "$A/v19_curve.json" data/v19_curve.json
+            if [ -f "$A/v19_forward_log.json" ]; then cp "$A/v19_forward_log.json" data/v19_forward_log.json; fi
+            python3 engine/v19_runtime/book_checks.py data/v19_target_book.json data/v19_curve.json \
+              --log data/v19_forward_log.json --max-age-days 6
+            git add data/v19_target_book.json data/v19_curve.json
+            if [ -f data/v19_forward_log.json ]; then git add data/v19_forward_log.json; fi
+            if git diff --cached --quiet; then
+              echo "no change"; exit 0
+            fi
+            as_of=$(python3 -c "import json;print(json.load(open('data/v19_target_book.json'))['as_of_bar'])")
+            git commit -q -m "v19: advisory target book + curve + forward log ${as_of} [skip ci]"
+            for f in $(git diff --name-only HEAD~1 HEAD); do
+              case "$f" in
+                data/v19_target_book.json|data/v19_curve.json|data/v19_forward_log.json) ;;
+                *) echo "refusing to push: the commit touches $f"; exit 1 ;;
+              esac
+            done
+            if git push origin HEAD:main; then exit 0; fi
             echo "push race, retry $i"; sleep 10
           done
           exit 1

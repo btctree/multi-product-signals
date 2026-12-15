@@ -1,9 +1,9 @@
 {
  "schema": "v19_target_book/1",
  "advisory_only": true,
- "note": "What V19-Cap30-Live would hold. The live bot runs D3+E1 and does not read this file. Not an instruction to trade.",
+ "note": "What V19-Cap30-Live would hold. The live bot runs D3+E1 and does not trade from this file. Not an instruction to trade.",
  "model": "V19-Cap30-Live",
- "generated_utc": "2026-12-14T22:00:52Z",
+ "generated_utc": "2026-12-15T20:57:00Z",
  "as_of_bar": "2026-12-11",
  "bars": 3023,
  "start_capital_hkd": 200000.0,
@@ -139,5 +139,108 @@
   "max_non_cash_etf_realized_wt": 0.330451,
   "max_non_cash_etf_sym": "TBF",
   "tlt_tbf_overlap_days": 0
+ },
+ "trades_closed": 579,
+ "cash_note": "cash_by_ccy is SETTLED cash per currency only; cash_hkd_equiv also counts sale proceeds not yet settled (US T+1, HK/JP T+2).",
+ "inputs": {
+  "first_bar": "2015-05-04",
+  "settled_close_cut": {
+   "last_settled_close": "2026-12-14",
+   "bars_dropped": []
+  },
+  "price_cache": {
+   "tickers": 990,
+   "panel_columns": 878,
+   "built": "Antigravity cache copy (price_cache.pkl/aligned_panel.pkl of 13 Dec 2026, the audited run's data), run on the desktop",
+   "built_utc": "2026-12-13T18:39:25Z",
+   "cold_build_missing": [],
+   "tonight_refresh": null
+  },
+  "real_etfs": {
+   "source": "frozen audited copies (data_real_etfs/)",
+   "files": {
+    "TBF": {
+     "last": "2026-12-11",
+     "lag_weekdays": 0
+    },
+    "USDU": {
+     "last": "2026-12-11",
+     "lag_weekdays": 0
+    },
+    "PDBC": {
+     "last": "2026-12-11",
+     "lag_weekdays": 0
+    },
+    "3042.HK": {
+     "last": "2026-12-14",
+     "lag_weekdays": 0
+    },
+    "HKD_X": {
+     "last": "2026-12-14",
+     "lag_weekdays": 0
+    },
+    "BIL": {
+     "last": "2026-12-11",
+     "lag_weekdays": 0
+    },
+    "3046.HK": {
+     "last": "2026-12-14",
+     "lag_weekdays": 0
+    }
+   }
+  }
+ },
+ "audit_parity": {
+  "status": "ok",
+  "reproduces_audit": true,
+  "audited": {
+   "source": "V19-Cap30-Live audit pack (v19_verified_results.json, 2026-12-14)",
+   "first_bar": "2015-05-04",
+   "as_of_bar": "2026-12-11",
+   "bars": 3023,
+   "end_hkd": 3529807.55,
+   "trades_n": 579,
+   "open_n": 7,
+   "open_tickers": [
+    "7832.T",
+    "BBY",
+    "BDX",
+    "COP",
+    "CRWD",
+    "PANW",
+    "TMO"
+   ],
+   "cagr_pct": 28.06,
+   "max_dd_pct": -13.91
+  },
+  "this_cache": {
+   "first_bar": "2015-05-04",
+   "as_of_bar": "2026-12-11",
+   "bars": 3023,
+   "end_hkd": 3529807.55,
+   "trades_n": 579,
+   "open_n": 7,
+   "open_tickers": [
+    "7832.T",
+    "BBY",
+    "BDX",
+    "COP",
+    "CRWD",
+    "PANW",
+    "TMO"
+   ],
+   "cagr_pct": 28.06,
+   "max_dd_pct": -13.91,
+   "etf_csvs": "frozen audited copies (data_real_etfs/)"
+  },
+  "gap": {
+   "end_hkd": 0.0,
+   "end_pct": 0.0,
+   "trades_n": 0,
+   "cagr_pp": 0.0,
+   "same_open_tickers": true,
+   "same_calendar": true
+  },
+  "seconds": 18.9
  }
 }

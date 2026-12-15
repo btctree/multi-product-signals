@@ -43,7 +43,7 @@ def compute(text):
     own tail.
 
     CRLF is read as LF, so a Windows worktree and a clean export agree (git
-    core.autocrlf=true here, as in engine/forward/frozen.py). Without that the
+    core.autocrlf=true here; the frozen research code folds them the same way). Without that the
     stamp named the checkout's line endings, not the page: on Windows every
     commit looked unstamped, and --write there wrote the CRLF hash into a page
     GitHub Pages serves as LF - a stamp that does not match the bytes actually

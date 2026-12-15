@@ -286,7 +286,13 @@ def t3_chunks_never_mix_markets():
         n = sum(sizes)
         assert len(sizes) == -(-n // 80), (cal, sizes)
         assert max(sizes) - min(sizes) <= 1, (cal, sizes)
-    assert by_cal["HK"] == [42, 41] and len(by_cal["US"]) == 8, (by_cal["HK"], by_cal["US"])
+    # The live list changes every day (8 US batches on 2026-09-17, 7 by mid-December),
+    # so pin the regression on a fixed list instead: 83 Hong Kong names split 42 + 41,
+    # never 80 + 3; and in the live list both markets are batched evenly (checked above).
+    assert "HK" in by_cal and len(by_cal.get("US", [])) >= 2, (by_cal.get("HK"), by_cal.get("US"))
+    hk83 = ["%04d.HK" % i for i in range(1, 84)]
+    assert [len(c) for c in D._download_chunks(hk83, 80)] == [42, 41], \
+        [len(c) for c in D._download_chunks(hk83, 80)]
     # Euronext pooled: ABI.BR (Brussels) shares a batch with Paris and Amsterdam
     abi = [c for c in chunks if "ABI.BR" in c][0]
     assert len(abi) > 1 and any(t.endswith(".PA") for t in abi) \

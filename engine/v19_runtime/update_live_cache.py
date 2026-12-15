@@ -1,15 +1,38 @@
-import sys as _sys; _sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from v19_paths import ROOT, SCRATCH  # was: two hardcoded Windows paths
 """Incremental Live Market Data & FRED Updater for the Multi-Product Dashboard.
 
 Pulls ONLY the missing bars since the last cached date across all 990 tickers
 (US/JP/HK/EU stocks, macro indices, FX pairs, Commodity/Sector/Bond ETFs, BTC/ETH)
 plus official FRED macro CSVs, then rebuilds `price_cache.pkl` and `aligned_panel.pkl`
 dynamically up to the latest real market close.
+
+Vendored from Antigravity's engine/update_live_cache.py. `ccy_of` and
+`rebuild_aligned_panel` (the panel the model reads) are unchanged. What changed, and why:
+
+  - The import of v19_paths came before `import pathlib` (NameError on line 1, so the
+    file could not run at all). Fixed.
+  - Fails closed. The refresh aborts WITHOUT writing either pickle when fewer than
+    MIN_COVERAGE of the cached tickers come back, when any REQUIRED_SYMBOLS ticker (the
+    indices/ETFs/FX the model reads by name) does not, or when FRED's CPIAUCSL (the only
+    FRED series V19 uses, via M16_FRED_CPI_Hot) is missing a monthly print the model
+    would already be reading (see fred_problems). The original kept going and published
+    on whatever it had, gave FRED 4 seconds, and accepted an HTML block page as a CSV.
+  - CPI fallback. FRED first; if it fails, the same series from the BLS public API
+    (CUSR0000SA0, no key), accepted only when it matches the cached FRED file on every
+    overlapping month, and stored in FRED's own CSV format. The five other FRED series
+    feed indicators V19 never reads; when one cannot be fetched and none is cached, an
+    empty placeholder (header only) lets build_macro_indicators run.
+  - Split/dividend steps. Yahoo's adjusted prices are re-based after every dividend or
+    split, so gluing tonight's fresh bars onto older cached rows leaves a jump in the
+    series. Each ticker's fresh bars are compared with the cached ones on the overlapping
+    days; when they disagree by more than STEP_TOL the ticker's FULL history is
+    downloaded again (same recipe as the cold build) and replaces the cached one.
+  - A report of what happened is written to <cache>/refresh_report.json.
 """
 import datetime as dt
+import json
 import os
 import pickle
+import shutil
 import sys
 import time
 import urllib.request
@@ -19,7 +42,7 @@ import numpy as np
 import pandas as pd
 
 import sys as _sys, pathlib as _pl; _sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
-from v19_paths import ROOT  # was: Path(__file__).resolve().parent.parent
+from v19_paths import ROOT, SCRATCH  # was: two hardcoded Windows paths
 
 sys.path.insert(0, str(ROOT / "engine"))
 
@@ -28,12 +51,34 @@ from indicators import add_features
 from model_d3e1 import d3_series
 from universe import market_of
 
+import yahoo_fetch as Y
+
 CACHE_PKL = SCRATCH / "price_cache.pkl"
 FAST_PKL = SCRATCH / "aligned_panel.pkl"
 FRED_DIR = SCRATCH / "fred_cache"
+REPORT_JSON = SCRATCH / "refresh_report.json"
 EQ_MARKETS = ("US", "HK", "JP", "EU")
 BLOCKED_EU_SUFFIXES = (".L", ".SW", ".CO", ".ST", ".OL")
 FRED_SERIES = ("CPIAUCSL", "UNRATE", "PAYEMS", "T10Y2Y", "DFF", "BAMLH0A0HYM2")
+
+# --- fail-closed thresholds (not model parameters) ---------------------------------
+MIN_COVERAGE = 0.95          # share of cached tickers that must come back tonight
+STEP_TOL = 1e-5              # |fresh/cached - 1| on an overlapping day that means "re-based"
+FRED_REQUIRED = ("CPIAUCSL",)        # V19 reads only M16_FRED_CPI_Hot from FRED
+FRED_MAX_OBS_AGE_DAYS = 120          # CPI is monthly, published ~45 days after the month
+CPI_PUB_LAG_DAYS = 45                # macro_indicators_study: load_fred_series("CPIAUCSL", pub_lag_days=45)
+FRED_SEED_DIR = Path(__file__).resolve().parent / "fred_seed"   # CPIAUCSL only
+# Read by name somewhere on V19's path (build_macro_indicators, compute_v4_mtype_custom,
+# V16 regimes, V17 panels, V19's ETF sleeve, USD/JPY, the SHY benchmark). A missing one
+# silently changes the model, so each must refresh.
+REQUIRED_SYMBOLS = (
+    "SPY", "IWM", "QQQ", "SMH", "XLK", "GDX", "XLE", "GLD", "SLV", "TLT", "SHY", "HYG",
+    "IEF", "UUP", "USO", "CPER", "DBC", "^VIX", "^TNX", "^GSPC", "^N225", "^HSI", "^STOXX50E",
+    "BTC-USD", "ETH-USD", "USDJPY=X",
+    "EURUSD=X", "GBPUSD=X", "USDCHF=X",     # rebuild_aligned_panel's FX columns
+)
+BLS_CPI_URL = "https://api.bls.gov/publicAPI/v1/timeseries/data/CUSR0000SA0"   # CPI-U, SA = CPIAUCSL
+BLS_MATCH_TOL = 0.0005               # FRED and BLS both publish 3 decimals
 
 
 def ccy_of(t: str) -> str:
@@ -48,24 +93,187 @@ def ccy_of(t: str) -> str:
     return "USD"
 
 
-def update_fred_cache() -> int:
-    FRED_DIR.mkdir(parents=True, exist_ok=True)
-    ok = 0
-    for code in FRED_SERIES:
-        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}"
+def _http_get(url: str, timeout: float, ua: str = "Mozilla/5.0") -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": ua})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def parse_fred_csv(raw: bytes, code: str) -> list:
+    """[(YYYY-MM-DD, value-string)] from a FRED graph CSV; raises ValueError on anything else
+    (an HTML block page, an error message, a different series, too few rows)."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("not UTF-8 text")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        raise ValueError("empty answer")
+    head = lines[0].split(",")
+    if len(head) != 2 or head[0] not in ("observation_date", "DATE") or head[1] != code:
+        raise ValueError(f"not a FRED CSV for {code} (starts {lines[0][:60]!r})")
+    rows = []
+    for ln in lines[1:]:
+        d, _, v = ln.partition(",")
+        dt.date.fromisoformat(d)                     # raises on a malformed date
+        if v not in ("", "."):
+            float(v)                                 # raises on a non-number
+        rows.append((d, v))
+    if len(rows) < 12:
+        raise ValueError(f"only {len(rows)} rows")
+    return rows
+
+
+def _write_fred(code: str, rows: list, header: str = "observation_date") -> None:
+    out = FRED_DIR / f"{code}.csv"
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(f"{header},{code}\n" + "".join(f"{d},{v}\n" for d, v in rows), encoding="utf-8")
+    os.replace(tmp, out)
+
+
+def merge_bls_cpi(cached_rows: list, bls_json: bytes) -> list:
+    """Extend the cached CPIAUCSL rows with the months BLS has and the file lacks.
+    Raises ValueError unless BLS's answer is the right series and agrees with the cached
+    FRED values on every month both carry a number for."""
+    d = json.loads(bls_json)
+    if d.get("status") != "REQUEST_SUCCEEDED":
+        raise ValueError(f"BLS status {d.get('status')}: {d.get('message')}")
+    series = (d.get("Results") or {}).get("series") or []
+    if len(series) != 1 or series[0].get("seriesID") != "CUSR0000SA0":
+        raise ValueError("BLS answer is not CUSR0000SA0")
+    bls = {}
+    for r in series[0].get("data") or []:
+        per = str(r.get("period", ""))
+        if not (per.startswith("M") and per != "M13"):
+            continue
+        v = str(r.get("value", "")).strip()
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                raw = resp.read()
-            if len(raw) > 200 and b"," in raw[:100]:
-                out = FRED_DIR / f"{code}.csv"
-                tmp = out.with_suffix(".tmp")
-                tmp.write_bytes(raw)
-                os.replace(tmp, out)
-                ok += 1
+            float(v)
+        except ValueError:
+            v = ""                                   # BLS "-" (e.g. Oct 2025, no release) = FRED blank
+        bls[f"{int(r['year']):04d}-{int(per[1:]):02d}-01"] = v
+    if sum(1 for v in bls.values() if v) < 12:
+        raise ValueError("BLS answer has fewer than 12 monthly values")
+    have = dict(cached_rows)
+    both = [k for k in bls if bls[k] and have.get(k) not in (None, "", ".")]
+    if len(both) < 6:
+        raise ValueError(f"only {len(both)} overlapping months to check BLS against FRED")
+    bad = [(k, have[k], bls[k]) for k in sorted(both) if abs(float(have[k]) - float(bls[k])) > BLS_MATCH_TOL]
+    if bad:
+        raise ValueError(f"BLS disagrees with the cached FRED values on {len(bad)} month(s), e.g. {bad[:3]}")
+    last = max(have) if have else ""
+    new = sorted((k, v) for k, v in bls.items() if k > last)
+    return list(cached_rows) + new
+
+
+def update_fred_cache(retries: int = 2, timeout: float = 20.0) -> dict:
+    """Fetch the six FRED CSVs Antigravity keeps (public endpoint, no key).
+
+    Returns {series: status}; a status starting with "ok" means refreshed tonight. A file
+    is replaced only by an answer that parses as that series' FRED CSV. When FRED fails:
+      - CPIAUCSL (the one series V19 reads): start from the cached file, else the committed
+        fred_seed/ copy (the vintage the audited run used), and extend it from the BLS
+        public API if BLS agrees with it on every overlapping month;
+      - the other five (V19 never reads them): keep the cached file, else write an empty
+        placeholder so build_macro_indicators, which opens all six, still runs.
+    Whether the result is good enough for the model is decided by fred_problems(). After
+    one series fails every attempt FRED is treated as unreachable for this run (it can hold
+    a connection open without answering), so the job does not wait minutes for the rest."""
+    FRED_DIR.mkdir(parents=True, exist_ok=True)
+    status, unreachable = {}, None
+    for code in FRED_SERIES:
+        out = FRED_DIR / f"{code}.csv"
+        err = unreachable
+        if unreachable is None:
+            url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}"
+            for k in range(retries):
+                try:
+                    raw = _http_get(url, timeout)
+                    parse_fred_csv(raw, code)          # refuses HTML / error pages
+                    tmp = out.with_suffix(".tmp")
+                    tmp.write_bytes(raw)
+                    os.replace(tmp, out)
+                    err = None
+                    break
+                except Exception as e:
+                    err = f"{type(e).__name__}: {e}"[:200]
+                if k + 1 < retries:
+                    time.sleep(3.0 * (k + 1))
+            if err is not None:
+                unreachable = f"FRED unreachable this run ({err})"
+        if err is None:
+            status[code] = "ok"
+            continue
+        if code in FRED_REQUIRED:
+            status[code] = _cpi_fallback(code, err)
+        elif out.exists():
+            status[code] = f"kept cached file ({err})"
+        else:
+            out.write_text(f"observation_date,{code}\n", encoding="utf-8")
+            status[code] = f"empty placeholder - V19 does not read it ({err})"
+        print(f"[live-fred] {code}: {status[code]}", flush=True)
+    return status
+
+
+def _cpi_fallback(code: str, fred_err: str) -> str:
+    out = FRED_DIR / f"{code}.csv"
+    src = "cached file"
+    if not out.exists():
+        seed = FRED_SEED_DIR / f"{code}.csv"
+        if not seed.exists():
+            return f"missing ({fred_err})"
+        shutil.copyfile(seed, out)
+        src = "fred_seed/ copy"
+    try:
+        cached = parse_fred_csv(out.read_bytes(), code)
+        merged = merge_bls_cpi(cached, _http_get(BLS_CPI_URL, 30.0, ua="v19-pipeline/1.0"))
+        added = len(merged) - len(cached)
+        if added:
+            _write_fred(code, merged)
+        return f"ok via BLS CUSR0000SA0 (+{added} month(s) on the {src}; FRED: {fred_err})"
+    except Exception as e:
+        return f"kept {src}; BLS fallback failed ({type(e).__name__}: {str(e)[:160]}; FRED: {fred_err})"
+
+
+def _monthly_last_obs(code: str):
+    df = pd.read_csv(FRED_DIR / f"{code}.csv")
+    s = pd.to_numeric(df[df.columns[1]], errors="coerce")
+    return pd.to_datetime(df[df.columns[0]][s.notna()]).max()
+
+
+def fred_problems(status: dict, newest_bar) -> list:
+    """Why the FRED part must stop the build (empty list = fine).
+
+    All six files must exist (build_macro_indicators opens them all). V19 itself uses only
+    CPIAUCSL (M16_FRED_CPI_Hot), which the model reads with a 45-day publication lag. A
+    CPI file that did not refresh tonight (neither FRED nor BLS) is still exact for the
+    model as long as the next month's print would not yet be in use on the newest bar:
+    (newest month + 1 month) + 45 days > newest bar. Past that point a stale file would
+    silently change M16, so stop."""
+    bad = []
+    newest_bar = pd.Timestamp(newest_bar).normalize()
+    for code in FRED_SERIES:
+        if not (FRED_DIR / f"{code}.csv").exists():
+            bad.append(f"{code}: no file (build_macro_indicators opens all six)")
+    for code in FRED_REQUIRED:
+        if not (FRED_DIR / f"{code}.csv").exists():
+            continue
+        try:
+            last = _monthly_last_obs(code)
         except Exception as e:
-            print(f"[live-fred] {code} skipped ({e})")
-    return ok
+            bad.append(f"{code}: unreadable ({e})")
+            continue
+        if str(status.get(code, "")).startswith("ok"):
+            age = (pd.Timestamp(dt.date.today()) - last).days
+            if age > FRED_MAX_OBS_AGE_DAYS:
+                bad.append(f"{code}: newest observation {last.date()} is {age} days old")
+            continue
+        needed_from = (last + pd.DateOffset(months=1)) + pd.Timedelta(days=CPI_PUB_LAG_DAYS)
+        if needed_from <= newest_bar:
+            bad.append(f"{code}: not refreshed tonight ({status.get(code)}) and the "
+                       f"{(last + pd.DateOffset(months=1)):%b %Y} print the model uses from "
+                       f"{needed_from.date()} is missing (newest bar {newest_bar.date()})")
+    return bad
 
 
 def rebuild_aligned_panel(data: dict) -> dict:
@@ -167,10 +375,34 @@ def rebuild_aligned_panel(data: dict) -> dict:
     return panel
 
 
-def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
-    """Incrementally fetch latest bars for all cached tickers + FRED and rebuild aligned_panel.pkl."""
-    import yfinance as yf
+def splice_or_flag(old: pd.DataFrame, sub: pd.DataFrame, tol: float = STEP_TOL):
+    """Antigravity's splice (old rows strictly before the fresh block + the fresh block),
+    unless the fresh bars disagree with the cached ones on an overlapping day.
 
+    Returns (merged, None) for a clean splice, or (None, reason) when the ticker must be
+    re-downloaded in full. The newest cached day is left out of the comparison: at
+    02:00 UTC an Asian session is still open, so that cached bar may have been partial.
+    """
+    old = old.copy()
+    old.index = pd.to_datetime(old.index).tz_localize(None)
+    ov = old.index.intersection(sub.index)
+    ov = ov[ov < old.index.max()]
+    if len(ov) == 0:
+        return None, "no overlapping day to check the price basis"
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = (sub.loc[ov, "Close"].to_numpy(float) / old.loc[ov, "Close"].to_numpy(float)) - 1.0
+    worst = float(np.nanmax(np.abs(r))) if np.isfinite(r).any() else float("inf")
+    if not np.isfinite(worst) or worst > tol:
+        return None, f"price basis moved {worst:.2e} on overlapping days (split/dividend re-adjustment)"
+    cutoff = sub.index.min()
+    merged = pd.concat([old.loc[old.index < cutoff], sub]).sort_index()
+    merged = merged[~merged.index.duplicated(keep="last")]
+    return merged, None
+
+
+def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
+    """Incrementally fetch latest bars for all cached tickers + FRED and rebuild aligned_panel.pkl.
+    Fails closed: on any failed check nothing is written and report["ok"] is False."""
     t0 = time.time()
     with open(CACHE_PKL, "rb") as f:
         data = pickle.load(f)
@@ -180,55 +412,75 @@ def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
     fetch_start = (spy_max - pd.Timedelta(days=7)).strftime("%Y-%m-%d")
     today_str = (dt.date.today() + dt.timedelta(days=2)).isoformat()
     tickers = sorted(data.keys())
-    print(f"[live-cache] Incremental Yahoo Finance update for {len(tickers)} tickers ({fetch_start} -> {today_str})...")
+    print(f"[live-cache] Incremental Yahoo Finance update for {len(tickers)} tickers ({fetch_start} -> {today_str})...", flush=True)
 
-    updated = 0
-    for start_i in range(0, len(tickers), batch_size):
-        batch = tickers[start_i:start_i + batch_size]
-        try:
-            df = yf.download(
-                batch, start=fetch_start, end=today_str, interval="1d",
-                auto_adjust=True, group_by="ticker", progress=False, threads=True,
-            )
-            if df is None or df.empty:
-                continue
-            is_multi = isinstance(df.columns, pd.MultiIndex)
-            for tk in batch:
-                try:
-                    sub = df[tk] if (is_multi and tk in df.columns.get_level_values(0)) else (df if not is_multi and len(batch) == 1 else None)
-                    if sub is None or sub.empty:
-                        continue
-                    cols = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in sub.columns]
-                    sub = sub[cols].copy()
-                    sub.index = pd.to_datetime(sub.index).tz_localize(None)
-                    sub = sub.dropna(subset=["Close"])
-                    if sub.empty:
-                        continue
-                    old = data[tk]
-                    old.index = pd.to_datetime(old.index).tz_localize(None)
-                    # Keep historical rows strictly before new block, append fresh bars
-                    cutoff = sub.index.min()
-                    merged = pd.concat([old.loc[old.index < cutoff], sub]).sort_index()
-                    merged = merged[~merged.index.duplicated(keep="last")]
-                    data[tk] = merged
-                    updated += 1
-                except Exception:
-                    continue
-        except Exception as e:
-            print(f"[live-cache] batch {start_i} warning: {e}")
+    fresh = Y.fetch_recent(tickers, fetch_start, today_str, batch=batch_size)
+    updated, flagged = set(), {}
+    for tk in tickers:
+        sub = fresh.get(tk)
+        if sub is None or sub.empty:
+            continue
+        merged, why = splice_or_flag(data[tk], sub)
+        if merged is not None:
+            data[tk] = merged
+            updated.add(tk)
+        else:
+            flagged[tk] = why
 
-    fred_ok = update_fred_cache() if force_fred else 0
+    redownloaded, redownload_failed = [], {}
+    if flagged:
+        print(f"[live-cache] {len(flagged)} ticker(s) re-based by Yahoo since the last run; "
+              f"downloading their full history again", flush=True)
+        full, missing = Y.fetch_history(sorted(flagged), start=Y.START, log_every=0)
+        for tk in sorted(flagged):
+            if tk in full:
+                data[tk] = full[tk]
+                updated.add(tk)
+                redownloaded.append(tk)
+            else:
+                redownload_failed[tk] = flagged[tk]   # keeps its old rows, counts as not updated
 
-    if updated > 0:
+    fred_status = update_fred_cache() if force_fred else {}
+    problems = []
+    coverage = len(updated) / max(1, len(tickers))
+    if coverage < MIN_COVERAGE:
+        problems.append(f"only {len(updated)}/{len(tickers)} tickers refreshed ({coverage:.1%} < {MIN_COVERAGE:.0%})")
+    req_missing = [s for s in REQUIRED_SYMBOLS if s not in updated]
+    if req_missing:
+        problems.append(f"required tickers not refreshed: {req_missing}")
+    new_spy_max = data["SPY"].index.max() if "SPY" in data else spy_max
+    if force_fred:
+        problems += fred_problems(fred_status, new_spy_max)
+    if new_spy_max < spy_max:
+        problems.append(f"SPY went backwards {spy_max.date()} -> {new_spy_max.date()}")
+
+    report = {
+        "ok": not problems, "problems": problems,
+        "run_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "fetch_start": fetch_start, "total": len(tickers), "updated": len(updated),
+        "coverage_pct": round(100 * coverage, 2),
+        "not_updated": sorted(set(tickers) - updated),
+        "redownloaded_full_history": redownloaded,
+        "redownload_failed": redownload_failed,
+        "fred": fred_status,
+        "old_max": str(spy_max.date()), "new_max": str(new_spy_max.date()),
+    }
+    if not problems:
         tmp = CACHE_PKL.with_suffix(".tmp")
         with open(tmp, "wb") as f:
             pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
         os.replace(tmp, CACHE_PKL)
         rebuild_aligned_panel(data)
-    new_spy_max = data["SPY"].index.max() if "SPY" in data else spy_max
-    print(f"[live-cache] Updated {updated}/{len(tickers)} tickers & {fred_ok}/{len(FRED_SERIES)} FRED files | SPY max: {spy_max.date()} -> {new_spy_max.date()} in {time.time()-t0:.1f}s")
-    return {"updated": updated, "total": len(tickers), "fred_ok": fred_ok, "old_max": str(spy_max.date()), "new_max": str(new_spy_max.date())}
+    tmp = REPORT_JSON.with_suffix(".tmp")
+    tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    os.replace(tmp, REPORT_JSON)
+    print(f"[live-cache] Updated {len(updated)}/{len(tickers)} tickers ({len(redownloaded)} full re-downloads) & "
+          f"{sum(str(v).startswith('ok') for v in fred_status.values())}/{len(FRED_SERIES)} FRED files | "
+          f"SPY max: {spy_max.date()} -> {new_spy_max.date()} in {time.time()-t0:.1f}s", flush=True)
+    for p in problems:
+        print(f"[live-cache] FAIL: {p}", file=sys.stderr, flush=True)
+    return report
 
 
 if __name__ == "__main__":
-    update_all()
+    raise SystemExit(0 if update_all()["ok"] else 3)

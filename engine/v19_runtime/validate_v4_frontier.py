@@ -15,15 +15,17 @@ from v19_paths import ROOT, SCRATCH  # was: two hardcoded Windows paths
 sys.path.insert(0, str(ROOT / "engine"))
 sys.path.insert(0, str(SCRATCH))
 
-from btc_v4_transfer_and_shorts import compute_v4_series_features
-from build_and_validate_champion import block_bootstrap_compare, subperiod_table
+# V19 runtime: four module-level imports removed here - btc_v4_transfer_and_shorts
+# (compute_v4_series_features), build_and_validate_champion (block_bootstrap_compare,
+# subperiod_table), test_engines_v2 (blend_curves), validate_final_champions
+# (run_unified_engine). They live only in Antigravity's private scratch folder, so CI could
+# not import this file. V19 uses only compute_v4_mtype_custom below, which calls none of
+# them; the research functions further down that do will raise NameError if run here.
 from config import START_CAPITAL_HKD
 from test_components import (
     CAL, COMMOD_ETFS, COUNTRY_ETFS, COUNTRY_IDX, DATA, P, SECTOR_ETFS, T, N,
     precompute_enhanced_features, run_macro_etf_rotation, summarize,
 )
-from test_engines_v2 import blend_curves
-from validate_final_champions import run_unified_engine
 from universe import load_universe
 
 

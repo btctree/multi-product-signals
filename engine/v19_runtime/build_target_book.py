@@ -1,17 +1,33 @@
-"""Compute V19-Cap30-Live's target book and write it to data/v19_target_book.json.
+"""Compute V19-Cap30-Live's target book and daily equity curve.
 
-This is ADVISORY ONLY. Nothing in execution/ reads the file it writes; the live bot
-still runs D3+E1 and places every order itself. Swapping the live model is a separate,
-board-reviewed change. The file exists so the dashboard can show what V19 would hold
-and so the two models can be compared on a real forward record.
+Writes data/v19_target_book.json (what the model would hold now), data/v19_curve.json
+(its whole daily equity line from the first bar at HK$200,000, schema model_curve/1) and
+appends to data/v19_forward_log.json (forward_log/1: one frozen day-return per new trading
+date from 2026-12-16; rows already logged are never rewritten, because the whole backtest
+re-runs nightly and its past moves with Yahoo's re-adjusted prices).
 
-Why this runs in CI and not on the trading VM: a single V19 run peaks at ~1.58 GB RSS,
+This is ADVISORY ONLY. The live bot runs D3+E1 and places every order itself; it does not
+trade from this file (execution/daily_signal.py reads it for the Telegram digest, and
+execution/v19_adapter.py can plan from it, but nothing places orders from it). Swapping
+the live model is a separate, board-reviewed change.
+
+Why this runs in CI and not on the trading VM: a single V19 run peaks at ~1.6-2 GB RSS,
 almost all of it at import (unpickling the caches and building the 3023x888 panel).
 The VM has 946 MB of RAM with ~491 MB free, and no pandas. See engine/v19_runtime/README.md.
 
 Usage:
-    python build_target_book.py [--refresh] [--out PATH]
-      --refresh   pull new bars into the cache first (yfinance + FRED, no credentials)
+    python build_target_book.py [--refresh] [--parity] [--out PATH] [--curve-out PATH]
+                                [--log-out PATH] [--etf-dir DIR]
+      --refresh   pull new bars into the price cache (fails closed) and re-download the seven
+                  real ETF/FX CSVs V19 reads into <cache>/real_etfs; the model then reads those
+      --parity    also run V19 to 2026-12-11 on this cache with the audited ETF CSVs and
+                  record the gap to the audited run in the book (never fails on the gap)
+      --etf-dir   which real ETF/FX CSVs to read when not refreshing (default: <cache>/real_etfs
+                  if complete, else the frozen audited copies in data_real_etfs/)
+      --log-out   forward log to append to (default: v19_forward_log.json next to --out)
+The book never includes a session still trading: the panel is cut at the last settled close
+(book_checks.last_finished_close, the forward scoreboard's rule). Nothing is written unless
+every check in book_checks.py passes.
 """
 from __future__ import annotations
 
@@ -20,6 +36,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,37 +44,41 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
-import v19_paths  # noqa: F401  (resolves ROOT/SCRATCH for the vendored modules)
+import v19_paths  # noqa: E402,F401  (resolves ROOT/SCRATCH for the vendored modules)
+import book_checks as BC  # noqa: E402
+import real_etfs as RE  # noqa: E402
+
+REFRESHED_ETF_DIR = v19_paths.SCRATCH / "real_etfs"
 
 
-def build() -> dict:
-    import numpy as np  # noqa: F401
-    import pandas as pd
+def _read_json(p: Path):
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
-    import v14_clean_engine as V14
-    import v16_clean_engine as V16
-    import v17_clean_engine as V17
+
+def build(etf_dir: Path | None = None, parity: dict | None = None,
+          refresh_report: dict | None = None) -> tuple[dict, dict]:
+    """Run V19 once; return (book, curve)."""
+    import v19_run as R
     import v19_live_engine as V19
-    from test_components import CAL, DATA, P, COUNTRY_IDX
-    from validate_v4_frontier import compute_v4_mtype_custom
-    from macro_indicators_study import build_macro_indicators
 
-    real_etfs = V14.load_real_etf_and_fx(CAL)
-    real_etfs["BIL"] = V19.load_real_bil_df()
-    for s in ("TBF", "USDU", "PDBC", "HKD=X", "BIL"):
-        DATA[s] = real_etfs[s]
+    etf_dir = R.point_engine_at(etf_dir or R.FROZEN_ETF_DIR)
+    CAL, P, DATA, COUNTRY_IDX = R.load_market()
+    # a manual run during US hours would book SPY's intraday bar: cut at the last settled close
+    settled = BC.last_finished_close(datetime.now(timezone.utc))
+    dropped = [str(d.date()) for d in CAL if str(d.date()) > settled]
+    if dropped:
+        print(f"[v19] cutting the panel at the last settled close {settled} "
+              f"(drops still-trading bar(s) {dropped})", flush=True)
+        CAL, P, DATA, COUNTRY_IDX = R.load_market(cal_end=settled)
+    # never price the book off stale ETF/FX files: each must reach the newest stock bar
+    # within 3 weekdays (raises otherwise)
+    etf_files = RE.check_fresh(etf_dir, CAL[-1].date())
+    n_cached = len(DATA)          # before run_canonical adds the five real-CSV series
 
-    IND = build_macro_indicators()
-    ctry_mt = {m: compute_v4_mtype_custom(DATA[i], ci_thr=54.0, er_thr=0.22)
-               for m, i in COUNTRY_IDX.items()}
-    v16_reg = V16.compute_v16_regimes(P, DATA, real_etfs, CAL, IND, ctry_mt)
-    pan = V19.build_v19_panels(P, DATA, real_etfs, CAL)["strict"]
-
-    r = V19.run_v19_live_engine(
-        pan, DATA, real_etfs, CAL, IND, v16_reg, ctry_mt,
-        start_hkd=V19.START_CAPITAL_HKD_V19, max_single_etf_wt=0.30,
-    )
-    m = V14.compute_v14_honest_metrics(r["eq"], DATA["SHY"]["Close"])
+    r, m, _ = R.run_canonical(CAL, P, DATA, COUNTRY_IDX)
 
     nav = float(r["eq"].iloc[-1])
     stocks = [
@@ -75,15 +96,19 @@ def build() -> dict:
     ]
     cash = {k: round(float(v), 2) for k, v in r["live_cash_by_ccy"].items()}
     cash_hkd_equiv = round(float(r["live_cash_hkd"]), 2)
+    generated = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    as_of = str(CAL[-1].date())
 
-    return {
+    frozen = etf_dir == R.FROZEN_ETF_DIR.resolve()
+    meta = _read_json(v19_paths.SCRATCH / "cache_meta.json")
+    book = {
         "schema": "v19_target_book/1",
         "advisory_only": True,
         "note": ("What V19-Cap30-Live would hold. The live bot runs D3+E1 and does not "
-                 "read this file. Not an instruction to trade."),
+                 "trade from this file. Not an instruction to trade."),
         "model": "V19-Cap30-Live",
-        "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "as_of_bar": str(CAL[-1].date()),
+        "generated_utc": generated,
+        "as_of_bar": as_of,
         "bars": int(len(CAL)),
         "start_capital_hkd": float(V19.START_CAPITAL_HKD_V19),
         "sim_nav_hkd": round(nav, 2),
@@ -105,36 +130,149 @@ def build() -> dict:
                    "max_non_cash_etf_realized_wt": r["max_non_cash_etf_realized_wt"],
                    "max_non_cash_etf_sym": r["max_non_cash_etf_sym"],
                    "tlt_tbf_overlap_days": r["tlt_tbf_overlap_days"]},
+        "trades_closed": len(r["closed_trades"]),
+        "cash_note": ("cash_by_ccy is SETTLED cash per currency only; cash_hkd_equiv also "
+                      "counts sale proceeds not yet settled (US T+1, HK/JP T+2)."),
+        "inputs": {
+            "first_bar": str(CAL[0].date()),
+            "settled_close_cut": {"last_settled_close": settled, "bars_dropped": dropped},
+            "price_cache": {
+                "tickers": n_cached, "panel_columns": int(P["Close"].shape[1]),
+                "built": (meta or {}).get("built", "copied in (no cache_meta.json)"),
+                "built_utc": (meta or {}).get("built_utc"),
+                "cold_build_missing": (meta or {}).get("missing"),
+                "tonight_refresh": None if refresh_report is None else {
+                    k: refresh_report.get(k) for k in
+                    ("run_utc", "updated", "total", "coverage_pct", "old_max", "new_max")} | {
+                    "full_history_redownloads": len(refresh_report.get("redownloaded_full_history") or []),
+                    "fred_cpi": (refresh_report.get("fred") or {}).get("CPIAUCSL"),
+                    "not_updated": (refresh_report.get("not_updated") or [])[:25]},
+            },
+            "real_etfs": {
+                "source": ("frozen audited copies (data_real_etfs/)" if frozen
+                           else "downloaded in full from Yahoo for this build"),
+                "files": etf_files,
+            },
+        },
+        "audit_parity": parity if parity is not None else {"status": "not run (no --parity)"},
     }
+    n_stock_cols = int(P["Close"].shape[1])
+    curve = BC.make_curve(
+        [str(d.date()) for d in r["eq"].index], r["eq"].to_numpy(dtype=float).tolist(),
+        as_of_bar=as_of, generated_utc=generated,
+        stock_list=(f"today's list: V19's fixed {n_cached} Yahoo tickers (cache_tickers.json), "
+                    f"{n_stock_cols} of them in the trading panel"),
+        start_capital_hkd=V19.START_CAPITAL_HKD_V19,
+    )
+    return book, curve
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _run_parity() -> dict:
+    """audit_parity.py in its own process (it cuts the panel at 2026-12-11)."""
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "parity.json"
+        p = subprocess.run([sys.executable, str(HERE / "audit_parity.py"), "--out", str(out)],
+                           cwd=str(HERE), capture_output=True, text=True)
+        sys.stdout.write(p.stdout)
+        res = _read_json(out) if p.returncode == 0 else None
+        if res is None:
+            tail = (p.stderr or p.stdout or "").strip().splitlines()[-5:]
+            print(f"[v19] audit-parity run failed (rc={p.returncode}); recorded, not fatal",
+                  file=sys.stderr)
+            return {"status": "error", "rc": p.returncode, "detail": tail}
+        return res
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--refresh", action="store_true", help="pull new bars before building")
+    ap.add_argument("--refresh", action="store_true", help="pull new bars + ETF CSVs before building")
+    ap.add_argument("--parity", action="store_true", help="record the gap to the audited run")
     ap.add_argument("--out", default=str(REPO / "data" / "v19_target_book.json"))
+    ap.add_argument("--curve-out", default=str(REPO / "data" / "v19_curve.json"))
+    ap.add_argument("--etf-dir", default=None)
+    ap.add_argument("--log-out", default=None)
     a = ap.parse_args()
 
+    refresh_report = None
     if a.refresh:
-        print("[v19] refreshing cache (yfinance + FRED, no credentials)...", flush=True)
+        print("[v19] refreshing price cache (yfinance + FRED, no credentials)...", flush=True)
         rc = subprocess.call([sys.executable, str(HERE / "update_live_cache.py")], cwd=str(HERE))
         if rc != 0:
             print(f"[v19] cache refresh failed rc={rc}; aborting rather than "
                   f"publishing a stale book", file=sys.stderr)
             return rc
+        refresh_report = _read_json(v19_paths.SCRATCH / "refresh_report.json")
+        print("[v19] re-downloading the seven real ETF/FX CSVs V19 reads...", flush=True)
+        try:
+            rep = RE.refresh(REFRESHED_ETF_DIR)
+        except Exception as e:
+            print(f"[v19] real ETF/FX refresh failed ({e}); aborting - stale ETF prices "
+                  f"are never used", file=sys.stderr)
+            return 4
+        for k, v in rep.items():
+            print(f"       {k:8s} {v['rows']:>5} rows {v['first']}..{v['last']}  "
+                  f"max drift vs audited copy {v['max_close_drift_vs_audited_pct']}%")
+        etf_dir = REFRESHED_ETF_DIR
+    elif a.etf_dir:
+        etf_dir = Path(a.etf_dir)
+    else:
+        etf_dir = REFRESHED_ETF_DIR if RE.has_all(REFRESHED_ETF_DIR) else None
+    print(f"[v19] real ETF/FX CSVs from: "
+          f"{'frozen audited copies' if etf_dir is None else etf_dir}", flush=True)
 
-    book = build()
-    out = Path(a.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(book, indent=1) + "\n", encoding="utf-8")
+    parity = _run_parity() if a.parity else None
+
+    try:
+        book, curve = build(etf_dir, parity, refresh_report)
+    except RE.StaleOrMissing as e:
+        print(f"[v19] ETF/FX files too old for this book: {e}", file=sys.stderr)
+        return 5
+    bad = BC.validate_book(book) + BC.validate_curve(curve, book)
+    log_path = Path(a.log_out) if a.log_out else Path(a.out).with_name("v19_forward_log.json")
+    old_log = _read_json(log_path) if log_path.exists() else None
+    if log_path.exists() and old_log is None:
+        bad.append(f"{log_path} exists but is not readable JSON")
+    new_log = None
+    try:
+        new_log = BC.append_forward_log(old_log, curve, logged_utc=book["generated_utc"],
+                                        run=os.environ.get("GITHUB_RUN_ID") or "local")
+    except ValueError as e:
+        bad.append(str(e))
+    in_git, head = BC.git_head_json(log_path)
+    bad += BC.validate_forward_log(new_log, head if in_git else old_log, curve)
+    log_added = len((new_log or {}).get("rows", [])) - len((old_log or {}).get("rows", []))
+    if bad:
+        for p in bad:
+            print(f"[v19] CHECK FAILED: {p}", file=sys.stderr)
+        print("[v19] nothing written", file=sys.stderr)
+        return 6
+    _write_atomic(Path(a.out), json.dumps(book, indent=1) + "\n")
+    _write_atomic(Path(a.curve_out), BC.dump_curve(curve))
+    if new_log is not None and log_added > 0:
+        _write_atomic(log_path, json.dumps(new_log, indent=1) + "\n")
 
     print(f"[v19] as of {book['as_of_bar']}  NAV HK${book['sim_nav_hkd']:,.0f}  "
-          f"{len(book['stocks'])} stocks + {len(book['etfs'])} ETFs")
+          f"{len(book['stocks'])} stocks + {len(book['etfs'])} ETFs  {book['trades_closed']} closed trades")
     for s in book["stocks"]:
         print(f"       {s['ticker']:<9} {s['market']:<3} {s['shares']:>7,} sh  "
               f"{s['weight_pct']:>5.2f}%  stop {s['stop']}")
     for e in book["etfs"]:
         print(f"       {e['ticker']:<9} ETF {e['shares']:>7,} sh  {e['weight_pct']:>5.2f}%")
-    print(f"       cash {book['split_pct']['cash']:.2f}%  -> {out}")
+    print(f"       cash {book['split_pct']['cash']:.2f}%  -> {a.out}")
+    print(f"       curve {len(curve['series'])} points {curve['start_date']}..{curve['as_of_bar']} -> {a.curve_out}")
+    if new_log is None:
+        print(f"       forward log: nothing to log before {BC.FORWARD_START} (no file written)")
+    else:
+        last = new_log["rows"][-1]
+        print(f"       forward log: +{log_added} row(s), {len(new_log['rows'])} in all, last {last['date']} "
+              f"ret {last['ret']:+.4%} history moved {last['history_moved_pct']:+.2f}% -> {log_path}")
     return 0
 
 

@@ -212,6 +212,14 @@ def t2_golden_real_operator_conversion_counts_zero():
     returned 0 instead of 18,559."""
     rows = [json.loads(l) for l in (REPO / "data" / "fills_ledger.jsonl")
             .read_text(encoding="utf-8").splitlines() if l.strip()]
+    # Fixed cut-off: the live bot appends to this file every day. On 2026-12-07
+    # at the US open IBKR itself bought US$0.58 with HK$4.55 (USD.HKD BOT 0.57 and
+    # 0.01, no stamp, most likely to cover a fee). An unstamped HKD outflow is
+    # charged to the pocket BY DESIGN (bot_pocket: "may be negative ... callers
+    # clamp it"), so the whole live file reads -4.55, not 0. This golden case is
+    # about the operator's 30 Aug-Nov conversions, so read the ledger as it stood
+    # before that sweep instead of coupling the test to tomorrow's rows.
+    rows = [r for r in rows if str(r.get("ts", "")) < "2026-12-01 00:00"]
     gbp = [r for r in rows if r.get("execId") == "0002247a.6a94e317.01.01"]
     assert len(gbp) == 1, "the golden row is gone from the ledger"
     g = gbp[0]
