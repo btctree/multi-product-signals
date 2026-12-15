@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-15 22:25 UTC",
- "netliq": 199412,
+ "updated": "2026-12-15 23:25 UTC",
+ "netliq": 199459,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -31,6 +31,15 @@
    "stop": 1006.133444
   },
   {
+   "symbol": "RVTY",
+   "ib_symbol": "RVTY",
+   "qty": 10.0,
+   "avg_cost": 149.32,
+   "ccy": "USD",
+   "entry": 148.85,
+   "stop": 138.322623
+  },
+  {
    "symbol": "9843.T",
    "ib_symbol": "9843",
    "qty": 100.0,
@@ -49,24 +58,6 @@
    "stop": 649.7270225
   },
   {
-   "symbol": "HAS",
-   "ib_symbol": "HAS",
-   "qty": 13.0,
-   "avg_cost": 117.8469,
-   "ccy": "USD",
-   "entry": 118.35,
-   "stop": 108.5344125
-  },
-  {
-   "symbol": "RVTY",
-   "ib_symbol": "RVTY",
-   "qty": 10.0,
-   "avg_cost": 149.32,
-   "ccy": "USD",
-   "entry": 148.85,
-   "stop": 138.322623
-  },
-  {
    "symbol": "WKL.AS",
    "ib_symbol": "WKL",
    "qty": 22.0,
@@ -74,6 +65,15 @@
    "ccy": "EUR",
    "entry": 85.66,
    "stop": 90.580642
+  },
+  {
+   "symbol": "HAS",
+   "ib_symbol": "HAS",
+   "qty": 13.0,
+   "avg_cost": 117.8469,
+   "ccy": "USD",
+   "entry": 118.35,
+   "stop": 108.5344125
   },
   {
    "symbol": "TYL",
