@@ -1,28 +1,64 @@
 {
- "generated": "2026-12-14 23:35 UTC",
+ "generated": "2026-12-15 10:01 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 58,
-   "proceeds_gbp": 58577.66,
-   "gains_gbp": 2244.55,
+   "disposals": 59,
+   "proceeds_gbp": 59653.39,
+   "gains_gbp": 2318.41,
    "losses_gbp": 2378.7,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 75524.71,
-   "all_gains_gbp": 2797.93,
+   "all_proceeds_gbp": 76600.44,
+   "all_gains_gbp": 2871.79,
    "all_losses_gbp": 4229.66,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 58,
+   "in_gains": 59,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": -134.15,
-   "all_net_gain_gbp": -1431.73
+   "net_gain_gbp": -60.29,
+   "all_net_gain_gbp": -1357.87
   }
  },
  "disposals": [
+  {
+   "symbol": "3697",
+   "name": "",
+   "ccy": "JPY",
+   "date": "2026-12-15",
+   "tax_year": "2026/27",
+   "qty": 200.0,
+   "price_local": 1118.0,
+   "proceeds_local": 223600.0,
+   "gbp_rate": 0.00481095,
+   "proceeds_gbp": 1075.73,
+   "sell_fee_gbp": 0.86,
+   "cost_gbp": 1001.01,
+   "gain_gbp": 73.86,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 200.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1001.01,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-15",
+   "fills": 1
+  },
   {
    "symbol": "4661",
    "name": "",
@@ -2243,12 +2279,6 @@
   }
  ],
  "open_positions": [
-  {
-   "symbol": "3697",
-   "qty": 200.0,
-   "cost_gbp": 1001.01,
-   "estimated": false
-  },
   {
    "symbol": "9843",
    "qty": 100.0,
