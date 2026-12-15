@@ -1,28 +1,100 @@
 {
- "generated": "2026-11-22 12:30 UTC",
+ "generated": "2026-12-15 11:00 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 50,
-   "proceeds_gbp": 47474.0,
-   "gains_gbp": 1993.65,
-   "losses_gbp": 1733.67,
+   "disposals": 59,
+   "proceeds_gbp": 59653.39,
+   "gains_gbp": 2318.41,
+   "losses_gbp": 2378.7,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 64421.05,
-   "all_gains_gbp": 2547.03,
-   "all_losses_gbp": 3584.63,
+   "all_proceeds_gbp": 76600.44,
+   "all_gains_gbp": 2871.79,
+   "all_losses_gbp": 4229.66,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 50,
+   "in_gains": 59,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": 259.98,
-   "all_net_gain_gbp": -1037.6
+   "net_gain_gbp": -60.29,
+   "all_net_gain_gbp": -1357.87
   }
  },
  "disposals": [
+  {
+   "symbol": "3697",
+   "name": "",
+   "ccy": "JPY",
+   "date": "2026-12-15",
+   "tax_year": "2026/27",
+   "qty": 200.0,
+   "price_local": 1118.0,
+   "proceeds_local": 223600.0,
+   "gbp_rate": 0.00481095,
+   "proceeds_gbp": 1075.73,
+   "sell_fee_gbp": 0.86,
+   "cost_gbp": 1001.01,
+   "gain_gbp": 73.86,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 200.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1001.01,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-15",
+   "fills": 1
+  },
+  {
+   "symbol": "4661",
+   "name": "",
+   "ccy": "JPY",
+   "date": "2026-12-02",
+   "tax_year": "2026/27",
+   "qty": 100.0,
+   "price_local": 3650.0,
+   "proceeds_local": 365000.0,
+   "gbp_rate": 0.00476293,
+   "proceeds_gbp": 1738.47,
+   "sell_fee_gbp": 1.39,
+   "cost_gbp": 1502.54,
+   "gain_gbp": 234.54,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 100.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1502.54,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-02",
+   "fills": 1
+  },
   {
    "symbol": "5301",
    "name": "",
@@ -92,7 +164,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-10",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -129,6 +201,98 @@
    "proceeds_unvalued": false,
    "cost_unknown": false,
    "provisional_until": null,
+   "fills": 1
+  },
+  {
+   "symbol": "ALLE",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-11",
+   "tax_year": "2026/27",
+   "qty": 12.0,
+   "price_local": 184.31,
+   "proceeds_local": 2211.72,
+   "gbp_rate": 0.77411963,
+   "proceeds_gbp": 1712.14,
+   "sell_fee_gbp": 0.8,
+   "cost_gbp": 1699.88,
+   "gain_gbp": 11.46,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 1.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 141.66,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    },
+    {
+     "rule": "s104_pool",
+     "qty": 2.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 283.31,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    },
+    {
+     "rule": "s104_pool",
+     "qty": 9.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1274.91,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-11",
+   "fills": 3
+  },
+  {
+   "symbol": "APA",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-14",
+   "tax_year": "2026/27",
+   "qty": 54.0,
+   "price_local": 40.36,
+   "proceeds_local": 2179.44,
+   "gbp_rate": 0.77811323,
+   "proceeds_gbp": 1695.85,
+   "sell_fee_gbp": 0.82,
+   "cost_gbp": 1875.09,
+   "gain_gbp": -180.05,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 54.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1875.09,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-14",
    "fills": 1
   },
   {
@@ -224,6 +388,62 @@
    "fills": 3
   },
   {
+   "symbol": "COP",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-14",
+   "tax_year": "2026/27",
+   "qty": 12.0,
+   "price_local": 128.91,
+   "proceeds_local": 1546.92,
+   "gbp_rate": 0.77811323,
+   "proceeds_gbp": 1203.69,
+   "sell_fee_gbp": 0.8,
+   "cost_gbp": 1198.81,
+   "gain_gbp": 4.08,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 1.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 99.9,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    },
+    {
+     "rule": "s104_pool",
+     "qty": 10.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 999.01,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    },
+    {
+     "rule": "s104_pool",
+     "qty": 1.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 99.9,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-14",
+   "fills": 3
+  },
+  {
    "symbol": "CRL",
    "name": "",
    "ccy": "USD",
@@ -270,6 +490,52 @@
    "fills": 2
   },
   {
+   "symbol": "CRL",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-11",
+   "tax_year": "2026/27",
+   "qty": 4.0,
+   "price_local": 327.07,
+   "proceeds_local": 1308.28,
+   "gbp_rate": 0.77411963,
+   "proceeds_gbp": 1012.76,
+   "sell_fee_gbp": 0.8,
+   "cost_gbp": 1011.15,
+   "gain_gbp": 0.82,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 3.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 758.36,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    },
+    {
+     "rule": "s104_pool",
+     "qty": 1.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 252.79,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-11",
+   "fills": 2
+  },
+  {
    "symbol": "CRM",
    "name": "",
    "ccy": "USD",
@@ -302,7 +568,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-10",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -353,8 +619,44 @@
    "gbp_rate": 0.74839096,
    "proceeds_gbp": 1208.52,
    "sell_fee_gbp": 0.77,
+   "cost_gbp": 1463.29,
+   "gain_gbp": -255.54,
+   "rules": [
+    "30_day"
+   ],
+   "slices": [
+    {
+     "rule": "30_day",
+     "qty": 7.0,
+     "acq_date": "2026-12-04",
+     "cost_gbp": 1463.29,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": 271.5,
+     "acq_rate": 0.77
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": null,
+   "fills": 1
+  },
+  {
+   "symbol": "CRWD",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-11",
+   "tax_year": "2026/27",
+   "qty": 7.0,
+   "price_local": 233.0,
+   "proceeds_local": 1631.0,
+   "gbp_rate": 0.77411963,
+   "proceeds_gbp": 1262.59,
+   "sell_fee_gbp": 0.8,
    "cost_gbp": 1285.63,
-   "gain_gbp": -77.88,
+   "gain_gbp": -23.84,
    "rules": [
     "s104_pool"
    ],
@@ -374,7 +676,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-07",
+   "provisional_until": "2027-01-11",
    "fills": 1
   },
   {
@@ -728,7 +1030,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-03",
+   "provisional_until": null,
    "fills": 4
   },
   {
@@ -964,7 +1266,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-11-28",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1000,7 +1302,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-07",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1072,7 +1374,43 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-13",
+   "provisional_until": null,
+   "fills": 1
+  },
+  {
+   "symbol": "MSFT",
+   "name": "",
+   "ccy": "USD",
+   "date": "2026-12-07",
+   "tax_year": "2026/27",
+   "qty": 4.0,
+   "price_local": 456.5,
+   "proceeds_local": 1826.0,
+   "gbp_rate": 0.77004524,
+   "proceeds_gbp": 1406.1,
+   "sell_fee_gbp": 0.8,
+   "cost_gbp": 1554.51,
+   "gain_gbp": -149.21,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 4.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1554.51,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-07",
    "fills": 1
   },
   {
@@ -1252,7 +1590,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-04",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1288,7 +1626,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-07",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1324,7 +1662,43 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-11-28",
+   "provisional_until": null,
+   "fills": 1
+  },
+  {
+   "symbol": "SAP",
+   "name": "",
+   "ccy": "EUR",
+   "date": "2026-12-14",
+   "tax_year": "2026/27",
+   "qty": 7.0,
+   "price_local": 183.4,
+   "proceeds_local": 1283.8,
+   "gbp_rate": 0.835065,
+   "proceeds_gbp": 1072.06,
+   "sell_fee_gbp": 2.51,
+   "cost_gbp": 1183.82,
+   "gain_gbp": -114.27,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 7.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1183.82,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-14",
    "fills": 1
   },
   {
@@ -1540,7 +1914,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-06",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1612,7 +1986,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-11-23",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1648,7 +2022,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-06",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1828,7 +2202,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-03",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1906,15 +2280,9 @@
  ],
  "open_positions": [
   {
-   "symbol": "3697",
-   "qty": 200.0,
-   "cost_gbp": 1001.01,
-   "estimated": false
-  },
-  {
-   "symbol": "4661",
+   "symbol": "9843",
    "qty": 100.0,
-   "cost_gbp": 1502.54,
+   "cost_gbp": 1653.99,
    "estimated": false
   },
   {
@@ -1930,33 +2298,9 @@
    "estimated": false
   },
   {
-   "symbol": "APA",
-   "qty": 54.0,
-   "cost_gbp": 1875.09,
-   "estimated": false
-  },
-  {
-   "symbol": "COP",
-   "qty": 12.0,
-   "cost_gbp": 1198.81,
-   "estimated": false
-  },
-  {
-   "symbol": "CRL",
-   "qty": 4.0,
-   "cost_gbp": 1011.14,
-   "estimated": false
-  },
-  {
    "symbol": "HAS",
    "qty": 13.0,
    "cost_gbp": 1165.08,
-   "estimated": false
-  },
-  {
-   "symbol": "MSFT",
-   "qty": 4.0,
-   "cost_gbp": 1554.51,
    "estimated": false
   },
   {
@@ -1972,15 +2316,15 @@
    "estimated": false
   },
   {
-   "symbol": "SAP",
-   "qty": 7.0,
-   "cost_gbp": 1183.82,
-   "estimated": false
-  },
-  {
    "symbol": "TMO",
    "qty": 2.0,
    "cost_gbp": 1046.77,
+   "estimated": false
+  },
+  {
+   "symbol": "TYL",
+   "qty": 4.0,
+   "cost_gbp": 1294.62,
    "estimated": false
   },
   {
@@ -2593,10 +2937,215 @@
    "ccy": "HKD",
    "gbp_value": 1.54,
    "side": "SLD"
+  },
+  {
+   "date": "2026-11-30",
+   "symbol": "GBP",
+   "qty": 1000.0,
+   "price": 10.21394,
+   "ccy": "HKD",
+   "gbp_value": 1000.16,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-11-30",
+   "symbol": "GBP",
+   "qty": 481.4,
+   "price": 10.213,
+   "ccy": "HKD",
+   "gbp_value": 481.43,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-11-30",
+   "symbol": "EUR",
+   "qty": 1.81,
+   "price": 8.52724,
+   "ccy": "HKD",
+   "gbp_value": 1.51,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-11-30",
+   "symbol": "GBP",
+   "qty": 468.6,
+   "price": 10.213,
+   "ccy": "HKD",
+   "gbp_value": 468.63,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-11-30",
+   "symbol": "GBP",
+   "qty": 1010.0,
+   "price": 10.19974,
+   "ccy": "HKD",
+   "gbp_value": 1009.71,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-11-30",
+   "symbol": "EUR",
+   "qty": 1.84,
+   "price": 8.50583,
+   "ccy": "HKD",
+   "gbp_value": 1.53,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-03",
+   "symbol": "USD",
+   "qty": 1926.0,
+   "price": 160.905,
+   "ccy": "JPY",
+   "gbp_value": 1485.33,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-04",
+   "symbol": "USD",
+   "qty": 1486.0,
+   "price": 160.641,
+   "ccy": "JPY",
+   "gbp_value": 1143.2,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-04",
+   "symbol": "EUR",
+   "qty": 30.69,
+   "price": 1.08183,
+   "ccy": "USD",
+   "gbp_value": 25.55,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-04",
+   "symbol": "USD",
+   "qty": 1485.0,
+   "price": 160.786,
+   "ccy": "JPY",
+   "gbp_value": 1143.46,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-04",
+   "symbol": "USD",
+   "qty": 371.0,
+   "price": 160.786,
+   "ccy": "JPY",
+   "gbp_value": 285.67,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 0.57,
+   "price": 7.83784,
+   "ccy": "HKD",
+   "gbp_value": 0.44,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 0.01,
+   "price": 7.83779,
+   "ccy": "HKD",
+   "gbp_value": 0.01,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 1.0,
+   "price": 160.347,
+   "ccy": "JPY",
+   "gbp_value": 0.77,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-07",
+   "symbol": "USD",
+   "qty": 1.0,
+   "price": 160.223,
+   "ccy": "JPY",
+   "gbp_value": 0.77,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-08",
+   "symbol": "USD",
+   "qty": 2190.0,
+   "price": 160.74,
+   "ccy": "JPY",
+   "gbp_value": 1682.74,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-09",
+   "symbol": "USD",
+   "qty": 2.0,
+   "price": 160.908,
+   "ccy": "JPY",
+   "gbp_value": 1.53,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-09",
+   "symbol": "USD",
+   "qty": 0.85,
+   "price": 7.82878,
+   "ccy": "HKD",
+   "gbp_value": 0.65,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-14",
+   "symbol": "EUR",
+   "qty": 3.01,
+   "price": 1.07717,
+   "ccy": "USD",
+   "gbp_value": 2.52,
+   "side": "BOT"
   }
  ],
  "dividends": {
   "payments": [
+   {
+    "date": "2026-12-10",
+    "tax_year": "2026/27",
+    "symbol": "LLY",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 1.73,
+    "wht_local": 0.52,
+    "net_local": 1.21,
+    "gbp_rate": 0.76848,
+    "gross_gbp": 1.33,
+    "wht_gbp": 0.4,
+    "net_gbp": 0.93,
+    "wht_pct": 30.1,
+    "estimated": false,
+    "description": "LLY(US5324571083) CASH DIVIDEND USD 1.73 PER SHARE (Ordinary Dividend)"
+   },
+   {
+    "date": "2026-12-01",
+    "tax_year": "2026/27",
+    "symbol": "COP",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 11.16,
+    "wht_local": 3.35,
+    "net_local": 7.81,
+    "gbp_rate": 0.76596,
+    "gross_gbp": 8.55,
+    "wht_gbp": 2.57,
+    "net_gbp": 5.98,
+    "wht_pct": 30.0,
+    "estimated": false,
+    "description": "COP(US20825C1045) CASH DIVIDEND USD 0.93 PER SHARE (Ordinary Dividend)"
+   },
    {
     "date": "2026-10-28",
     "tax_year": "2026/27",
@@ -2960,10 +3509,10 @@
     "above_allowance_gbp": 0.0
    },
    "2026/27": {
-    "payments": 8,
-    "gross_gbp": 55.89,
-    "wht_gbp": 16.11,
-    "net_gbp": 39.78,
+    "payments": 10,
+    "gross_gbp": 65.77,
+    "wht_gbp": 19.08,
+    "net_gbp": 46.69,
     "excluded_estimated": 0,
     "has_pil": false,
     "allowance_gbp": 500.0,

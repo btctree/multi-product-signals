@@ -489,6 +489,69 @@ def market_filter_line(signals):
         return head + "index data unreadable"
 
 
+# V19-Cap30-Live is NOT live: the bot runs D3+E1 and places every order. This section
+# reports what V19 would hold so the two can be compared on a real forward record.
+# Stdlib only - daily_signal runs under /usr/bin/python3 (3.9, no numpy/pandas).
+V19_BOOK_URL = os.environ.get(
+    "V19_BOOK_URL",
+    "https://raw.githubusercontent.com/btctree/multi-product-signals/main/"
+    "data/v19_target_book.json")
+V19_MAX_AGE_DAYS = 6
+
+
+def v19_section(held_syms=None, problems=None):
+    """Advisory V19 lines, or [] if there is nothing trustworthy to say.
+
+    Never raises and never blocks the digest: V19 is a shadow, and a shadow must not be
+    able to stop the live report going out.
+    """
+    if os.environ.get("V19_DIGEST", "1") == "0":
+        return []
+    try:
+        b = get_json(V19_BOOK_URL)
+    except Exception as e:
+        if problems is not None:
+            problems.append("V19 book unavailable (%s)" % str(e)[:60])
+        return []
+    if not isinstance(b, dict) or b.get("schema") != "v19_target_book/1":
+        return []
+    as_of = str(b.get("as_of_bar", ""))
+    try:
+        age = (datetime.date.today() - datetime.date.fromisoformat(as_of)).days
+    except ValueError:
+        return []
+    L = ["", "<b>\U0001F52C V19 shadow</b> <i>(not live - D3+E1 places the orders)</i>"]
+    if age > V19_MAX_AGE_DAYS:
+        L.append("\u2022 Book is <b>%d days old</b> (%s) - the nightly build has stopped."
+                 % (age, esc(as_of)))
+        return L
+    stocks = b.get("stocks") or []
+    etfs = b.get("etfs") or []
+    sp = b.get("split_pct") or {}
+    L.append("\u2022 Book %s: %d stocks + %d ETFs, %.0f%% stocks / %.0f%% ETFs / %.0f%% cash"
+             % (esc(as_of), len(stocks), len(etfs), sp.get("stocks", 0),
+                sp.get("etfs", 0), sp.get("cash", 0)))
+    if stocks:
+        L.append("\u2022 Wants: %s" % esc(", ".join(
+            "%s %.1f%%" % (x.get("ticker", "?"), x.get("weight_pct", 0)) for x in stocks[:6])))
+    if etfs:
+        L.append("\u2022 Macro: %s" % esc(", ".join(
+            "%s %.1f%%" % (x.get("ticker", "?"), x.get("weight_pct", 0)) for x in etfs)))
+    if held_syms:
+        want = set(x.get("ticker", "").upper() for x in stocks) | \
+               set(x.get("ticker", "").upper() for x in etfs)
+        have = set(str(x).upper() for x in held_syms)
+        new, gone = sorted(want - have), sorted(have - want)
+        if new:
+            L.append("\u2022 V19 holds, you do not: %s" % esc(", ".join(new[:8])))
+        if gone:
+            L.append("\u2022 You hold, V19 does not: %s" % esc(", ".join(gone[:8])))
+        if not new and not gone:
+            L.append("\u2022 Same names as the live book.")
+        L.append("<i>A comparison, not an instruction - nothing above will be traded.</i>")
+    return L
+
+
 def build_report(on_demand=False):
     """Returns (message_text, snapshot). Pure read; writes nothing."""
     problems = []
@@ -943,6 +1006,12 @@ def build_report(on_demand=False):
     L.append("• Prices are LIVE marks; exit rules evaluate on the CLOSE, as the bot does.")
     if source != "ib":
         L.append("• Cash is operator-supplied, not read from IB — NetLiq is an estimate.")
+    try:
+        _syms = [h.get("ysym") for h in (holds + exits + parked) if h.get("ysym")]
+        L.extend(v19_section(_syms, problems))
+    except Exception as e:                      # a shadow must never break the live digest
+        log("v19 section skipped: %s" % str(e)[:80])
+
     if problems:
         L.append("")
         L.append("<b>⚠️ Problems</b>")

@@ -1,0 +1,822 @@
+"""V19 Clean Live IBKR HK Multi-Currency Engine — Resolves ALL Claude Audit Findings (F1-F8 + G1-G9).
+
+Radical Simplicity & Zero Noise-Chasing Design:
+  - Built directly on the clean V17-Apex10-Strict core (0% synthetic pre-2024 crypto, 10 stock slots,
+    official HKEX per-issuer board lots, real multi-currency HKD/USD/JPY + IBKR Pro FX fees, real
+    per-market US T+1 / HKEX T+2 / TSE JP T+2 settlement, <= 1.0000x gross, 0 EU, 0 US PTPs, 0 options).
+  - Drops V18's GDX+XLE idle additions (G2/G3/G4: idle averages only ~2% of NAV; GDX+XLE was path noise)
+    and demotes V18-Sharpe10-LP (paired-worse than V17 on 14/25 seeds).
+  - Applies ONLY TWO clean, risk-hygiene live upgrades (ZERO performance-chasing parameters):
+      1. G6 Fix — Hard 30% Single-Instrument Risk Cap (canonical `V19-Cap30-Live`, with `20%` tight-cap
+         companion `V19-Cap20-Live`) on EVERY Non-Cash ETF (`USDU, TBF, GLD, SLV, PDBC, TLT, QQQ, SMH, XLK`),
+         preventing the 57.0% TBF / 45.7% USDU macro concentration flagged in V18 without choking 2022.
+         Any remaining defensive/idle cash parks safely in `BIL` (1-3m US T-Bills, 1940-Act Non-PTP).
+      2. G7 Fix — Strict `get_lot()`: raises KeyError if ANY HK ticker is missing from `data/hk_board_lots.json`
+         (except explicitly declared 100-share HKEX crypto ETPs `3042.HK`/`3046.HK`) — NEVER silently guesses 1000.
+  - Also enforces strict TLT/TBF mutual exclusion (0 overlap days), strict `last_px = float(o_px)` at fill (F5),
+    and full multi-seed `±HK$100` jitter reporting (F1).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import numpy as np
+import pandas as pd
+
+import v14_clean_engine as V14
+import v17_clean_engine as V17
+
+import sys as _sys, pathlib as _pl; _sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
+from v19_paths import ROOT  # was: Path(__file__).resolve().parent.parent
+REAL_ETF_DIR = ROOT / "data_real_etfs"
+
+START_CAPITAL_HKD_V19 = V17.START_CAPITAL_HKD_V17
+MS_UNI_V19 = list(V17.MS_UNI_V17)        # ["GLD", "SLV", "PDBC", "TLT", "USDU"]
+IDLE_UNI_V19 = list(V17.IDLE_UNI_V17)    # ["QQQ", "SMH", "XLK", "GLD", "SLV"] (NO GDX/XLE selection bias!)
+CASH_ETF_V19 = "BIL"                     # 1-3m US T-Bills (1940-Act Non-PTP, zero duration risk)
+ALL_ETFS_V19 = list(dict.fromkeys(MS_UNI_V19 + IDLE_UNI_V19 + ["TBF", CASH_ETF_V19, "SHY"]))
+NON_CASH_ETFS_V19 = tuple(s for s in ALL_ETFS_V19 if s not in ("BIL", "SHY"))
+
+
+def load_real_bil_df() -> pd.DataFrame:
+    p = REAL_ETF_DIR / "BIL.csv"
+    if not p.exists():
+        raise FileNotFoundError(f"Missing real BIL.csv at {p}")
+    return pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
+
+
+def build_v19_panels(P_base: dict, DATA: dict, real_etfs: dict, CAL: pd.DatetimeIndex) -> dict:
+    """Delegate directly to V17's verified native-calendar panel builder (Fixes F3!)."""
+    return V17.build_v17_panels(P_base, DATA, real_etfs, CAL)
+
+
+def run_v19_live_engine(
+    P_pan: dict, DATA: dict, real_etfs: dict, CAL: pd.DatetimeIndex,
+    IND: dict, v16_reg: dict, ctry_mt: dict,
+    start_hkd: float = START_CAPITAL_HKD_V19,
+    slots: int = 10,
+    max_single_wt: float = 0.20,          # Hard 20% cap on every individual stock
+    max_single_etf_wt: float = 0.30,      # G6 Fix: Hard 30% NAV cap on EVERY non-cash ETF (canonical V19-Cap30-Live; 0.20 = tight-cap companion)
+    core_floor: float = 0.25,
+    vt_calm: float = 0.34,
+    vt_stress: float = 0.18,
+    def_vol_cap: float = 0.20,
+    trim_db: float = 0.12,
+    cash_etf: str = CASH_ETF_V19,         # "BIL" (1-3m US T-Bills, cash-equivalent, uncapped)
+    settle_mode: str = "real_ibhk",       # "real_ibhk" (US=T+1, HKEX=T+2, TSE JP=T+2)
+    charge_fx: bool = True,
+    cost_mult: float = 1.0,
+) -> dict:
+    """Strictly causal V19 IBKR HK live multi-currency single-account simulator."""
+    T = len(CAL)
+    VALID = P_pan["VALID"]
+    Open, Close = P_pan["Open"], P_pan["Close"]
+    ATR14, MOM90 = P_pan["ATR14"], P_pan["MOM90"]
+    MOM20 = P_pan["MOM20"] if "MOM20" in P_pan else V17.compute_native_mom20(Close, VALID)
+    SIG_E, SIG_D3 = P_pan["SIG_E"], P_pan["SIG_D3"]
+    mkts, tickers = P_pan["mkts"], P_pan["tickers"]
+    N_p = Close.shape[1]
+    hk_lots = V17.load_hk_board_lots()
+
+    # G7 Fix: Validate ALL HK tickers upfront at Day 0 — NEVER silently guess 1000!
+    for j in range(N_p):
+        if mkts[j] == "HK" and tickers[j] not in V17.CRYPTO_HKEX_SYMS:
+            if tickers[j] not in hk_lots or int(hk_lots[tickers[j]]) <= 0:
+                raise KeyError(f"G7 Safety Guard: HK ticker '{tickers[j]}' missing from official data/hk_board_lots.json!")
+
+    v16_liq = v16_reg["liq"]
+    v16_t6 = v16_reg["t6"]
+    v16_crack = v16_reg["crack"]
+    v16_stress = v16_reg["stress"]
+
+    # Real FX (strictly ffill only, ZERO bfill!)
+    usdhkd = real_etfs["HKD_RATE"].to_numpy(float)
+    usdjpy_s = DATA["USDJPY=X"]["Close"].reindex(CAL).ffill() if "USDJPY=X" in DATA else pd.Series(145.0, index=CAL)
+    usdjpy = usdjpy_s.fillna(120.0).to_numpy(float)
+    jpyhkd = usdhkd / np.maximum(50.0, usdjpy)
+    ccy_to_hkd = {"HKD": np.ones(T, dtype=float), "USD": usdhkd, "JPY": jpyhkd}
+    fx_map = {"US": usdhkd, "HK": np.ones(T, dtype=float), "JP": jpyhkd}
+
+    # 100% Real Non-PTP ETFs (strictly ffill only, ZERO bfill!)
+    raw_dfs = {}
+    for k in ALL_ETFS_V19:
+        if k in ("PDBC", "TBF", "USDU"):
+            raw_dfs[k] = real_etfs[k]
+        elif k == "BIL":
+            raw_dfs[k] = real_etfs["BIL"] if "BIL" in real_etfs else (DATA["BIL"] if "BIL" in DATA else load_real_bil_df())
+        else:
+            raw_dfs[k] = DATA[k]
+    etf_c = {k: raw_dfs[k]["Close"].reindex(CAL).ffill().to_numpy(float) for k in ALL_ETFS_V19}
+    etf_o = {k: raw_dfs[k]["Open"].reindex(CAL).ffill().to_numpy(float) for k in ALL_ETFS_V19}
+    etf_valid = {k: np.isfinite(etf_c[k]) & np.isfinite(etf_o[k]) & (etf_c[k] > 0) & (etf_o[k] > 0) for k in ALL_ETFS_V19}
+
+    ms_scores = np.full((T, len(MS_UNI_V19)), -1.0)
+    ms_vols = np.full((T, len(MS_UNI_V19)), 0.15)
+    for k_i, sym in enumerate(MS_UNI_V19):
+        s_ser = pd.Series(etf_c[sym])
+        m_sc = (0.50 * s_ser.pct_change(20) + 0.50 * s_ser.pct_change(60)).fillna(-1.0)
+        abv = (s_ser > s_ser.rolling(50).mean()).fillna(False)
+        v20 = (s_ser.pct_change().rolling(20).std() * np.sqrt(252.0)).fillna(0.15).clip(0.05, 1.0)
+        ms_scores[:, k_i] = np.where((m_sc > 0.0) & abv & etf_valid[sym], m_sc / v20, -1.0)
+        ms_vols[:, k_i] = v20.to_numpy()
+
+    idle_scores = np.full((T, len(IDLE_UNI_V19)), -1.0)
+    for k_i, sym in enumerate(IDLE_UNI_V19):
+        s_ser = pd.Series(etf_c[sym])
+        m60 = s_ser.pct_change(60).fillna(-1.0)
+        abv100 = (s_ser > s_ser.rolling(100).mean()).fillna(False)
+        v20 = (s_ser.pct_change().rolling(20).std() * np.sqrt(252.0)).fillna(0.18).clip(0.05, 1.0)
+        idle_scores[:, k_i] = np.where((m60 > 0.0) & abv100 & etf_valid[sym], m60 / v20, -1.0)
+
+    m_vix = np.asarray(IND["M10_VIX_Stress"], dtype=bool)
+    m_cpi = np.asarray(IND["M16_FRED_CPI_Hot"], dtype=bool)
+    tlt_s200 = pd.Series(etf_c["TLT"]).rolling(200).mean().to_numpy()
+
+    # Multi-currency settled + unsettled cash sub-balances
+    settled_ccy = {"HKD": float(start_hkd), "USD": 0.0, "JPY": 0.0}
+    settle_q = {"HKD": {}, "USD": {}, "JPY": {}}
+    stk_pos, ms_pos, pend_buy = {}, {}, {}
+    eq = np.empty(T, dtype=float)
+    w_core = np.zeros(T, dtype=float)
+    w_safe = np.zeros(T, dtype=float)
+    w_tbf = np.zeros(T, dtype=float)
+    w_idle = np.zeros(T, dtype=float)
+    w_bil = np.zeros(T, dtype=float)
+    w_cash = np.zeros(T, dtype=float)
+    etf_hist = []
+
+    cur_vt_w = 1.0
+    max_gross = 0.0
+    max_non_cash_etf_wt = 0.0
+    max_non_cash_etf_sym = ""
+    max_non_cash_etf_tgt_wt = 0.0
+    min_cash_ccy = float(start_hkd)
+    closed_trades = []
+    fills_by_mkt = {"US": 0, "JP": 0, "HK": 0}
+    skips_by_mkt = {"US": 0, "JP": 0, "HK": 0}
+    pyr_n, reexp_n, trim_n, tlt_tbf_ovl = 0, 0, 0, 0
+    fx_conv_n, fx_fees_hkd, trade_fees_hkd = 0, 0.0, 0.0
+    prev_def = False
+
+    def cost_fn(mkt, gross_hkd, sh, is_crypto=False):
+        return cost_mult * V14.ibkr_hk_trade_cost_hkd(mkt, gross_hkd, sh, is_crypto)
+
+    def fx_fee_hkd(convert_hkd, i):
+        if not charge_fx or convert_hkd <= 0.0:
+            return 0.0
+        comm = max(2.0 * usdhkd[i], 0.00002 * convert_hkd)
+        spread = 0.0002 * convert_hkd
+        return cost_mult * (comm + spread)
+
+    def get_lot(j):
+        """G7 Fix: Explicit error on any unmatched HK ticker — NEVER silently guess 1000!"""
+        tk = tickers[j]
+        if tk in V17.CRYPTO_HKEX_SYMS:
+            return 100
+        m = mkts[j]
+        if m == "US":
+            return 1
+        if m == "JP":
+            return 100
+        if m == "HK":
+            if tk not in hk_lots:
+                raise KeyError(f"G7 Safety Guard: HK ticker '{tk}' missing from official data/hk_board_lots.json!")
+            lot = int(hk_lots[tk])
+            if lot <= 0:
+                raise ValueError(f"Invalid HKEX board lot for '{tk}': {lot}")
+            return lot
+        raise ValueError(f"Unsupported market '{m}' for ticker '{tk}'")
+
+    def settle_lag(mkt):
+        if settle_mode == "m0":
+            return 0
+        if settle_mode == "t1":
+            return 1
+        if settle_mode == "t2":
+            return 2
+        return 1 if mkt == "US" else 2
+
+    def total_settled_hkd(i):
+        return sum(settled_ccy[c] * ccy_to_hkd[c][i] for c in ("HKD", "USD", "JPY"))
+
+    def total_unsettled_hkd(i):
+        return sum(sum(settle_q[c].values()) * ccy_to_hkd[c][i] for c in ("HKD", "USD", "JPY"))
+
+    def credit_sale_hkd(net_hkd, mkt, i):
+        ccy = V17.MKT_TO_CCY[mkt]
+        amt_ccy = net_hkd / ccy_to_hkd[ccy][i]
+        lag = settle_lag(mkt)
+        if lag == 0:
+            settled_ccy[ccy] += amt_ccy
+        else:
+            q = settle_q[ccy]
+            q[i + lag] = q.get(i + lag, 0.0) + amt_ccy
+
+    def avail_buying_power_hkd(target_mkt, i):
+        tc = V17.MKT_TO_CCY[target_mkt]
+        native = settled_ccy[tc] * ccy_to_hkd[tc][i]
+        other_hkd = sum(settled_ccy[c] * ccy_to_hkd[c][i] for c in ("HKD", "USD", "JPY") if c != tc)
+        if other_hkd <= 1.0:
+            return native
+        n_other = sum(1 for c in ("HKD", "USD", "JPY") if c != tc and settled_ccy[c] * ccy_to_hkd[c][i] > 1.0)
+        est_fee = n_other * fx_fee_hkd(other_hkd / max(1, n_other), i)
+        return native + max(0.0, other_hkd - est_fee)
+
+    def spend_for_mkt(need_hkd, target_mkt, i):
+        nonlocal fx_conv_n, fx_fees_hkd
+        tc = V17.MKT_TO_CCY[target_mkt]
+        rate_tc = ccy_to_hkd[tc][i]
+        native_hkd = settled_ccy[tc] * rate_tc
+        if native_hkd >= need_hkd - 1e-6:
+            settled_ccy[tc] = max(0.0, settled_ccy[tc] - need_hkd / rate_tc)
+            return
+        rem_need = need_hkd - native_hkd
+        settled_ccy[tc] = 0.0
+        for c in ("HKD", "USD", "JPY"):
+            if c == tc or rem_need <= 1e-6:
+                continue
+            rate_c = ccy_to_hkd[c][i]
+            bal_hkd = settled_ccy[c] * rate_c
+            if bal_hkd <= 1.0:
+                continue
+            fee_all = fx_fee_hkd(bal_hkd, i)
+            max_net = max(0.0, bal_hkd - fee_all)
+            if max_net <= 0.0:
+                continue
+            if max_net <= rem_need + 1e-6:
+                settled_ccy[c] = 0.0
+                fx_conv_n += 1
+                fx_fees_hkd += fee_all
+                rem_need -= max_net
+            else:
+                fee_est = fx_fee_hkd(rem_need, i)
+                gross_src = min(bal_hkd, rem_need + fx_fee_hkd(rem_need + fee_est, i))
+                settled_ccy[c] = max(0.0, settled_ccy[c] - gross_src / rate_c)
+                fx_conv_n += 1
+                fx_fees_hkd += max(0.0, gross_src - rem_need)
+                rem_need = 0.0
+        assert rem_need <= 1e-4, f"Insufficient settled multi-ccy cash: short {rem_need}"
+
+    def nav_prev_close(i):
+        ix = max(0, i - 1)
+        sv = sum(p["sh"] * p["last_px"] * fx_map[mkts[j]][ix] for j, p in stk_pos.items())
+        mv = sum(sh * etf_c[sym][ix] * usdhkd[ix] for sym, sh in ms_pos.items() if etf_valid[sym][ix])
+        return total_settled_hkd(ix) + total_unsettled_hkd(ix) + sv + mv, sv
+
+    def pull_from_etfs(need_hkd, i):
+        nonlocal trade_fees_hkd
+        if need_hkd <= 0:
+            return
+        rem = need_hkd * 1.015 + 200.0
+        prio = [cash_etf, "SHY", "BIL"] + [s for s in IDLE_UNI_V19 if s in ms_pos and s not in MS_UNI_V19] + [s for s in list(ms_pos) if s not in (cash_etf, "SHY", "BIL")]
+        seen = set()
+        for sym in prio:
+            if sym in seen or sym not in ms_pos or rem <= 0:
+                continue
+            seen.add(sym)
+            sh = ms_pos.get(sym, 0)
+            if sh <= 0 or not etf_valid[sym][i]:
+                continue
+            px_h = etf_o[sym][i] * usdhkd[i]
+            sell_sh = min(sh, int(np.ceil(rem / max(1.0, px_h))))
+            gross = sell_sh * px_h
+            fee = cost_fn("US", gross, sell_sh)
+            trade_fees_hkd += fee
+            ms_pos[sym] -= sell_sh
+            if ms_pos[sym] <= 0:
+                del ms_pos[sym]
+            net = max(0.0, gross - fee)
+            credit_sale_hkd(net, "US", i)
+            rem -= net
+
+    def fit_shares(sh_init, lot, o_px, fx_now, mkt, is_cr, i):
+        gross = sh_init * o_px * fx_now
+        fee = cost_fn(mkt, gross, int(sh_init), is_cr)
+        bp = avail_buying_power_hkd(mkt, i)
+        if gross + fee > bp:
+            pull_from_etfs((gross + fee) - bp, i)
+            bp = avail_buying_power_hkd(mkt, i)
+        sh = int(sh_init)
+        while sh >= lot:
+            gross = sh * o_px * fx_now
+            fee = cost_fn(mkt, gross, sh, is_cr)
+            if gross + fee <= bp:
+                return sh, gross, fee
+            sh -= lot
+        return 0, 0.0, 0.0
+
+    for i in range(T):
+        for c in ("HKD", "USD", "JPY"):
+            if i in settle_q[c]:
+                settled_ccy[c] += settle_q[c].pop(i)
+        ix = max(0, i - 1)
+
+        if i >= 205:
+            rw = pd.Series(eq[i - 21 : i]).pct_change().dropna()
+            pv = float(rw.std() * np.sqrt(252.0)) if len(rw) >= 10 else vt_calm
+            is_st = bool(v16_stress[i])
+            w_raw = float(np.clip((vt_stress if is_st else vt_calm) / max(0.05, pv), 0.40 if is_st else 0.80, 1.0))
+            if abs(w_raw - cur_vt_w) >= 0.08:
+                cur_vt_w = w_raw
+            # Keep V17's full 0.35 CPI equity-risk cut unchanged; cap TBF single-ETF weight separately at max_single_etf_wt (G6)!
+            cpi_cut = 0.35 if (m_cpi[i] and np.isfinite(tlt_s200[i - 1]) and etf_c["TLT"][i - 1] < tlt_s200[i - 1]) else 0.0
+            tbf_w = min(max_single_etf_wt, cpi_cut)
+            w_sh = (0.50 if m_vix[i] else 1.0) * (0.65 if v16_liq[i] else 1.0) * (0.65 if v16_t6[i] else 1.0) * (0.55 if v16_crack[i] else 1.0)
+            if cpi_cut > 0:
+                w_sh *= (1.0 - cpi_cut)
+            target_stk_cap = max(core_floor * (1.0 - cpi_cut), cur_vt_w * w_sh)
+        else:
+            target_stk_cap, tbf_w = 1.0, 0.0
+
+        # STEP 1: Pending exits, BE move, and single-shot calm pyramids
+        for j in list(stk_pos):
+            if not VALID[i, j]:
+                continue
+            p = stk_pos[j]
+            o_px = Open[i, j]
+            fx_now = fx_map[mkts[j]][i]
+            is_cr = tickers[j] in V17.CRYPTO_HKEX_SYMS
+
+            if p["pending_exit"] and i >= p["exit_exec_i"]:
+                gross = p["sh"] * o_px * fx_now
+                fee = cost_fn(mkts[j], gross, int(p["sh"]), is_cr)
+                trade_fees_hkd += fee
+                net_p = max(0.0, gross - fee)
+                credit_sale_hkd(net_p, mkts[j], i)
+                pnl = (p["realized_hkd"] + net_p) - p["init_cost_hkd"]
+                rt = (pnl / p["init_cost_hkd"] * 100.0) if p["init_cost_hkd"] > 0 else 0.0
+                closed_trades.append({
+                    "en": str(CAL[p["entry_i"]].date()), "ex": str(CAL[i].date()),
+                    "tk": tickers[j], "mk": mkts[j], "sg": p["sig_lbl"] + ("+PYR" if p["pyramided"] else ""),
+                    "ep": round(float(p["entry_px"]), 3), "xp": round(float(o_px), 3),
+                    "sz": round(float(p["init_cost_hkd"]), 2), "sh": int(p["init_sh"]),
+                    "hd": int(p["bars"]), "rt": round(float(rt), 2), "pn": round(float(pnl), 2),
+                    "rs": p["exit_reason"],
+                })
+                del stk_pos[j]
+                continue
+
+            if p["pending_part"] and i >= p["part_exec_i"] and not p["scaled"]:
+                p["scaled"] = True
+                p["pending_part"] = False
+                p["stop"] = max(p["stop"], p["entry_px"] * 1.005)
+
+            if p.get("pending_pyr") and i >= p.get("pyr_exec_i", 999999) and not p["pyramided"]:
+                p["pending_pyr"] = False
+                if target_stk_cap >= 0.85:
+                    tot_nav_d, cur_stk_v = nav_prev_close(i)
+                    px_r, fx_r = p["last_px"], fx_map[mkts[j]][ix]
+                    cur_j_v = p["sh"] * px_r * fx_r
+                    add_budget = min(tot_nav_d * max_single_wt - cur_j_v, tot_nav_d * (0.50 / slots), max(0.0, tot_nav_d * target_stk_cap - cur_stk_v))
+                    lot = get_lot(j)
+                    lot_cost = lot * px_r * fx_r
+                    if add_budget >= lot_cost:
+                        add_sh, gross, fee = fit_shares(int(add_budget // lot_cost) * lot, lot, o_px, fx_now, mkts[j], is_cr, i)
+                        if add_sh >= lot:
+                            spend_for_mkt(gross + fee, mkts[j], i)
+                            trade_fees_hkd += fee
+                            p["sh"] += add_sh
+                            p["init_cost_hkd"] += (gross + fee)
+                            p["pyramided"] = True
+                            pyr_n += 1
+
+        # STEP 2: Trim stocks strictly on Close[i-1] weight vs target_stk_cap + trim_db
+        tot_nav_d, cur_stk_v = nav_prev_close(i)
+        if tot_nav_d > 0 and (cur_stk_v / tot_nav_d) > target_stk_cap + trim_db:
+            ex_f = 1.0 - (target_stk_cap / (cur_stk_v / tot_nav_d))
+            for j in list(stk_pos):
+                if not VALID[i, j]:
+                    continue
+                p = stk_pos[j]
+                o_px = Open[i, j]
+                fx_now = fx_map[mkts[j]][i]
+                is_cr = tickers[j] in V17.CRYPTO_HKEX_SYMS
+                lot = get_lot(j)
+                sh_t = int((p["sh"] * ex_f) // lot) * lot
+                if sh_t > 0:
+                    gross = sh_t * o_px * fx_now
+                    fee = cost_fn(mkts[j], gross, int(sh_t), is_cr)
+                    trade_fees_hkd += fee
+                    net_t = max(0.0, gross - fee)
+                    credit_sale_hkd(net_t, mkts[j], i)
+                    p["realized_hkd"] += net_t
+                    p["sh"] -= sh_t
+                    p["was_trimmed"] = True
+                    trim_n += 1
+                    if p["sh"] < lot:
+                        pnl = p["realized_hkd"] - p["init_cost_hkd"]
+                        rt = (pnl / p["init_cost_hkd"] * 100.0) if p["init_cost_hkd"] > 0 else 0.0
+                        closed_trades.append({
+                            "en": str(CAL[p["entry_i"]].date()), "ex": str(CAL[i].date()),
+                            "tk": tickers[j], "mk": mkts[j], "sg": p["sig_lbl"],
+                            "ep": round(float(p["entry_px"]), 3), "xp": round(float(o_px), 3),
+                            "sz": round(float(p["init_cost_hkd"]), 2), "sh": int(p["init_sh"]),
+                            "hd": int(p["bars"]), "rt": round(float(rt), 2), "pn": round(float(pnl), 2),
+                            "rs": "SHIELD_TRIM",
+                        })
+                        del stk_pos[j]
+
+        # STEP 3: Re-Expand previously trimmed healthy winners when calm returns
+        if target_stk_cap >= 0.85 and stk_pos:
+            tot_nav_d, cur_stk_v = nav_prev_close(i)
+            stk_room = max(0.0, tot_nav_d * target_stk_cap - cur_stk_v)
+            if stk_room > tot_nav_d * 0.08:
+                tgt_slot = tot_nav_d / slots
+                for j, p in list(stk_pos.items()):
+                    if not p["was_trimmed"] or not VALID[i, j] or stk_room < 3000.0:
+                        continue
+                    if p["last_px"] < p["stop"] * 1.03:
+                        continue
+                    o_px = Open[i, j]
+                    fx_now = fx_map[mkts[j]][i]
+                    px_r, fx_r = p["last_px"], fx_map[mkts[j]][ix]
+                    is_cr = tickers[j] in V17.CRYPTO_HKEX_SYMS
+                    cur_v = p["sh"] * px_r * fx_r
+                    need_v = min(tgt_slot - cur_v, stk_room)
+                    if need_v < tgt_slot * 0.25:
+                        continue
+                    lot = get_lot(j)
+                    lot_cost = lot * px_r * fx_r
+                    add_sh, gross, fee = fit_shares(int(need_v // lot_cost) * lot, lot, o_px, fx_now, mkts[j], is_cr, i)
+                    if add_sh >= lot:
+                        spend_for_mkt(gross + fee, mkts[j], i)
+                        trade_fees_hkd += fee
+                        stk_room -= gross
+                        p["sh"] += add_sh
+                        p["init_cost_hkd"] += (gross + fee)
+                        p["was_trimmed"] = False
+                        reexp_n += 1
+
+        # STEP 4: Pending buys sized strictly on Close[i-1], filled at Open[i], last_px = o_px (F5!)
+        if pend_buy:
+            tot_nav_d, cur_stk_v = nav_prev_close(i)
+            stk_rem = max(0.0, tot_nav_d * target_stk_cap - cur_stk_v)
+            for j in list(pend_buy):
+                a_sig, sz_mult, sig_lbl = pend_buy.pop(j)
+                if not VALID[i, j] or len(stk_pos) >= slots or j in stk_pos or stk_rem < 2000.0:
+                    continue
+                o_px = Open[i, j]
+                m = mkts[j]
+                fx_now = fx_map[m][i]
+                is_cr = tickers[j] in V17.CRYPTO_HKEX_SYMS
+                if not (np.isfinite(o_px) and o_px > 0 and np.isfinite(a_sig)):
+                    continue
+                px_r = Close[ix, j] if VALID[ix, j] else o_px
+                fx_r = fx_map[m][ix]
+                target = min(tot_nav_d * max_single_wt, (tot_nav_d / slots) * sz_mult, stk_rem) * 0.992
+                lot = get_lot(j)
+                lot_cost = lot * px_r * fx_r
+                if lot_cost > target * 1.05:
+                    skips_by_mkt[m] += 1
+                    continue
+                sh, gross, fee = fit_shares(int(target // lot_cost) * lot, lot, o_px, fx_now, m, is_cr, i)
+                if sh < lot:
+                    skips_by_mkt[m] += 1
+                    continue
+                spend_for_mkt(gross + fee, m, i)
+                trade_fees_hkd += fee
+                stk_rem -= gross
+                fills_by_mkt[m] += 1
+                stk_pos[j] = {
+                    "sh": int(sh), "init_sh": int(sh), "init_cost_hkd": float(gross + fee),
+                    "realized_hkd": 0.0, "entry_i": i, "sig_lbl": sig_lbl,
+                    "entry_px": float(o_px), "last_px": float(o_px), "atr0": float(a_sig),
+                    "hw": float(o_px), "stop": float(o_px - 4.0 * a_sig),
+                    "bars": 0, "scaled": False, "was_trimmed": False, "pyramided": False,
+                    "pending_part": False, "part_exec_i": -1,
+                    "pending_exit": False, "exit_exec_i": -1, "exit_reason": "",
+                }
+
+        # STEP 5: Discrete Non-PTP Defensive / Idle ETF Allocation with HARD 20% NAV CAP per Non-Cash ETF (G6 Fix!)
+        tot_nav_d, cur_stk_v_d = nav_prev_close(i)
+        free_etf_budget = max(0.0, tot_nav_d - cur_stk_v_d - 3_000.0)
+        is_def_regime = (target_stk_cap < 0.85) or (tbf_w > 0)
+        entered_def = is_def_regime and (not prev_def)
+        prev_def = is_def_regime
+        # Trigger immediate trim if any single non-cash ETF drifted > max_single_etf_wt + 0.03 of NAV!
+        etf_drift_breach = False
+        if tot_nav_d > 0:
+            for sym, sh in ms_pos.items():
+                if sym in NON_CASH_ETFS_V19 and sh > 0 and etf_valid[sym][ix]:
+                    if (sh * etf_c[sym][ix] * usdhkd[ix] / tot_nav_d) > (max_single_etf_wt + 0.03):
+                        etf_drift_breach = True
+                        break
+        rebal_trigger = (i >= 205) and (
+            (i % 15 == 0)
+            or entered_def
+            or etf_drift_breach
+            or (is_def_regime and sum(ms_pos.values()) == 0 and avail_buying_power_hkd("US", i) > 10_000.0)
+            or (tbf_w > 0 and ms_pos.get("TLT", 0) > 0)
+        )
+
+        if rebal_trigger and free_etf_budget > 5_000.0:
+            # Target weights as fraction of `free_etf_budget`, strictly capped so `free_etf_budget * w <= max_single_etf_wt * tot_nav_d`!
+            max_fb_w = min(1.0, (tot_nav_d * max_single_etf_wt) / max(1.0, free_etf_budget))
+            tgt_w = {sym: 0.0 for sym in ALL_ETFS_V19}
+            if is_def_regime:
+                rem_w = 1.0
+                if tbf_w > 0:
+                    w_t = min(max_fb_w, rem_w, (tot_nav_d * tbf_w) / free_etf_budget)
+                    tgt_w["TBF"] = w_t
+                    rem_w = max(0.0, rem_w - w_t)
+                if rem_w > 0.01:
+                    sc_row = ms_scores[ix].copy()
+                    if tbf_w > 0:
+                        if "TLT" in MS_UNI_V19:
+                            sc_row[MS_UNI_V19.index("TLT")] = -1.0  # Strict TLT/TBF mutual exclusion!
+                        if "TBF" in MS_UNI_V19:
+                            sc_row[MS_UNI_V19.index("TBF")] = -1.0  # TBF already allocated its full capped sleeve!
+                    # Allocate across top-3 trending defensive ETFs (each strictly capped at <= 20% NAV), overflow to BIL T-Bills!
+                    pos_idx = [k for k in np.argsort(-sc_row) if sc_row[k] > 0.0][:3]
+                    if pos_idx:
+                        tot_v = 0.0
+                        for k in pos_idx:
+                            sym_k = MS_UNI_V19[k]
+                            v_k = max(0.05, float(ms_vols[ix, k]))
+                            wk_raw = min(1.0 / len(pos_idx), (def_vol_cap / len(pos_idx)) / v_k) * rem_w
+                            wk = min(wk_raw, max(0.0, max_fb_w - tgt_w[sym_k]))  # HARD 20% NAV CAP per non-cash ETF (G6 Fix!)
+                            tgt_w[sym_k] += wk
+                            tot_v += wk
+                        tgt_w[cash_etf] += max(0.0, rem_w - tot_v)
+                    else:
+                        tgt_w[cash_etf] += rem_w
+            else:
+                sc_id = idle_scores[ix].copy()
+                pos_id = [k for k in np.argsort(-sc_id) if sc_id[k] > 0.0][:2]
+                if pos_id:
+                    tot_v = 0.0
+                    for k in pos_id:
+                        wk = min(1.0 / len(pos_id), max_fb_w)  # HARD 20% NAV CAP per non-cash ETF (G6 Fix!)
+                        tgt_w[IDLE_UNI_V19[k]] = wk
+                        tot_v += wk
+                    tgt_w[cash_etf] += max(0.0, 1.0 - tot_v)
+                else:
+                    tgt_w[cash_etf] = 1.0
+
+            # Hard assert: NO non-cash ETF target ever exceeds max_single_etf_wt of NAV!
+            for sym in NON_CASH_ETFS_V19:
+                nav_wt_sym = (free_etf_budget * tgt_w.get(sym, 0.0)) / max(1.0, tot_nav_d)
+                assert nav_wt_sym <= max_single_etf_wt + 1e-6, f"G6 ETF cap breach on {sym}: {nav_wt_sym:.4f}"
+                if nav_wt_sym > max_non_cash_etf_tgt_wt:
+                    max_non_cash_etf_tgt_wt = nav_wt_sym
+
+            for sym in list(ms_pos):
+                if not etf_valid[sym][i]:
+                    continue
+                sh = ms_pos[sym]
+                px_h = etf_o[sym][i] * usdhkd[i]
+                px_rh = etf_c[sym][ix] * usdhkd[ix] if etf_valid[sym][ix] else px_h
+                t_val = free_etf_budget * tgt_w.get(sym, 0.0)
+                if sym in NON_CASH_ETFS_V19:
+                    t_val = min(t_val, tot_nav_d * max_single_etf_wt)
+                tgt_sh = int(t_val // px_rh)
+                need_cap_trim = (sym in NON_CASH_ETFS_V19) and ((sh * px_rh / max(1.0, tot_nav_d)) > max_single_etf_wt + 0.02)
+                if sh > tgt_sh and (tgt_sh == 0 or need_cap_trim or (sh - tgt_sh) * px_rh > max(2000.0, free_etf_budget * 0.10)):
+                    sell_sh = sh - tgt_sh
+                    gross = sell_sh * px_h
+                    fee = cost_fn("US", gross, sell_sh)
+                    trade_fees_hkd += fee
+                    ms_pos[sym] -= sell_sh
+                    if ms_pos[sym] <= 0:
+                        del ms_pos[sym]
+                    credit_sale_hkd(max(0.0, gross - fee), "US", i)
+
+            for sym, w_s in tgt_w.items():
+                if w_s <= 0.01 or not etf_valid[sym][i]:
+                    continue
+                px_h = etf_o[sym][i] * usdhkd[i]
+                px_rh = etf_c[sym][ix] * usdhkd[ix] if etf_valid[sym][ix] else px_h
+                cur_sh = ms_pos.get(sym, 0)
+                t_val = free_etf_budget * w_s
+                if sym in NON_CASH_ETFS_V19:
+                    t_val = min(t_val, tot_nav_d * max_single_etf_wt)
+                tgt_sh = int(t_val // px_rh)
+                if tgt_sh > cur_sh and (tgt_sh - cur_sh) * px_rh > max(2000.0, free_etf_budget * 0.10):
+                    bp_us = avail_buying_power_hkd("US", i)
+                    buy_sh = min(tgt_sh - cur_sh, int(max(0.0, bp_us - 300.0) // px_h))
+                    while buy_sh > 0:
+                        gross = buy_sh * px_h
+                        fee = cost_fn("US", gross, buy_sh)
+                        if gross + fee <= bp_us:
+                            spend_for_mkt(gross + fee, "US", i)
+                            trade_fees_hkd += fee
+                            ms_pos[sym] = cur_sh + buy_sh
+                            break
+                        buy_sh -= 1
+
+        if ms_pos.get("TLT", 0) > 0 and ms_pos.get("TBF", 0) > 0:
+            tlt_tbf_ovl += 1
+
+        # STEP 6: End-of-Day Close[i] Mark, Stop, Pyramid & Entry Signal Updates
+        for j, p in stk_pos.items():
+            if not VALID[i, j]:
+                continue
+            c_px = Close[i, j]
+            p["last_px"] = float(c_px)
+            p["bars"] += 1
+            if c_px > p["hw"]:
+                p["hw"] = float(c_px)
+            a_now = ATR14[i, j]
+            m_ref = mkts[j] if mkts[j] in ctry_mt else "US"
+            mt = int(ctry_mt[m_ref][i])
+            if not p["scaled"] and not p["pending_part"] and np.isfinite(a_now):
+                if c_px >= p["entry_px"] + 1.5 * p["atr0"]:
+                    p["pending_part"] = True
+                    p["part_exec_i"] = i + 1
+                    if not p["pyramided"]:
+                        p["pending_pyr"] = True
+                        p["pyr_exec_i"] = i + 1
+            if np.isfinite(a_now):
+                k = 2.0 if mt in (3, 4) else 4.0
+                p["stop"] = max(p["stop"], p["hw"] - k * a_now)
+            if not p["pending_exit"]:
+                if c_px <= p["stop"]:
+                    p["pending_exit"] = True
+                    p["exit_exec_i"] = i + 1
+                    p["exit_reason"] = "STOP"
+                elif p["bars"] >= 180:
+                    p["pending_exit"] = True
+                    p["exit_exec_i"] = i + 1
+                    p["exit_reason"] = "MAXHOLD"
+
+        if i + 1 < T and len(stk_pos) < slots:
+            cands = []
+            for j in range(N_p):
+                if j in stk_pos or not VALID[i, j]:
+                    continue
+                m = mkts[j]
+                if m == "EU":
+                    continue
+                if not (SIG_D3[i, j] or SIG_E[i, j]):
+                    continue
+                mom = MOM90[i, j]
+                if not (np.isfinite(mom) and mom >= 0.12):
+                    continue
+                mt = int(ctry_mt[m][i]) if m in ctry_mt else 1
+                if tickers[j] not in ("3042.HK", "3046.HK", "GLD", "SLV", "GDX", "PDBC", "XLE"):
+                    if mt in (3, 6):
+                        continue
+                    sz_m = 0.50 if mt == 4 else 1.0
+                else:
+                    sz_m = 1.0
+                sig_lbl = "D3-Brk" if SIG_D3[i, j] else "E-Dip"
+                m20 = MOM20[i, j] if np.isfinite(MOM20[i, j]) else 0.0
+                sc = mom + 0.5 * m20 + (0.05 if SIG_D3[i, j] else 0.0)
+                cands.append((sc, j, ATR14[i, j], sz_m, sig_lbl))
+            cands.sort(reverse=True)
+            for _, j, a_s, sz_m, sig_lbl in cands[: (slots - len(stk_pos))]:
+                pend_buy[j] = (a_s, sz_m, sig_lbl)
+
+        # STEP 7: Close[i] Mark-to-Market & 100% Allocation Accounting
+        sv_c = sum(p["sh"] * (Close[i, j] if VALID[i, j] else p["last_px"]) * fx_map[mkts[j]][i] for j, p in stk_pos.items())
+        tbf_v = ms_pos.get("TBF", 0) * etf_c["TBF"][i] * usdhkd[i] if etf_valid["TBF"][i] else 0.0
+        bil_v = ms_pos.get(cash_etf, 0) * etf_c[cash_etf][i] * usdhkd[i] if etf_valid[cash_etf][i] else 0.0
+        safe_v = sum(sh * etf_c[sym][i] * usdhkd[i] for sym, sh in ms_pos.items() if sym in MS_UNI_V19 and sym != "TBF" and etf_valid[sym][i])
+        idle_v = sum(sh * etf_c[sym][i] * usdhkd[i] for sym, sh in ms_pos.items() if sym not in MS_UNI_V19 and sym not in ("TBF", cash_etf) and etf_valid[sym][i])
+        tot_cash_c = total_settled_hkd(i) + total_unsettled_hkd(i)
+        nav_c = tot_cash_c + sv_c + safe_v + tbf_v + idle_v + bil_v
+        eq[i] = nav_c
+        if nav_c > 0:
+            w_core[i] = sv_c / nav_c
+            w_safe[i] = safe_v / nav_c
+            w_tbf[i] = tbf_v / nav_c
+            w_idle[i] = (idle_v + bil_v) / nav_c
+            w_bil[i] = bil_v / nav_c
+            w_cash[i] = tot_cash_c / nav_c
+            gr = (sv_c + safe_v + tbf_v + idle_v + bil_v) / nav_c
+            if gr > max_gross:
+                max_gross = gr
+            for sym in NON_CASH_ETFS_V19:
+                sh_s = ms_pos.get(sym, 0)
+                if sh_s > 0 and etf_valid[sym][i]:
+                    ew = (sh_s * etf_c[sym][i] * usdhkd[i]) / nav_c
+                    if ew > max_non_cash_etf_wt:
+                        max_non_cash_etf_wt = ew
+                        max_non_cash_etf_sym = sym
+            snap_e = {}
+            for sym, sh_s in ms_pos.items():
+                if sh_s > 0 and etf_valid[sym][i]:
+                    wp = (sh_s * etf_c[sym][i] * usdhkd[i]) / nav_c * 100.0
+                    if wp >= 0.15:
+                        snap_e[sym] = round(float(wp), 1)
+            etf_hist.append(snap_e)
+        else:
+            etf_hist.append({})
+        for c in ("HKD", "USD", "JPY"):
+            if settled_ccy[c] < min_cash_ccy:
+                min_cash_ccy = settled_ccy[c]
+
+    assert min_cash_ccy >= -1e-6, f"Negative currency cash breach: {min_cash_ccy}"
+    assert max_gross <= 1.000001, f"Leverage breach: {max_gross}"
+    assert tlt_tbf_ovl == 0, f"TLT/TBF overlap breach: {tlt_tbf_ovl}"
+
+    last_i = T - 1
+    last_nav = float(eq[last_i])
+    open_holdings = []
+    for j, p in stk_pos.items():
+        c_px = float(Close[last_i, j] if VALID[last_i, j] else p["last_px"])
+        fx_now = float(fx_map[mkts[j]][last_i])
+        cv = p["sh"] * c_px * fx_now
+        pnl = (p["realized_hkd"] + cv) - p["init_cost_hkd"]
+        rt = (pnl / p["init_cost_hkd"] * 100.0) if p["init_cost_hkd"] > 0 else 0.0
+        open_holdings.append({
+            "en": str(CAL[p["entry_i"]].date()), "ex": "OPEN", "tk": tickers[j], "mk": mkts[j],
+            "sg": p["sig_lbl"] + ("+PYR" if p["pyramided"] else ""),
+            "ep": round(float(p["entry_px"]), 3), "xp": round(c_px, 3),
+            "sz": round(float(p["init_cost_hkd"]), 2), "cv": round(float(cv), 2),
+            "wt": round(float(cv / max(1.0, last_nav) * 100.0), 2),
+            "sh": int(p["sh"]), "st": round(float(p["stop"]), 3),
+            "hd": int(p["bars"]), "rt": round(float(rt), 2), "pn": round(float(pnl), 2),
+            "rs": "OPEN(BE)" if p["scaled"] else "OPEN",
+        })
+    open_holdings.sort(key=lambda r: -r["cv"])
+
+    live_etfs = {}
+    for sym, sh in ms_pos.items():
+        if sh > 0 and etf_valid[sym][last_i]:
+            val_h = float(sh * etf_c[sym][last_i] * usdhkd[last_i])
+            live_etfs[sym] = {
+                "sh": int(sh), "px_usd": round(float(etf_c[sym][last_i]), 2),
+                "hkd": round(val_h, 2), "wt_pct": round(val_h / max(1.0, last_nav) * 100.0, 2),
+            }
+
+    return {
+        "eq": pd.Series(eq, index=CAL),
+        "weights": {"core": w_core, "safe": w_safe, "tbf": w_tbf, "idle": w_idle, "bil": w_bil, "cash": w_cash},
+        "closed_trades": closed_trades,
+        "open_holdings": open_holdings,
+        "live_etfs": live_etfs,
+        "etf_hist": etf_hist,
+        "live_cash_hkd": round(float(total_settled_hkd(last_i) + total_unsettled_hkd(last_i)), 2),
+        "live_cash_by_ccy": {c: round(float(settled_ccy[c]), 2) for c in ("HKD", "USD", "JPY")},
+        "live_shy_hkd": round(float(ms_pos.get(cash_etf, 0) * etf_c[cash_etf][last_i] * usdhkd[last_i]), 2),
+        "fills_by_mkt": fills_by_mkt,
+        "skips_lot_by_mkt": skips_by_mkt,
+        "pyr_adds": pyr_n, "reexp_adds": reexp_n, "trim_events": trim_n,
+        "tlt_tbf_overlap_days": tlt_tbf_ovl,
+        "fx_conversions": fx_conv_n,
+        "fx_fees_hkd": round(float(fx_fees_hkd), 2),
+        "trade_fees_hkd": round(float(trade_fees_hkd), 2),
+        "settle_mode": settle_mode,
+        "max_gross": round(float(max_gross), 6),
+        "min_cash_ccy": round(float(min_cash_ccy), 4),
+        "max_non_cash_etf_tgt_wt": round(float(max_non_cash_etf_tgt_wt), 6),
+        "max_non_cash_etf_realized_wt": round(float(max_non_cash_etf_wt), 6),
+        "max_non_cash_etf_sym": max_non_cash_etf_sym,
+    }
+
+
+def run_v19_jitter(
+    P_pan: dict, DATA: dict, real_etfs: dict, CAL: pd.DatetimeIndex,
+    IND: dict, v16_reg: dict, ctry_mt: dict,
+    center_hkd: float = START_CAPITAL_HKD_V19,
+    half_span: float = 100.0,
+    n_seeds: int = 25,
+    **engine_kw,
+) -> dict:
+    """F1 Fix: Full ±HK$100 path-jitter distribution across `n_seeds` starting capitals."""
+    caps = np.linspace(center_hkd - half_span, center_hkd + half_span, n_seeds)
+    cagrs, dds, sh3s, sh0s, rec_shs, w360s, wys, yr11_hits, sh3_gt1, sh0_gt1, ends = [], [], [], [], [], [], [], [], [], [], []
+    mid_res, mid_m = None, None
+    mid_idx = n_seeds // 2
+    for idx, cap in enumerate(caps):
+        res = run_v19_live_engine(P_pan, DATA, real_etfs, CAL, IND, v16_reg, ctry_mt, start_hkd=float(cap), **engine_kw)
+        m = V14.compute_v14_honest_metrics(res["eq"], DATA["SHY"]["Close"])
+        if idx == mid_idx:
+            mid_res, mid_m = res, m
+        cagrs.append(m["cagr"])
+        dds.append(m["dd"])
+        sh3s.append(m["sh_rf3"])
+        sh0s.append(m["sh252"])
+        rec_shs.append(m["sh_oos_rf3"])
+        w360s.append(m["win360"])
+        wys.append(m["worst_yr"])
+        yr11_hits.append(1 if m["yr_wins"] == m["yr_tot"] else 0)
+        sh3_gt1.append(sum(1 for y, v in m["yearly_sh_rf3"].items() if int(y) >= 2016 and v >= 1.0))
+        sh0_gt1.append(sum(1 for y, v in m["yearly_sh252"].items() if int(y) >= 2016 and v >= 1.0))
+        ends.append(float(res["eq"].iloc[-1]))
+    return {
+        "n_seeds": n_seeds,
+        "cagr_mean": round(float(np.mean(cagrs)), 2),
+        "cagr_sd": round(float(np.std(cagrs)), 2),
+        "cagr_median": round(float(np.median(cagrs)), 2),
+        "cagr_min": round(float(np.min(cagrs)), 2),
+        "cagr_max": round(float(np.max(cagrs)), 2),
+        "cagrs": [round(float(x), 4) for x in cagrs],
+        "dd_mean": round(float(np.mean(dds)), 2),
+        "dd_worst": round(float(np.min(dds)), 2),
+        "sh3_mean": round(float(np.mean(sh3s)), 2),
+        "sh3_sd": round(float(np.std(sh3s)), 2),
+        "sh0_mean": round(float(np.mean(sh0s)), 2),
+        "recent_21_26_sh3_mean": round(float(np.mean(rec_shs)), 2),
+        "w360_mean": round(float(np.mean(w360s)), 1),
+        "wy_mean": round(float(np.mean(wys)), 1),
+        "wy_min": round(float(np.min(wys)), 1),
+        "wy_max": round(float(np.max(wys)), 1),
+        "all_11_full_yrs_pos": f"{sum(yr11_hits)}/{n_seeds}",
+        "yr_sh3_gt1_mean": round(float(np.mean(sh3_gt1)), 1),
+        "yr_sh0_gt1_mean": round(float(np.mean(sh0_gt1)), 1),
+        "end_min": round(float(np.min(ends)), 0),
+        "end_max": round(float(np.max(ends)), 0),
+        "mid_res": mid_res,
+        "mid_m": mid_m,
+    }

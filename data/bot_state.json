@@ -1,11 +1,12 @@
 {
- "updated": "2026-11-22 15:25 UTC",
- "netliq": 203620,
+ "updated": "2026-12-15 13:25 UTC",
+ "netliq": 200810,
  "base_ccy": "HKD",
  "cash": {
-  "JPY": 5321,
-  "EUR": 34,
-  "USD": 2220
+  "HKD": 2,
+  "JPY": 228442,
+  "EUR": 1284,
+  "USD": 7278
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -18,7 +19,7 @@
    "avg_cost": 245.1267,
    "ccy": "USD",
    "entry": 247.7,
-   "stop": 217.98
+   "stop": 219.7704255
   },
   {
    "symbol": "REGN",
@@ -27,25 +28,16 @@
    "avg_cost": 928.96,
    "ccy": "USD",
    "entry": 923.34,
-   "stop": 817.97
+   "stop": 1006.133444
   },
   {
-   "symbol": "APA",
-   "ib_symbol": "APA",
-   "qty": 54.0,
-   "avg_cost": 46.7785,
-   "ccy": "USD",
-   "entry": 47.77,
-   "stop": 42.04
-  },
-  {
-   "symbol": "COP",
-   "ib_symbol": "COP",
-   "qty": 12.0,
-   "avg_cost": 134.2833,
-   "ccy": "USD",
-   "entry": 136.27,
-   "stop": 134.34659
+   "symbol": "9843.T",
+   "ib_symbol": "9843",
+   "qty": 100.0,
+   "avg_cost": 3472.776,
+   "ccy": "JPY",
+   "entry": 3452.0,
+   "stop": 3155.286222
   },
   {
    "symbol": "TMO",
@@ -54,7 +46,7 @@
    "avg_cost": 690.51,
    "ccy": "USD",
    "entry": 691.33,
-   "stop": 626.1857885000001
+   "stop": 649.7270225
   },
   {
    "symbol": "HAS",
@@ -63,7 +55,7 @@
    "avg_cost": 117.8469,
    "ccy": "USD",
    "entry": 118.35,
-   "stop": 107.912626
+   "stop": 108.5344125
   },
   {
    "symbol": "RVTY",
@@ -72,16 +64,7 @@
    "avg_cost": 149.32,
    "ccy": "USD",
    "entry": 148.85,
-   "stop": 130.99
-  },
-  {
-   "symbol": "CRL",
-   "ib_symbol": "CRL",
-   "qty": 4.0,
-   "avg_cost": 332.4,
-   "ccy": "USD",
-   "entry": 332.16,
-   "stop": 292.3
+   "stop": 138.322623
   },
   {
    "symbol": "ADP",
@@ -90,7 +73,7 @@
    "avg_cost": 286.9111,
    "ccy": "USD",
    "entry": 285.37,
-   "stop": 300.249788
+   "stop": 309.668612
   },
   {
    "symbol": "WKL.AS",
@@ -99,211 +82,19 @@
    "avg_cost": 85.9164,
    "ccy": "EUR",
    "entry": 85.66,
-   "stop": 77.84130599999999
+   "stop": 90.580642
   },
   {
-   "symbol": "MSFT",
-   "ib_symbol": "MSFT",
+   "symbol": "TYL",
+   "ib_symbol": "TYL",
    "qty": 4.0,
-   "avg_cost": 511.08,
+   "avg_cost": 415.95,
    "ccy": "USD",
-   "entry": 508.29,
-   "stop": 455.92
-  },
-  {
-   "symbol": "SAP.DE",
-   "ib_symbol": "SAP",
-   "qty": 7.0,
-   "avg_cost": 202.9286,
-   "ccy": "EUR",
-   "entry": 201.5,
-   "stop": 181.14
-  },
-  {
-   "symbol": "4661.T",
-   "ib_symbol": "4661",
-   "qty": 100.0,
-   "avg_cost": 3156.5232,
-   "ccy": "JPY",
-   "entry": 3168.0,
-   "stop": 3697.769608
-  },
-  {
-   "symbol": "3697.T",
-   "ib_symbol": "3697",
-   "qty": 200.0,
-   "avg_cost": 1049.8392,
-   "ccy": "JPY",
-   "entry": 1072.0,
-   "stop": 943.36
+   "entry": 413.63,
+   "stop": 372.7297035
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-03 10:54 UTC",
-   "action": "SELL",
-   "qty": 54.0,
-   "symbol": "BEN",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 33.17",
-   "status": "REJECTED",
-   "error": "unrecognised order question 2884c028-78c9-46dd-880b-81aca86bd04f declined: <h4>Market Order Confirmation</h4>&nbsp;&nbsp;&nbsp;A Market Order is an instruction "
-  },
-  {
-   "time": "2026-09-03 10:54 UTC",
-   "action": "SELL",
-   "qty": 5.0,
-   "symbol": "PANW",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 350.01",
-   "status": "REJECTED",
-   "error": "unrecognised order question e85bf288-d6e8-45bc-ac1f-a40badf4c7a4 declined: <h4>Market Order Confirmation</h4>&nbsp;&nbsp;&nbsp;A Market Order is an instruction "
-  },
-  {
-   "time": "2026-09-03 11:03 UTC",
-   "action": "SELL",
-   "qty": 6.0,
-   "symbol": "SNOW",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 313.30",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-03 11:03 UTC",
-   "action": "SELL",
-   "qty": 54.0,
-   "symbol": "BEN",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 33.17",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-03 11:03 UTC",
-   "action": "SELL",
-   "qty": 5.0,
-   "symbol": "PANW",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 350.01",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-03 23:35 UTC",
-   "action": "BUY",
-   "qty": 100,
-   "symbol": "7733",
-   "limit": 2078,
-   "ccy": "JPY",
-   "reason": "entry signal, score 65",
-   "status": "REJECTED",
-   "error": "unrecognised order question 3efa2ea9-6d5c-413c-a616-ca7c2500e25e declined: The following order \"BUY 100 7733 TSEJ @ 2078.0\" price exceeds \nthe Percentage constr"
-  },
-  {
-   "time": "2026-09-04 23:35 UTC",
-   "action": "FX SELL",
-   "qty": 1847,
-   "symbol": "USD.JPY",
-   "limit": "MKT",
-   "ccy": "JPY",
-   "reason": "USD->JPY",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-04 23:35 UTC",
-   "action": "FX SELL",
-   "qty": 1847,
-   "symbol": "USD.JPY",
-   "limit": "MKT",
-   "ccy": "JPY",
-   "reason": "USD->JPY",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-04 23:35 UTC",
-   "action": "FX SELL",
-   "qty": 1847,
-   "symbol": "USD.JPY",
-   "limit": "MKT",
-   "ccy": "JPY",
-   "reason": "USD->JPY",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-04 23:36 UTC",
-   "action": "BUY",
-   "qty": 100,
-   "symbol": "7733",
-   "limit": 2071,
-   "ccy": "JPY",
-   "reason": "entry signal, score 68",
-   "status": "ok",
-   "error": ""
-  },
-  {
-   "time": "2026-09-05 23:35 UTC",
-   "action": "BUY",
-   "qty": 1,
-   "symbol": "LLY",
-   "limit": 1155.11,
-   "ccy": "USD",
-   "reason": "entry signal, score 64",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-06 23:35 UTC",
-   "action": "BUY",
-   "qty": 20,
-   "symbol": "DXCM",
-   "limit": 88.34,
-   "ccy": "USD",
-   "reason": "entry signal, score 96",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-10 23:35 UTC",
-   "action": "SELL",
-   "qty": 8.0,
-   "symbol": "CRL",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 277.14",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-11 23:35 UTC",
-   "action": "SELL",
-   "qty": 4.0,
-   "symbol": "UNH",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 380.63",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-12 23:35 UTC",
-   "action": "FX BUY",
-   "qty": 1539,
-   "symbol": "EUR.USD",
-   "limit": "MKT",
-   "ccy": "USD",
-   "reason": "USD->EUR",
-   "status": "pending",
-   "error": ""
-  },
   {
    "time": "2026-09-13 23:35 UTC",
    "action": "BUY",
@@ -1268,12 +1059,180 @@
    "error": "",
    "shadow": "market filter would have skipped",
    "shadow_ks": "kill switch would have blocked (8%, 20 weekdays, until 2026-12-02)"
+  },
+  {
+   "time": "2026-12-01 23:35 UTC",
+   "action": "SELL",
+   "qty": 100.0,
+   "symbol": "4661",
+   "limit": "MKT-open",
+   "ccy": "JPY",
+   "reason": "trailing stop 3732.69",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-03 23:35 UTC",
+   "action": "FX BUY",
+   "qty": 1926,
+   "symbol": "USD.JPY",
+   "limit": "MKT",
+   "ccy": "JPY",
+   "reason": "JPY->USD",
+   "status": "filled",
+   "error": ""
+  },
+  {
+   "time": "2026-12-03 23:35 UTC",
+   "action": "BUY",
+   "qty": 7,
+   "symbol": "CRWD",
+   "limit": 272.98,
+   "ccy": "USD",
+   "reason": "entry signal D3, score 99",
+   "status": "sent",
+   "error": "",
+   "shadow": "market filter would have skipped"
+  },
+  {
+   "time": "2026-12-04 23:35 UTC",
+   "action": "SELL",
+   "qty": 4.0,
+   "symbol": "MSFT",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 455.92",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-08 23:35 UTC",
+   "action": "FX SELL",
+   "qty": 2190,
+   "symbol": "USD.JPY",
+   "limit": "MKT",
+   "ccy": "JPY",
+   "reason": "USD->JPY",
+   "status": "filled",
+   "error": ""
+  },
+  {
+   "time": "2026-12-08 23:35 UTC",
+   "action": "BUY",
+   "qty": 100,
+   "symbol": "9843",
+   "limit": 3470,
+   "ccy": "JPY",
+   "reason": "entry signal E, score 88",
+   "status": "sent",
+   "error": "",
+   "shadow": "market filter would have skipped"
+  },
+  {
+   "time": "2026-12-10 23:35 UTC",
+   "action": "SELL",
+   "qty": 7.0,
+   "symbol": "CRWD",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 239.03",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-10 23:35 UTC",
+   "action": "SELL",
+   "qty": 12.0,
+   "symbol": "ALLE",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 184.45",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-10 23:35 UTC",
+   "action": "SELL",
+   "qty": 4.0,
+   "symbol": "CRL",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 332.61",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:35 UTC",
+   "action": "SELL",
+   "qty": 54.0,
+   "symbol": "APA",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "regime break (close < SMA200)",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:35 UTC",
+   "action": "SELL",
+   "qty": 12.0,
+   "symbol": "COP",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 134.35",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:35 UTC",
+   "action": "SELL",
+   "qty": 7.0,
+   "symbol": "SAP",
+   "limit": "MKT-open",
+   "ccy": "EUR",
+   "reason": "trailing stop 183.17",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-11 23:36 UTC",
+   "action": "BUY",
+   "qty": 4,
+   "symbol": "TYL",
+   "limit": 415.7,
+   "ccy": "USD",
+   "reason": "entry signal E, score 70",
+   "status": "sent",
+   "error": "",
+   "shadow": "market filter would have skipped"
+  },
+  {
+   "time": "2026-12-14 23:35 UTC",
+   "action": "SELL",
+   "qty": 9.0,
+   "symbol": "ADP",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "trailing stop 309.67",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-14 23:35 UTC",
+   "action": "SELL",
+   "qty": 200.0,
+   "symbol": "3697",
+   "limit": "MKT-open",
+   "ccy": "JPY",
+   "reason": "trailing stop 1153.69",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-11-22 10:00 UTC",
+  "at": "2026-12-15 10:00 UTC",
   "dry": false,
-  "commit": "ae5d7ad71521",
+  "commit": "c40dd711cf8f",
   "target_positions": 15,
   "sizing": "free_cash/free_slots",
   "max_order_base": 50000.0,
@@ -1303,43 +1262,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-11-22 10:00 UTC",
+  "at": "2026-12-15 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 6910.39,
-    "sma100": 7616.3,
-    "pct_vs_sma100": -9.27,
+    "close": 6984.58,
+    "sma100": 7576.28,
+    "pct_vs_sma100": -7.81,
     "below": true,
-    "bar": "2026-11-20"
+    "bar": "2026-12-14"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22410.8,
-    "sma100": 24607.71,
-    "pct_vs_sma100": -8.93,
+    "close": 22332.37,
+    "sma100": 24306.62,
+    "pct_vs_sma100": -8.12,
     "below": true,
-    "bar": "2026-11-20"
+    "bar": "2026-12-14"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 56436.65,
-    "sma100": 65353.64,
-    "pct_vs_sma100": -13.64,
+    "close": 58683.56,
+    "sma100": 63898.34,
+    "pct_vs_sma100": -8.16,
     "below": true,
-    "bar": "2026-11-20"
+    "bar": "2026-12-14"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 5941.95,
-    "sma100": 6300.8,
-    "pct_vs_sma100": -5.7,
+    "close": 6075.15,
+    "sma100": 6274.52,
+    "pct_vs_sma100": -3.18,
     "below": true,
-    "bar": "2026-11-20"
+    "bar": "2026-12-14"
    }
   },
   "would_have_skipped": [
@@ -1450,33 +1409,51 @@
     "symbol": "ALLE",
     "market": "US",
     "pct": -9.27
+   },
+   {
+    "time": "2026-12-03 23:35 UTC",
+    "symbol": "CRWD",
+    "market": "US",
+    "pct": -2.54
+   },
+   {
+    "time": "2026-12-08 23:35 UTC",
+    "symbol": "9843.T",
+    "market": "JP",
+    "pct": -6.62
+   },
+   {
+    "time": "2026-12-11 23:36 UTC",
+    "symbol": "TYL",
+    "market": "US",
+    "pct": -6.79
    }
   ]
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-11-22 10:00 UTC",
+  "at": "2026-12-15 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
   "evening": false,
-  "close_through": "2026-11-20",
+  "close_through": "2026-12-14",
   "first_day": "2026-07-20",
-  "netliq": 203620,
-  "peak": 230661,
-  "peak_wealth": 238915,
-  "peak_date": "2026-10-13",
-  "line": 212208,
-  "fall_pct": 11.72,
-  "would_block": true,
-  "block_start": "2026-11-05",
-  "block_end": "2026-12-02",
-  "block_day": 12,
+  "netliq": 200714,
+  "peak": 211626,
+  "peak_wealth": 219880,
+  "peak_date": "2026-12-04",
+  "line": 194696,
+  "fall_pct": 5.16,
+  "would_block": false,
+  "block_start": null,
+  "block_end": null,
+  "block_day": null,
   "trips": [
    {
     "start": "2026-11-05",
     "end": "2026-12-02",
-    "reset": false,
+    "reset": true,
     "fall_pct": 8.98,
     "netliq": 209944,
     "peak": 230661,

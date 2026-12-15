@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="055b7f59d057">
+  <meta name="app-build" content="5df0237ccd52">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -80,6 +80,12 @@
   ul.rz{margin:6px 0 0;padding-left:18px} ul.rz li{margin:3px 0;color:var(--dim);font-size:13px}
   .conf{font-size:11px;color:var(--dim)} .conf b{color:var(--txt)}
   .muted{color:var(--dim);font-size:13px;text-align:center;padding:24px}
+  /* inside a card .muted is body copy, not an empty state */
+  .card .muted,.list-row .muted{text-align:left;padding:0}
+  #v-model .list-row{cursor:default}
+  #v-model .list-row:active{background:none}
+  .v19-hdr{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.04em;
+           color:var(--dim);padding:0 0 4px;border-bottom:1px solid var(--line);margin-bottom:4px}
   .search-box{position:relative}
   #q{width:100%;padding:13px 14px;font-size:16px;background:var(--card);color:var(--txt);
     border:1px solid var(--line);border-radius:14px;outline:none}
@@ -223,6 +229,7 @@
     <div id="chips-a" class="chips"></div>
     <div id="detail"></div>
   </section>
+  <section id="v-model" class="view"></section>
 </main>
 
 <nav>
@@ -236,6 +243,8 @@
     <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2"/></svg>Calendar</button>
   <button data-v="search" onclick="tab('search',this)">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2"/></svg>Search</button>
+  <button data-v="model" onclick="tab('model',this)">
+    <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 15l3-4 3 3 4-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>Model</button>
 </nav>
 
 <script>
@@ -2112,7 +2121,7 @@ async function loadBench(){
     // extra round trip on mobile data, all of it spent with the slot empty
     const hist=CAL ? Promise.resolve(CAL) : (async()=>{
       let r=await fetch('https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/netliq_history.json?t='+Date.now());
-      if(!r.ok) r=await fetch('netliq_history.json');      // local-preview fallback
+      if(!r.ok){ r=await fetch('netliq_history.json'); CAL_STALE=true; }      // local-preview fallback
       return r.json();
     })();
     const bench=fetch('products/'+safe(BENCH_SYM)+'.json?t='+Date.now()).then(r=>r.json());
@@ -2708,12 +2717,16 @@ async function drawBench(r){
       y:{ticks:{color:'#5f6f8c',font:{size:10},callback:v=>(v>0?'+':'')+v+'%'},grid:{color:'#1c2942'}}}}});
 }
 
+let CAL_STALE=false;  // true when the live feed failed and a local copy is in use
+
 function tab(v,btn){
   document.querySelectorAll('.view').forEach(e=>e.classList.remove('active'));
   $('#v-'+v).classList.add('active');
   document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));
   btn.classList.add('on');
   if(v==='calendar') loadCal();
+  if(v==='model') loadModel();
+  window.scrollTo(0,0);
 }
 
 // ---------- P&L Calendar (daily NetLiq history published by the VM) ----------
@@ -2722,7 +2735,7 @@ async function loadCal(){
   if(!CAL){
     try{
       let r=await fetch('https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/netliq_history.json?t='+Date.now());
-      if(!r.ok) r=await fetch('netliq_history.json');   // local-preview fallback
+      if(!r.ok){ r=await fetch('netliq_history.json'); CAL_STALE=true; }   // local-preview fallback
       CAL=await r.json();
     }catch(e){ $('#v-calendar').innerHTML='<div class="muted" style="padding:20px">Could not load NetLiq history.</div>'; return; }
   }
@@ -4522,9 +4535,10 @@ function renderCal(){
   // on 2 August and only ~204k was at work for the other 30 days. That showed
   // +7,189 as 3.05%; time-weighted it is 3.53%. In a month with no deposit or
   // withdrawal the two are identical, so September's 3.07% does not move.
-  let mTot=0, mGrow=1, nGreen=0, nRed=0;
+  let mTot=0, mGrow=1, nGreen=0, nRed=0, mDays=0;
   for(let i=1;i<s.length;i++){
     if(s[i].d.slice(0,7)===CAL_YM){
+      mDays++;
       mTot+=pnl[s[i].d];
       mGrow*=grow[s[i].d];
       if(pnl[s[i].d]>0) nGreen++; else if(pnl[s[i].d]<0) nRed++;
@@ -4554,9 +4568,13 @@ function renderCal(){
        <button class="cal-nav" onclick="calShift(1)">›</button>
      </div>
      <div style="margin-top:6px;font-size:22px;font-weight:800"
-          class="${mTot>0?'pnl-pos':mTot<0?'pnl-neg':''}">${money(mTot)} HKD
-       <span style="font-size:14px;font-weight:700">(${(mPct>0?'+':'')+mPct.toFixed(2)}%)</span></div>
-     <div class="nm" style="margin-top:2px">${nGreen} green · ${nRed} red day${nGreen+nRed===1?'':'s'}
+          class="${mDays===0?'':(mTot>0?'pnl-pos':mTot<0?'pnl-neg':'')}">${
+            mDays===0?'no data':money(mTot)+' HKD'}
+       <span style="font-size:14px;font-weight:700">${
+            mDays===0?'':'('+((mPct>0?'+':'')+mPct.toFixed(2))+'%)'}</span></div>
+     <div class="nm" style="margin-top:2px">${mDays===0
+        ? 'no record for this month'+(CAL_STALE?' — live feed unreachable, showing a local copy that ends '+(s.length?s[s.length-1].d:'?'):'')
+        : nGreen+' green · '+nRed+' red day'+(nGreen+nRed===1?'':'s')}
        · trading P&L only — deposits/withdrawals (⇄) excluded</div>
    </div>
    <div class="cal-grid">${['M','T','W','T','F','S','S'].map(w=>`<div class="cal-w">${w}</div>`).join('')}${cells.join('')}</div>
@@ -4607,6 +4625,171 @@ async function boot(){
   $('#q').addEventListener('input',runSearch);
 }
 boot();
+
+// ================= Model view: V19 shadow vs the live account =================
+// V19-Cap30-Live is NOT live. The bot runs D3+E1 and places every order. Everything
+// under this tab is advisory. The other tabs read real broker state and are untouched -
+// when V19 is armed they show V19's positions automatically, with no change here.
+const V19_BOOK_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/v19_target_book.json';
+let V19B=null, V19M=null, V19LOADED=false;
+
+const v19Pct=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(1)+'%';
+const v19Col=x=>x>=0?'var(--green)':'var(--red)';
+
+async function loadModel(){
+  if(V19LOADED) return;
+  const el=$('#v-model'); el.innerHTML='<div class="muted">Loading model…</div>';
+  try{
+    const [b,m]=await Promise.all([
+      fetch(V19_BOOK_URL+'?t='+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null),
+      fetch('v19_models.json?t='+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null)]);
+    if(!b&&!m) throw new Error('no model data');   // leave V19LOADED false so Retry works
+    V19B=b; V19M=m; V19LOADED=true;
+    if(!CAL){ try{ await loadCal(); }catch(e){} }  // the real-account series
+    renderModel();
+  }catch(e){
+    el.innerHTML='<div class="card"><b>The model book has not published yet.</b>'+
+      '<div class="muted">It updates overnight.</div>'+
+      '<button class="btn-sm" onclick="V19LOADED=false;loadModel()">Retry</button></div>';
+  }
+}
+
+function renderModel(){
+  const el=$('#v-model');
+  if(!V19B){ el.innerHTML='<div class="card"><b>The model book has not published yet.</b>'+
+    '<div class="muted">It updates overnight.</div>'+
+    '<button class="btn-sm" onclick="V19LOADED=false;loadModel()">Retry</button></div>'; return; }
+  const b=V19B, g=b.guards||{};
+  const stale=(()=>{const d=(Date.now()-Date.parse(b.as_of_bar+'T00:00:00Z'))/864e5; return d>6?Math.round(d):0;})();
+  const live=new Map(((BOT&&BOT.positions)||[]).filter(x=>Number(x.qty||x.position||0)!==0)
+    .map(x=>[String(x.symbol).toUpperCase(),Number(x.qty||x.position||0)]));
+  const want=new Set([...(b.stocks||[]).map(x=>x.ticker.toUpperCase()),
+                      ...(b.etfs||[]).map(x=>x.ticker.toUpperCase())]);
+  const onlyV19=[...want].filter(t=>!live.has(t)), onlyLive=[...live.keys()].filter(t=>!want.has(t));
+
+  let h='<div class="card" style="border-left:3px solid var(--amber)">'+
+    '<b>Not live — nothing here has been traded.</b><div class="muted">The bot runs '+
+    '<b>D3+E1</b> and places every order. This tab shows what V19-Cap30-Live <i>would</i> '+
+    'hold. Positions, History and Calendar show your real account.</div></div>';
+  if(stale) h+='<div class="card" style="border-left:3px solid var(--red)"><b>Book is '+stale+
+    ' days old.</b><div class="muted">The nightly build has stopped.</div></div>';
+
+  h+='<div class="stats">'+
+     '<div class="stat">As of<b>'+b.as_of_bar+'</b></div>'+
+     '<div class="stat">Backtest CAGR<b>'+(b.backtest?b.backtest.cagr_pct.toFixed(1)+'%':'—')+'</b></div>'+
+     '<div class="stat">Backtest max DD<b style="color:var(--red)">'+
+       (b.backtest?b.backtest.max_dd_pct.toFixed(1)+'%':'—')+'</b></div></div>';
+
+  h+='<div class="sec-h">V19 target book</div><div class="card">'+
+     '<div class="muted" style="margin-bottom:8px">Weights, not share counts — the sim ran to '+
+     'HK$'+Math.round(b.sim_nav_hkd).toLocaleString()+', so sizes rescale to your NAV. Some names '+
+     'cost more than one board lot at your size and get skipped.</div>'+
+     '<div class="v19-hdr"><span>Holding</span><span>Weight · open return</span></div>'+
+     '<div class="list-wrap">';
+  for(const x of (b.stocks||[])) h+='<div class="list-row"><span class="sym">'+x.ticker+
+    '</span><span class="muted">'+x.market+' · '+(x.signal||'')+'</span><span>'+
+    x.weight_pct.toFixed(2)+'%</span><span style="color:'+v19Col(x.open_return_pct)+'">'+
+    v19Pct(x.open_return_pct)+'</span></div>';
+  for(const x of (b.etfs||[])) h+='<div class="list-row"><span class="sym">'+x.ticker+
+    '</span><span class="muted">ETF</span><span>'+x.weight_pct.toFixed(2)+'%</span><span></span></div>';
+  const sp=b.split_pct||{};
+  h+='</div><div class="muted" style="margin-top:8px">stocks '+(sp.stocks||0).toFixed(1)+
+     '% · ETFs '+(sp.etfs||0).toFixed(1)+'% · cash '+(sp.cash||0).toFixed(1)+'%</div></div>';
+
+  h+='<div class="sec-h">Where V19 differs from your account</div><div class="card">'+
+     '<div class="muted" style="margin-bottom:6px">A comparison, <b>not</b> an instruction. '+
+     'Nothing below will be bought or sold.</div>';
+  if(!live.size) h+='<div class="muted">No live positions published yet.</div>';
+  else h+='<div class="muted">V19 holds, you do not: <b>'+(onlyV19.join(', ')||'nothing')+
+       '</b></div><div class="muted" style="margin-top:4px">You hold, V19 does not: <b>'+
+       (onlyLive.join(', ')||'nothing')+'</b></div>';
+  h+='</div>';
+
+  h+='<div class="sec-h">Guards on this book</div><div class="card"><div class="list-wrap">'+
+     '<div class="list-row"><span>Gross exposure</span><span>'+(g.max_gross!=null?g.max_gross.toFixed(4):'—')+'x</span></div>'+
+     '<div class="list-row"><span>Largest non-cash ETF</span><span>'+
+       (g.max_non_cash_etf_realized_wt!=null?(g.max_non_cash_etf_realized_wt*100).toFixed(1)+'% '+(g.max_non_cash_etf_sym||''):'—')+'</span></div>'+
+     '<div class="list-row"><span>TLT/TBF overlap</span><span>'+(g.tlt_tbf_overlap_days??'—')+' days</span></div>'+
+     '</div></div>';
+
+  if(V19M){ h+=headToHeadHTML();
+    h+='<div class="sec-h">V19 vs the market</div><div class="card">'+
+       '<div class="chart-wrap"><canvas id="v19cv"></canvas></div>'+
+       '<div class="muted">Backtest, survivor-complete, never placed an order.</div></div>'; }
+  h+='<div class="card"><b>Before V19 can trade</b><div class="muted">An order adapter exists '+
+     'and is tested, but is not connected to the bot. Turning it on is a reviewed change. At '+
+     'your account size the book reaches only about 0.68x invested, because several names cost '+
+     'more than one board lot.</div></div>';
+  el.innerHTML=h;
+  if(V19M) drawV19Chart();
+}
+
+// Flow-adjusted total return of the real account, same rule as the Calendar: a deposit or
+// withdrawal is removed from the RETURN of the day it lands, never from the level.
+function realReturnPct(from,to){
+  const src=(CAL&&CAL.series)||[], flows=(CAL&&CAL.flows)||[];
+  const s=src.filter(r=>r.d>=from&&r.d<=to);
+  if(s.length<2) return null;
+  let eq=1, prev=Number(s[0].nl)-Number(s[0].exc||0);
+  for(let i=1;i<s.length;i++){
+    const cur=Number(s[i].nl)-Number(s[i].exc||0);
+    let fl=0; flows.forEach(f=>{ if(f.d>s[i-1].d&&f.d<=s[i].d) fl+=Number(f.amt)||0; });
+    if(prev>0) eq*=(cur-fl)/prev;
+    prev=cur;
+  }
+  return {pct:(eq-1)*100, from:s[0].d, to:s[s.length-1].d, days:s.length};
+}
+
+function simReturnPct(key,from,to){
+  if(!V19M||!V19M.models[key]) return null;
+  const D=V19M.dates||[], e=V19M.models[key].equity||[];
+  let a=null,b=null;
+  for(let i=0;i<D.length;i++){ if(D[i]>=from&&a===null&&e[i]>0) a=e[i]; if(D[i]<=to&&e[i]>0) b=e[i]; }
+  return (a&&b)?(b/a-1)*100:null;
+}
+
+function headToHeadHTML(){
+  const lm=(V19M&&V19M.live)||null; if(!lm||!lm.first) return '';
+  const real=realReturnPct(lm.first,'9999');
+  if(!real) return '';
+  let h='<div class="sec-h">Real account vs V19</div><div class="card">'+
+    '<div class="muted" style="margin-bottom:8px">Same window: <b>'+real.from+'</b> → <b>'+
+    real.to+'</b> ('+real.days+' trading days)'+(CAL_STALE?
+      ' — <b style="color:var(--red)">live feed unreachable, this is a local copy</b>':'')+
+    '. The first line is your money. Every other line is a backtest that never placed an order.'+
+    '</div><div class="list-wrap">';
+  h+='<div class="list-row"><span class="sym">Real account (D3+E1) <span class="pill">real</span></span>'+
+     '<span style="color:'+v19Col(real.pct)+';font-weight:800">'+v19Pct(real.pct)+'</span></div>';
+  for(const k of (V19M.order||[])){
+    const v=simReturnPct(k,real.from,real.to); if(v===null) continue;
+    const m=V19M.models[k];
+    h+='<div class="list-row"><span class="muted"><span style="display:inline-block;width:8px;'+
+       'height:8px;border-radius:50%;background:'+(m.color||'#888')+';margin-right:6px"></span>'+
+       m.label+'</span><span style="color:'+v19Col(v)+'">'+v19Pct(v)+'</span></div>';
+  }
+  return h+'</div><div class="muted" style="margin-top:8px">'+real.days+' days is far too short '+
+    'to rank anything — at this account’s volatility it takes <b>6–10 years</b> to show '+
+    'a Sharpe above zero. Judge execution, not the ranking.</div></div>';
+}
+
+async function drawV19Chart(){
+  if(!await loadChartLib()) return;
+  const cv=document.getElementById('v19cv'); if(!cv||!V19M) return;
+  const labels=V19M.dates||[];
+  const ds=(V19M.order||[]).filter(k=>V19M.models[k]).map(k=>{
+    const m=V19M.models[k], e=m.equity||[], base=e.find(v=>v>0)||1;
+    return {label:m.label,data:e.map(v=>v==null?null:v/base),borderColor:m.color||'#888',
+      borderWidth:m.kind==='bm'?1:2,
+      borderDash:m.dash==='dash'?[5,3]:(m.dash==='dot'?[2,2]:[]),
+      pointRadius:0,spanGaps:true,tension:0.1};});
+  new Chart(cv,{type:'line',data:{labels,datasets:ds},options:{responsive:true,
+    maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+    scales:{y:{type:'logarithmic',ticks:{maxTicksLimit:6,callback:v=>'x'+v}},
+            x:{ticks:{maxTicksLimit:4,maxRotation:0,
+                      callback(v){const d=this.getLabelForValue(v);return d?d.slice(0,4):d;}}}},
+    plugins:{legend:{labels:{boxWidth:10,font:{size:10}}}}}});
+}
+
 </script>
 </body>
 </html>
