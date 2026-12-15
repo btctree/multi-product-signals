@@ -264,6 +264,12 @@ def t11_the_update_stamp_matches_the_page():
     stale stamp makes the banner quietly stop working - the exact failure it
     exists to prevent, and one nobody would notice. So it is derived from the
     file's own bytes and checked here: index.html cannot change without it.
+
+    Those bytes are the page's TEXT, not the checkout's line endings: CRLF
+    reads as LF, so a Windows worktree (core.autocrlf=true) and a clean export
+    read the same stamp. Pinned below, because when they disagreed this test
+    failed on every Windows checkout and the --write it advises wrote the CRLF
+    hash into the LF page GitHub Pages serves.
     """
     import stamp_app
     text = io.open(stamp_app.PAGE, encoding="utf-8", newline="").read()
@@ -272,6 +278,13 @@ def t11_the_update_stamp_matches_the_page():
     assert have == want, (
         "docs/index.html changed without restamping (page %s, meta %s). "
         "Run: python execution/stamp_app.py --write" % (want, have))
+    # the same stamp from either checkout, or it fails on one side while the
+    # --write it advises breaks the other
+    lf = text.replace("\r\n", "\n")
+    crlf = lf.replace("\n", "\r\n")
+    assert stamp_app.compute(lf) == stamp_app.compute(crlf) == want, \
+        "the stamp hashes line endings - a CRLF checkout and a clean LF " \
+        "export disagree about a page neither has changed"
     # and the page must actually READ it, both sides of the comparison
     page = text.replace(" ", "")
     assert 'meta[name="app-build"]' in page, "the page no longer reads its own stamp"

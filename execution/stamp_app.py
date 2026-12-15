@@ -41,9 +41,17 @@ def compute(text):
 
     Blanked, not removed, so stamping cannot change the length and chase its
     own tail.
+
+    CRLF is read as LF, so a Windows worktree and a clean export agree (git
+    core.autocrlf=true here, as in engine/forward/frozen.py). Without that the
+    stamp named the checkout's line endings, not the page: on Windows every
+    commit looked unstamped, and --write there wrote the CRLF hash into a page
+    GitHub Pages serves as LF - a stamp that does not match the bytes actually
+    served, and the test failing on every other checkout instead.
     """
     body = TAG_RE.sub(lambda m: m.group(1) + m.group(3), text)
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(
+        body.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:12]
 
 
 def current(text):
