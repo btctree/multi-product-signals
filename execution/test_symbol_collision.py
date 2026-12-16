@@ -50,6 +50,7 @@ os.environ.pop("EXCLUDED_CASH", None)
 import alerts                                      # noqa: E402
 import broker                                      # noqa: E402
 import ib_bot                                      # noqa: E402
+ib_bot.LIVE_MODEL = "D3E1"   # this suite tests the D3+E1 path; V19 is the shipped model since 2026-12-16
 import ib_orders                                   # noqa: E402
 
 assert str(ib_orders.CONID_CACHE).startswith(str(_TMP)), ib_orders.CONID_CACHE

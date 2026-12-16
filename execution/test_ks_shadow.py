@@ -58,6 +58,7 @@ for _v in ("MAX_ORDER_BASE", "TARGET_POSITIONS", "DAILY_LOSS_KILL", "LIMIT_BUFFE
 import alerts                                      # noqa: E402
 import broker                                      # noqa: E402
 import ib_bot                                      # noqa: E402
+ib_bot.LIVE_MODEL = "D3E1"   # this suite tests the D3+E1 path; V19 is the shipped model since 2026-12-16
 import ib_web                                      # noqa: E402
 import ks_shadow as K                              # noqa: E402
 testenv.assert_isolated()

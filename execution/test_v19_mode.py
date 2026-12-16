@@ -62,6 +62,7 @@ import alerts                                      # noqa: E402
 import broker                                      # noqa: E402
 import daily_signal as ds                          # noqa: E402
 import ib_bot                                      # noqa: E402
+ib_bot.LIVE_MODEL = "D3E1"   # pinned: each test that needs V19 patches it explicitly; V19 is the shipped model since 2026-12-16
 import ib_orders                                   # noqa: E402
 import ib_web                                      # noqa: E402
 testenv.assert_isolated()
@@ -1260,7 +1261,8 @@ def t12_option_a_first_run_from_the_real_book_and_positions():
 
 def t13_v19_off_by_default():
     src = (HERE / "ib_bot.py").read_text(encoding="utf-8")
-    assert '\nLIVE_MODEL = "D3E1"\n' in src.replace("\r\n", "\n")
+    # shipped switched ON (owner, 16 Dec 2026: "switch it now"); every suite pins its own model
+    assert '\nLIVE_MODEL = "V19"\n' in src.replace("\r\n", "\n")
     assert '\nV19_PLAN = "shadow"\n' in src.replace("\r\n", "\n")
     assert '\nV19_UNWIND_ON_ROLLBACK = True\n' in src.replace("\r\n", "\n")
     assert ib_bot.live_model() == "D3E1"

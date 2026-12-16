@@ -69,6 +69,7 @@ os.environ["MPS_OAUTH_DIR"] = os.path.join(_PATHS_DIR, "oauth")
 import alerts                                  # noqa: E402
 import broker                                  # noqa: E402
 import ib_bot                                  # noqa: E402
+ib_bot.LIVE_MODEL = "D3E1"   # this suite tests the D3+E1 path; V19 is the shipped model since 2026-12-16
 testenv.assert_isolated()
 import ib_orders                               # noqa: E402
 from contracts import to_ib as real_to_ib      # noqa: E402

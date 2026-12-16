@@ -3776,7 +3776,7 @@ def _ks_shadow_block(prev):
 #     be bought (owner: "let it buy"); every other crypto stays blocked. Cash
 #     parking is off. The market-filter and timed kill-switch shadows still read
 #     the account but tag nothing.
-LIVE_MODEL = "D3E1"
+LIVE_MODEL = "V19"
 V19_PLAN = "shadow"
 V19_UNWIND_ON_ROLLBACK = True
 V19_CRYPTO_ETFS = frozenset(("3042.HK", "3046.HK"))
