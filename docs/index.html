@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="814c9a03a915">
+  <meta name="app-build" content="3e40406955ab">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -34,6 +34,13 @@
   .stat{flex:0 0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;
     padding:6px 11px;font-size:12px}
   .stat b{display:block;font-size:15px;color:var(--green)}
+  /* narrow phones (320-380px): the four header boxes wrap to two rows of two instead of
+     running off the edge behind a sideways swipe */
+  @media (max-width:380px){
+    .stats{flex-wrap:wrap;overflow-x:visible}
+    .stat{flex:1 1 calc(50% - 4px);min-width:0}
+    .stat b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  }
   main{padding:14px 14px calc(var(--nav-h) + env(safe-area-inset-bottom) + 20px)}
   .view{display:none}
   /* every tab fills at least the full screen so switching tabs never jumps */
@@ -291,7 +298,8 @@ async function forceRefresh(){
   try{
     const r=await fetch('data.json?t='+Date.now()); DATA=await r.json(); IDX=DATA.index||[];
     await loadBot();
-    CAL=null;                                    // calendar refetches too
+    await loadLiveModel();
+    CAL=null;                                   // calendar refetches too
     BENCH=null;                                  // and so does the vs-S&P card (its forward logs too)
     // and the day breakdowns, swapped in only once they load (an open day
     // sheet keeps what it shows), then the cards' Total and Today redrawn
@@ -581,12 +589,17 @@ function renderActions(){
   const cards=c=>a.slice().sort((x,y)=>(tierOf(x)-tierOf(y))||((y.score||0)-(x.score||0)))
                  .map(x=>cardHTML(x,true,c)).join('');
   if(v19){
-    el.innerHTML = v19ActionsHTML() +
+    // V19's part reads three files; whatever is odd in them costs that part, never the tab
+    let top='';
+    try{ top=v19ActionsHTML(); }catch(e){ top=`<div class="sec-h">V19 signals</div><div class="card"
+      style="border-left:3px solid var(--amber)"><div class="nm">V19's orders and book could not be drawn
+      (${mEsc(String((e&&e.message)||e).slice(0,120))}). Pull down to refresh.</div></div>`; }
+    el.innerHTML = top +
       `<div class="sec-h" style="margin-top:16px">Original model (shadow) — D3+E1, not traded</div>` +
       `<div class="nm" style="margin:0 2px 10px">The bot trades V19 now. These are the original model's
        signals (D3+E1 with tie-break A), ranked as before: E dips first, then D3 holds, each by score. They
        are shown for comparison and <b>nothing here is bought</b>; the Growth card's “Original model
-       (shadow)” line follows them.</div>` +
+       (D3+E1)” line follows the model they come from.</div>` +
       (a.length? cards(true) :
        `<div class="muted">No original-model signals today.</div>`) +
       `<div class="card" style="padding:10px 14px">` + v19HeadlineNote() + remarkTail +
@@ -1102,6 +1115,10 @@ function renderPositions(){
     // the cut-loss - CRM on 7 Nov: about −1,033 at its cut-loss, sold 9 Nov
     // for about −1,330. Then the tile is red and the line gives the sale at
     // today's price (the Total), never the cut-loss figure or "a gain locked in".
+    // run by V19: V19's own stop (the one the bot's last stop check used, else the published
+    // one, which the bot sets to V19's in V19 mode) and no 60-day limit
+    const v19m=v19Managed(x._bp), v19s=v19m?v19StopOf(x._bp):null;
+    if(v19s!=null) x=Object.assign({}, x, {stop:v19s});
     const stop=(x.stop!=null&&isFinite(+x.stop)&&+x.stop>0)?+x.stop:null;
     const under=stop!=null&&t.P!=null&&t.P<=stop;
     let cutCls='lv', cutEm='';
@@ -1131,7 +1148,13 @@ function renderPositions(){
     // not fit the fill falls back to the fill day.
     const od=(!byHand&&open1)?posOrderDay(open1):null;
     const held=posWeekdays((od&&since&&od<=since&&posWeekdays(od, since)<=5)?od:since, today);
-    if(maxBars&&held!=null) meta.push(`held ${held} of max ${maxBars} trading days`);
+    // run by V19: V19's own stop decides, with no 60-day limit. An original-model holding
+    // once the bot itself runs V19: no time exit either (ib_bot runs the D3+E1 exits only in
+    // D3E1 mode) - V19's evening run sells it unless V19 holds it. In D3+E1 mode, as before.
+    if(v19m) meta.push('run by V19: its cut-loss, no time limit');
+    else if(liveModel()==='V19'&&botLiveModel()==='V19')
+      meta.push('sold by V19 at its next evening run if V19 does not hold it');
+    else if(maxBars&&held!=null) meta.push(`held ${held} of max ${maxBars} trading days`);
     const sig=Number(x.sig_entry);
     if(!byHand&&!t.paidEst&&sig>0&&t.C&&Math.abs(t.C/sig-1)>=0.0005){
       const g=(t.C/sig-1)*100;
@@ -1164,7 +1187,7 @@ function renderPositions(){
       <div class="lv3">
         <div class="lv"><span>${t.paidEst?'Paid (est.)':'Paid (avg)'}</span><b>${posPx(t.C,c)}</b></div>
         <div class="lv"><span>Price now</span><b>${t.P!=null?(t.ib?'':approx)+posPx(t.P,c):'—'}</b></div>
-        <div class="${cutCls}"><span>Cut-loss${x.stopPending?' · handed to bot':''}</span><b>${stop!=null?posPx(stop,c):'—'}</b>${cutEm}</div>
+        <div class="${cutCls}"><span>Cut-loss${x.stopPending?' · handed to bot':v19m?' · V19':''}</span><b>${stop!=null?posPx(stop,c):'—'}</b>${cutEm}</div>
       </div>
       ${hitHtml}
       ${meta.length?`<div class="nm" style="font-size:12px">${meta.join(' · ')}</div>`:''}
@@ -2138,18 +2161,22 @@ const BENCH_OTHERS=[{sym:'DIA', name:'Dow Jones', color:'#ffc14d'},
 // engine/build_sim_lines.py, on the same origin as the cards. Nothing the bot
 // reads comes from this file.
 const BENCH_SIM_URL='sim_lines.json';
-// The original model as two SHADOW lines (owner's decision 15 Dec 2026, step 2 of
-// V19 trading): D3+E1 with tie-break A - the rules the bot trades until the switch -
-// and the same with the 100-day market filter. Each is read from its add-only
-// forward log (forward_log/1, the Model tab's format), raw like the Model tab's
-// files, and drawn from the forward start (16 Dec 2026) on the ACCOUNT's scale: it
-// branches off this account's line at the last chart day before its first logged
-// day, then moves by the log's daily returns, on the chart's own days. Optional
-// like every other extra line: no log yet is a calm "no data yet", never an error.
+// The original model as two lines (owner's items, 15 and 16 Dec 2026): D3+E1 with
+// tie-break A - the rules the bot traded until the switch to V19 - and the same with
+// the 100-day market filter. Each covers the account's whole period on the ACCOUNT's
+// scale: to 15 Dec 2026 it is the model's nightly backtest curve (model_curve/1, the
+// Model tab's file) rebased to this account's value on the first day both have, drawn
+// DASHED and named a backtest on today's list; from the forward start (16 Dec) it goes
+// on SOLID from its add-only forward log (forward_log/1), chained onto the backtest's
+// last value. Both files are read raw like the Model tab's. Optional like every other
+// extra line: a curve not built yet is a calm "building" note and no line. Colours: lime and
+// rose-red, the same two as on the Model tab, and close to none of the card's other lines (the
+// S&P grey, the Dow amber, the Sim filter's orange, the M1 slot's pink).
 const BENCH_FWD=[
-  {key:'fwd_d3e1', file:'d3e1_forward_log.json', name:'Original model (shadow)', color:'#a3e635', mf:false},
-  {key:'fwd_d3e1_mf', file:'d3e1_mf_forward_log.json', name:'Original model with market filter (shadow)',
-   color:'#f1f5f9', mf:true}];
+  {key:'fwd_d3e1', file:'d3e1_forward_log.json', curveFile:'d3e1_shadow_curve.json',
+   name:'Original model (D3+E1)', color:'#a3e635', mf:false},
+  {key:'fwd_d3e1_mf', file:'d3e1_mf_forward_log.json', curveFile:'d3e1_mf_shadow_curve.json',
+   name:'Original model with market filter', color:'#f43f5e', mf:true}];
 // Every line can be shown or hidden by tapping its row in the table, and the
 // table is the legend. Each line has a FIXED key - never one taken from the
 // data - so the key that goes into an onclick and into storage is always one
@@ -2252,9 +2279,11 @@ async function loadBench(){
     // one, and the card simply has no Sim rows.
     const sims=fetch(BENCH_SIM_URL+'?t='+Date.now())
       .then(r=>r.ok?r.json():null).catch(()=>null);
-    // the original model's two forward logs, the same way: each fails on its own
-    const fwds=Promise.all(BENCH_FWD.map(m=>fetchRaw(m.file)
-      .catch(()=>({kind:'unreachable',status:0})).then(f=>benchFwdLog(m,f))));
+    // the original model's two lines, the same way: each one's backtest curve and
+    // forward log, every file failing on its own
+    const raw=file=>fetchRaw(file).catch(()=>({kind:'unreachable',status:0}));
+    const fwds=Promise.all(BENCH_FWD.map(m=>Promise.all([raw(m.file), raw(m.curveFile)])
+      .then(([f,c])=>Object.assign(benchFwdLog(m,f), {curve:benchCurveFile(m,c)}))));
     const [h,b,ox,sx,fx]=await Promise.all([hist,bench,others,sims,fwds]);
     CAL=h; BENCH={hist:h, bench:b,
                   others:BENCH_OTHERS.map((o,i)=>({...o, prices:((ox||[])[i]||{}).prices||null})),
@@ -2382,7 +2411,8 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
     return {sym:o.sym, name:o.name, color:o.color, data:data, end:end, dd:dd};
   }).filter(Boolean);
   out.sims=benchSims(out.labels, ra, sims, lv, sw);
-  out.fwd=benchFwd(out.labels, out.you, fwd);
+  // the model lines are extra: anything odd in their files costs them, never the card
+  try{ out.fwd=benchFwd(out.labels, out.you, fwd); }catch(e){ out.fwd=[]; }
   // cash profit over the window: what the account gained once money in and
   // money out are removed (earmarked cash is already outside every nl)
   out.profit=Math.round(pts[pts.length-1].nl-pts[0].nl-out.flows);
@@ -2521,40 +2551,91 @@ function benchFwdLog(m, f){
   if(bad) return Object.assign(o, {state:'malformed', why:bad});
   return Object.assign(o, {state:'ok', rows:f.j.rows.slice()});
 }
-// The forward lines on the chart's own days (labels) and the account's scale (you,
-// % from labels[0]). Each starts at the account's value on its ANCHOR - the last
-// chart day before its first logged day, or the window's first day when the window
-// starts later - and from there compounds every logged return dated after the
-// previous chart day up to and including this one. It is drawn only to the last
-// chart day on or before its last logged day: a day the log has not reached is
-// never guessed. A log with nothing on the chart yet is listed, not drawn.
+// One backtest curve as the Growth card holds it: {state, s, end, why}. state 'ok', 'none'
+// (404: the nightly job has not published it yet - calm), 'error' (rate limit, offline) or
+// 'malformed' (the Model tab's own checks, curveProblem, plus the same market-filter name
+// test as the logs, so the two files can never swap names).
+function benchCurveFile(m, f){
+  if(!f||f.kind==='notbuilt') return {state:'none'};
+  if(f.kind==='badjson') return {state:'malformed', why:'not valid JSON'};
+  if(f.kind!=='ok') return {state:'error', why:mFetchWhy(f)};
+  const bad=curveProblem(f.j, 'D3+E1')
+    ||(/market filter|MF100/i.test(String(f.j.model||''))!==m.mf
+       ?(m.mf?'it does not name the market filter':'it names the market filter'):'');
+  if(bad) return {state:'malformed', why:bad};
+  const s=f.j.series;
+  return {state:'ok', s:s, end:s[s.length-1][0]};
+}
+// The original model's lines on the chart's own days (labels) and the account's scale (you,
+// % from labels[0]):
+//   1. BACKTEST (dashed): on every chart day before the forward start, the curve's value
+//      rebased so that on the first day both have it equals the account's; a day the curve
+//      lacks keeps its last value, and it never runs past the curve's own last day;
+//   2. FORWARD (solid): from the forward start, each logged return compounded onto the
+//      backtest's last value, every return dated after the previous chart day up to and
+//      including this one, only to the last chart day on or before the last logged day.
+//      In a window that starts on or after the forward start there is no backtest part: the
+//      line starts with the account and the others at 0%.
+// No curve (not built, unreadable, malformed): no line, and a note says why. A curve with no
+// log yet: the backtest part alone. Its figures (end, worst dip, the day it is compared with
+// the account) are its whole drawn path's.
 function benchFwd(labels, you, fwd){
   // not loaded (an older card state): both are simply not there yet
-  if(!Array.isArray(fwd)) fwd=BENCH_FWD.map(m=>Object.assign({}, m, {state:'none', rows:[]}));
+  if(!Array.isArray(fwd)) fwd=BENCH_FWD.map(m=>Object.assign({}, m, {state:'none', rows:[], curve:{state:'none'}}));
   return fwd.filter(l=>l&&typeof l==='object').map(l=>{
-    const base={key:l.key, name:l.name, color:l.color, state:l.state, why:l.why||''};
-    const rows=(l.state==='ok'&&Array.isArray(l.rows))?l.rows:[];
-    if(!rows.length||!labels.length) return Object.assign(base, {drawn:false});
-    const first=rows[0].date, lastLog=rows[rows.length-1].date;
-    let a=0;
-    for(let i=0;i<labels.length;i++){ if(labels[i]<first) a=i; else break; }
-    const data=labels.map(()=>null), bf=labels.map(()=>false), filled=[];
-    let v=1+(you[a]||0)/100, pk=v, dd=0, last=a, k=0;
-    data[a]=(v-1)*100;
-    while(k<rows.length&&rows[k].date<=labels[a]) k++;          // already inside the anchor
-    const k0=k;
-    for(let i=a+1;i<labels.length&&labels[i]<=lastLog;i++){
-      while(k<rows.length&&rows[k].date<=labels[i]){ v*=1+rows[k].ret;
-        // a day written in one go after a missed period: drawn lighter, and said
-        if(rows[k].backfilled===true){ bf[i]=true; filled.push(rows[k]); }
-        k++; }
-      pk=Math.max(pk,v); dd=Math.min(dd, v/pk-1);
-      data[i]=(v-1)*100; last=i;
+    const cv=(l.curve&&typeof l.curve==='object')?l.curve:{state:'none'};
+    const base={key:l.key, name:l.name, color:l.color, state:l.state, why:l.why||'',
+                curve:cv.state, cwhy:cv.why||''};
+    if(cv.state!=='ok'||!Array.isArray(cv.s)||!labels.length) return Object.assign(base, {drawn:false});
+    const data=labels.map(()=>null), bt=labels.map(()=>false), bf=labels.map(()=>false), filled=[];
+    const at=new Map(cv.s), cEnd=cv.end;
+    // the curve's own last point before the forward start: where the forward record joins it,
+    // even when that day (15 Dec, say) is not a chart day, so its move is never dropped
+    let pre=null;
+    for(const p of cv.s){ if(p[0]<FORWARD_START) pre=p; else break; }
+    let scale=null, cur=null, v=null, pk=0, dd=0, a=-1, last=-1, btLast=-1, lastPre=-1;
+    const step=i=>{ pk=Math.max(pk,v); dd=Math.min(dd, v/pk-1); data[i]=(v-1)*100; last=i; };
+    // 1. the backtest; past the curve's own last day the chart days stay empty (a gap)
+    for(let i=0;i<labels.length&&labels[i]<FORWARD_START;i++){
+      lastPre=i;
+      if(labels[i]>cEnd) continue;
+      const x=at.get(labels[i]);
+      if(scale===null){ if(!(x>0)) continue; scale=(1+(you[i]||0)/100)/x; a=i; }
+      if(x>0) cur=x;
+      v=cur*scale; bt[i]=true; btLast=i; step(i);
     }
-    if(last===a) return Object.assign(base, {drawn:false, waiting:true});
+    // a curve that stops before the chart's last day before the forward start: the forward
+    // days cannot be joined to it without the days in between, so they are not drawn
+    const short=btLast>=0&&lastPre>btLast;
+    // 2. the forward record: from the curve's own last value before the forward start, or -
+    // in a window that starts on or after it - from the window's first day
+    let join=-1, base0=null, from0=null;
+    if(btLast>=0&&!short&&pre&&scale!==null){ join=btLast; base0=pre[1]*scale; from0=pre[0]; }
+    else if(btLast<0&&labels[0]>=FORWARD_START){ join=0; a=0; v=1+(you[0]||0)/100; step(0); base0=v; from0=labels[0]; }
+    const rows=(l.state==='ok'&&Array.isArray(l.rows))?l.rows:[];
+    let k=0, k0=0, days=0, missing=null;
+    if(join>=0&&rows.length){
+      v=base0;
+      while(k<rows.length&&rows[k].date<=from0) k++;                    // already inside the join
+      k0=k;
+      const logged=new Set(rows.map(r=>r.date)), lastLog=rows[rows.length-1].date;
+      for(let i=join+1;i<labels.length&&labels[i]<=lastLog;i++){
+        // a chart day the log has no row for: the line stops before it - each row's return is
+        // over the model's previous day, so going on would leave that day's move out
+        if(!logged.has(labels[i])){ missing=labels[i]; break; }
+        while(k<rows.length&&rows[k].date<=labels[i]){ v*=1+rows[k].ret;
+          // a day written in one go after a missed period: drawn lighter, and said
+          if(rows[k].backfilled===true){ bf[i]=true; filled.push(rows[k]); }
+          k++; }
+        step(i); days++;
+      }
+    }
+    if(a<0||last<=a) return Object.assign(base, {drawn:false, waiting:a>=0||rows.length>0,
+                                                 before:(!labels.length||cEnd<labels[0])?cEnd:null});
     return Object.assign(base, {drawn:true, data:data, end:data[last], dd:dd, last:last, from:labels[a],
-                                to:labels[last], cut:last<labels.length-1, days:k-k0, bf:bf,
-                                filled:fwdFilled(filled)});
+                                to:labels[last], cut:last<labels.length-1, days:days, logged:rows.length, bt:bt,
+                                btTo:btLast>=0?labels[btLast]:null, join:join, missing:missing,
+                                short:short?cEnd:null, bf:bf, filled:fwdFilled(filled)});
   });
 }
 // Forward-log rows marked "backfilled": true (written in one go after a missed period, e.g.
@@ -2573,15 +2654,35 @@ function fwdFilledText(f){
   return f.n+' day'+(f.n===1?' ('+d(f.from)+')':'s ('+d(f.from)+' to '+d(f.to)+')')+' filled in'
     +(f.logged.length?' on '+f.logged.map(x=>mDay(x)).join(', '):' later')+', in one go after a missed period';
 }
-// The day the bot switched to V19, for the lines that end there: the bot's own
-// published config.live_model_since (a "YYYY-MM-DD", the first trading run in V19
-// mode), or 'unknown' when it trades V19 and has not published one - then those
-// lines are not drawn past the window's start rather than run on as a V19 account.
-// null while the bot trades D3+E1.
-function v19SwitchDay(){
+// The first chart day that can hold a V19 trade, from the moment V19 took over: that moment's
+// day, or - at or after 23:25 UTC, the publisher's day-end snapshot that is the chart's figure
+// for the day - the next day, that day's figure being all D3+E1. One time-aware rule for both
+// sources: the bot's config.live_model_since ("2026-12-16 10:00 UTC", the first run this code
+// made in V19 mode) and data/live_model.json's switched_utc ("2026-12-16T02:26:00Z").
+function switchBoundary(ms){
+  const d=new Date(ms), late=d.getUTCHours()*60+d.getUTCMinutes()>=23*60+25;
+  return new Date(Date.parse(d.toISOString().slice(0,10)+'T00:00:00Z')+(late?864e5:0)).toISOString().slice(0,10);
+}
+// Where the market filter and kill switch lines (the bot's own D3+E1 buys) end:
+//   'ended'   - the bot has run as V19: the boundary from its live_model_since, else from the
+//               switch file's switched_utc;
+//   'pending' - V19 is switched on but the bot has not run as V19 yet: no day of the account
+//               is V19's, so the lines run on (and say they will end);
+//   'unknown' - the bot runs V19 but neither source gives a moment (the switch file did not
+//               load, an older bot): the lines run on unended, and say so;
+//   null      - D3+E1 is the live model.
+function v19SwitchState(){
   if(liveModel()!=='V19') return null;
-  const s=String(((BOT&&BOT.config)||{}).live_model_since||'').slice(0,10);
-  return mIsDay(s)?s:'unknown';
+  if(botLiveModel()!=='V19') return {state:'pending'};
+  const since=utcMs(((BOT||{}).config||{}).live_model_since);
+  if(isFinite(since)) return {state:'ended', day:switchBoundary(since)};
+  const sw=utcMs((LIVE_FILE||{}).switched_utc);
+  if(isFinite(sw)) return {state:'ended', day:switchBoundary(sw)};
+  return {state:'unknown'};
+}
+function v19SwitchDay(){
+  const s=v19SwitchState();
+  return s&&s.state==='ended'?s.day:null;
 }
 // ACCOUNT-ONLY figures, measured to NOW.
 // Everything else on the vs-S&P card waits for a day both sides have CLOSED,
@@ -2657,11 +2758,27 @@ function renderBench(){
   // A Sim line that stops before r.to is compared with the account on ITS
   // last day, and says which day that is.
   const simLines=(r.sims||[]).map(s=>({key:s.key, name:s.name, color:s.color, end:s.end, dd:s.dd,
-    sim:true, youAt:r.you[s.last], to:s.cut?s.to:null, switched:!!s.switched}));
+    sim:true, youAt:r.you[s.last], to:s.cut?s.to:null, switched:!!s.switched,
+    // the switch has happened even where the chart's days have not reached it yet
+    swEnded:(v19SwitchState()||{}).state==='ended'}));
   // The original model's shadow lines: drawn ones as rows like the Sim rows, each
   // compared with the account on its own last day; the rest named in one calm line.
-  const fwdAll=r.fwd||[], fwdLines=fwdAll.filter(l=>l.drawn).map(l=>({key:l.key, name:l.name,
-    color:l.color, end:l.end, dd:l.dd, sim:true, youAt:r.you[l.last], to:l.cut?l.to:null, from:l.from}));
+  // Each says what it is made of: "backtest (today's list) to 15 Dec", then the forward days.
+  // "You vs it" is never against a backtest (a list picked with hindsight, partly over months
+  // the account ran model E): while the line's last day is in its backtest it reads "vs
+  // backtest" in grey; once forward days exist, ahead or behind is over the forward span only,
+  // from the day they join - both sides measured from that same day.
+  const fwdAll=r.fwd||[], fwdLines=fwdAll.filter(l=>l.drawn).map(l=>{
+    let vs='<span class="nm">vs backtest</span>';
+    if(l.days>0&&l.join>=0){
+      const yj=1+r.you[l.join]/100, yl=1+r.you[l.last]/100, mj=1+l.data[l.join]/100, ml=1+l.data[l.last]/100;
+      const g=((yl/yj)-(ml/mj))*100;
+      vs='<span class="'+(g>=0?'pnl-pos':'pnl-neg')+'">'+(g>=0?'ahead ':'behind ')+Math.abs(g).toFixed(1)+'%</span>'
+        +'<br><span class="nm" style="font-size:10px">since '+dayS(r.labels[l.join])+'</span>';
+    }
+    return {key:l.key, name:l.name, color:l.color, end:l.end, dd:l.dd, sim:true, vs:vs, to:l.cut?l.to:null,
+      tag:(l.btTo?'backtest (today’s list) to '+dayS(l.btTo):'')
+        +(l.days>0?(l.btTo?', then ':'')+'forward from '+dayS(l.from>FORWARD_START?l.from:FORWARD_START):'')}; });
   const allHidden=lines.concat(simLines,fwdLines).every(l=>BENCH_HIDE.has(l.key));
   // The explanations (the two caveat rows in the table, "Tap a row", the long
   // footnote) fold away behind one "+ Show notes / − Hide notes" button (owner's
@@ -2691,12 +2808,15 @@ function renderBench(){
           return `<tr data-bk="${l.key}" onclick="benchToggle('${l.key}')" style="cursor:pointer${hid?';opacity:.45':''}">
             <td style="padding:3px 0;line-height:1.25${l.sim?';font-size:12px':''}"><span class="bk-dot" style="color:${l.color}">${hid?'○':'●'}</span>
               ${l.you?'<b>'+l.name+'</b>':(l.name.includes(' ')?l.name
-                :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.from
-                ?' <span class="nm" style="font-size:10px;white-space:nowrap">from '+dayS(l.from)+'</span>':''}${l.switched
-                ?' <span class="nm" style="font-size:10px">ended at the switch to V19, '+dayS(l.to)+'</span>'
-                :l.to?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':''}</td>
+                :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.tag
+                ?' <span class="nm" style="font-size:10px">'+l.tag+'</span>':''}${l.switched
+                ?' <span class="nm" style="font-size:10px">ended at the switch to V19, '+dayS(l.to)
+                  +(l.key==='sim_filter'?'; carried on by “Original model with market filter” below':'')+'</span>'
+                :(l.to?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':'')
+                  +(l.key==='sim_filter'&&l.swEnded?' <span class="nm" style="font-size:10px">ended at the switch to V19; '
+                    +'carried on by “Original model with market filter” below</span>':'')}</td>
             <td ${cell}><b class="${l.end>=0?'pnl-pos':'pnl-neg'}"${l.you?' style="font-size:16px"':''}>${sign(l.end)}</b></td>
-            <td ${cell}>${l.you?'<span class="nm">—</span>'
+            <td ${cell}>${l.you?'<span class="nm">—</span>':l.vs?l.vs
               :'<span class="'+(g>=0?'pnl-pos':'pnl-neg')+'">'+(g>=0?'ahead ':'behind ')
                +Math.abs(g).toFixed(1)+'%</span>'}</td>
             <td ${cell}>${(l.dd*100).toFixed(1)}%</td></tr>`; };
@@ -2718,11 +2838,15 @@ function renderBench(){
         // the Sim rows (owner's approval 2026-11-05)
         +(simLines.length?benchKsRow(simLines.some(l=>l.key==='sim_ks'), BENCH.sims||{}):'')
         // the D3+E1-based lines after the switch: said even where none is drawn
-        +benchSwitchRow(sw, simLines)
+        +((BENCH.sims&&(BENCH.sims.filter||BENCH.sims.killswitch))?benchSwitchRow(sw, simLines):'')
         // the original model, from its forward logs: rows once there is data on
         // the chart, and one calm line for whatever has none yet
         +`<tr><td colspan="4" style="padding:8px 0 2px;font-size:10px;font-weight:700;
-            letter-spacing:.5px;text-transform:uppercase;color:#a3e635">Shadow — the original model, not traded</td></tr>`
+            letter-spacing:.5px;text-transform:uppercase;color:#a3e635">Original model — not real money, not traded</td></tr>`
+        // always visible, never behind "Show notes": what the dashed part is
+        +`<tr data-fwd-note="1"><td colspan="4" class="nm" style="padding:0 0 3px;font-size:10.5px;line-height:1.35;white-space:normal">
+            Dashed: a backtest on today’s stock list, which no model could have achieved; your account ran
+            the older model E until 26 Oct. Solid: the frozen forward record from ${dayS(FORWARD_START)}.</td></tr>`
         +fwdLines.map(row).join('')
         +benchFwdFillRow(fwdAll)
         +benchFwdRow(fwdAll)
@@ -2891,52 +3015,79 @@ function benchKsRow(drawn, sims){
 // either is drawn in this window (one that starts after the switch has neither),
 // with the day when the bot published it.
 function benchSwitchRow(sw, simLines){
-  if(!sw) return '';
-  const day=sw==='unknown'?'':' on '+new Date(Date.parse(sw+'T00:00:00Z'))
-    .toLocaleDateString('en-GB',{day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
-  return `<tr><td colspan="4" class="nm" style="padding:2px 0 0;font-size:10.5px;line-height:1.35;white-space:normal">
-    Market filter and kill switch lines: ended at the switch to V19${day}. They take out the bot's own
-    D3+E1 buys, so after it they would describe a V19 account.${sw==='unknown'
-      ?' The bot has not published the day it switched, so they are not drawn.':''}</td></tr>`;
+  const st=v19SwitchState();
+  if(!st) return '';
+  const td='<tr><td colspan="4" class="nm" style="padding:2px 0 0;font-size:10.5px;line-height:1.35;white-space:normal">';
+  if(st.state==='pending') return td+`Market filter and kill switch lines: they end at the switch to V19, on
+    the last day before the bot's first V19 run; until it runs they are still your D3+E1 account.</td></tr>`;
+  if(st.state==='unknown') return td+`Market filter and kill switch lines: the bot runs V19, but the moment it
+    started is not published, so they run on here; after the switch they describe a V19 account.</td></tr>`;
+  // their last day: the last one either line reaches, else the last weekday before the boundary
+  const ends=(simLines||[]).filter(l=>l.switched&&l.to).map(l=>l.to).sort();
+  let last=ends.length?ends[ends.length-1]:null;
+  if(!last){ let t=Date.parse(st.day+'T00:00:00Z')-864e5;
+    for(let i=0;i<7;i++,t-=864e5){ const w=new Date(t).getUTCDay(); if(w>0&&w<6) break; }
+    last=new Date(t).toISOString().slice(0,10); }
+  return td+`Market filter and kill switch lines: ended at the switch to V19 (their last day:
+    ${dayLong(last)}). They take out the bot's own D3+E1 buys, so after it they would describe a V19
+    account.</td></tr>`;
 }
 // A quiet line for a drawn shadow line with back-filled days (forward-log rows marked
 // "backfilled": true): which days, and when they were filled in. They are drawn lighter.
+// Quiet lines under a drawn model line: back-filled forward days (rows marked "backfilled":
+// true: which days, when they were filled in; drawn lighter), and a forward log that is not
+// there yet or cannot be read (the backtest part is drawn; the forward part waits).
 function benchFwdFillRow(fwd){
-  return (fwd||[]).filter(l=>l.drawn&&l.filled).map(l=>`<tr data-fill="${l.key}"><td colspan="4" class="nm"
+  const start=dayLong(FORWARD_START);
+  return (fwd||[]).filter(l=>l.drawn).map(l=>{
+    const t=[];
+    if(l.filled) t.push(fwdFilledText(l.filled)+'; drawn lighter');
+    if(l.missing) t.push('its forward log has no row for '+mDay(l.missing,false)+', so the line stops before it');
+    if(l.short) t.push('its backtest ends '+mDay(l.short,false)+', so the days after it are left empty and the '
+      +'forward days cannot be joined to it');
+    else if(!(l.days>0)&&!l.missing) t.push(l.state==='malformed'?'its forward log is malformed ('+mEsc(String(l.why||'').slice(0,90))
+        +'), so only its backtest is drawn'
+      :l.state==='error'?'its forward log could not be fetched just now, so only its backtest is drawn'
+      :l.logged>0?'its forward days from '+start+' join the chart once both sides have closed'
+      :'its forward days from '+start+' join after the nightly job');
+    return t.length?`<tr data-fill="${l.key}"><td colspan="4" class="nm"
       style="padding:1px 0 2px;font-size:10.5px;line-height:1.35;white-space:normal;opacity:.85">${l.name}: ${
-      fwdFilledText(l.filled)}; drawn lighter.</td></tr>`).join('');
+      t.join('; ')}.</td></tr>`:'';
+  }).join('');
 }
-// One calm line per shadow line that is not on the chart, saying why: no log yet
-// (normal until the first night after the forward start), its first logged day not
-// yet a chart day, a fetch that can be retried, or a file that is malformed.
+function dayLong(d){
+  return new Date(Date.parse(d+'T00:00:00Z')).toLocaleDateString('en-GB',
+    {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+}
+// One calm line per model line that is not on the chart, saying why: its backtest curve is
+// not built yet (normal until the nightly job's first run), cannot be fetched just now, or is
+// malformed; or it has nothing on the chart's days yet.
 function benchFwdRow(fwd){
-  const start=new Date(Date.parse(FORWARD_START+'T00:00:00Z'))
-    .toLocaleDateString('en-GB',{day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
   return (fwd||[]).filter(l=>!l.drawn).map(l=>{
-    const why=l.state==='error'?'could not be fetched just now: it is tried again with the next refresh'
-      :l.state==='malformed'?'not drawn: its forward log is malformed ('+mEsc(String(l.why||'').slice(0,90))+')'
-      :l.waiting?'its first logged day is not on the chart yet: a day joins once both sides have closed'
-      :'no data yet: its line starts on '+start+', from the first night’s forward log';
+    const why=l.curve==='error'?'could not be fetched just now: it is tried again with the next refresh'
+      :l.curve==='malformed'?'not drawn: its backtest curve is malformed ('+mEsc(String(l.cwhy||'').slice(0,90))+')'
+      :l.curve==='ok'&&l.before?'its backtest ends '+mDay(l.before,false)+', before this window'
+      :l.curve==='ok'?'nothing on the chart’s days yet: a day joins once both sides have closed'
+      :'building - first data after the nightly job';
     return `<tr data-fwd="${l.key}"><td colspan="4" class="nm" style="padding:2px 0;font-size:11px;line-height:1.35;white-space:normal">
       <span style="color:${l.color}">○</span> ${l.name} — ${why}.</td></tr>`;
   }).join('');
 }
-// The shadow lines' part of the footnote: what they are, where they come from, and
-// how they are put on the account's scale.
+// The model lines' part of the footnote: what they are, where they come from, and how they
+// are put on the account's scale.
 function benchFwdNote(fwd){
   if(!(fwd||[]).length) return '';
-  return '<b style="color:#a3e635">Shadow lines</b> (long dashes) are the original model — D3+E1 with '
-    +'tie-break A, '+(liveModel()==='V19'?'the rules the bot traded until its switch to V19'
-      :'the rules the bot trades now')+' — and the same with the 100-day market filter '
-    +'(no new buy in a market whose home index closed below its 100-day average). Neither is real money, '
-    +'and neither was traded. Each is read from its add-only forward log: from '
-    +new Date(Date.parse(FORWARD_START+'T00:00:00Z')).toLocaleDateString('en-GB',
-      {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'})
-    +' every night adds that day’s return from the model’s full run on this repo’s live-faithful '
-    +'simulator, and a logged day is never rewritten. A line starts at your account’s value on the last '
-    +'chart day before its first logged day and moves by the logged returns on the chart’s own days, so the '
-    +'gap is what the model did differently from then on. The model runs at its own size (HK$200,000 in '
-    +'2015, millions now), where order caps and board lots act unlike at yours.<br>';
+  return '<b style="color:#a3e635">The original model</b> — D3+E1 with tie-break A, '
+    +(liveModel()==='V19'?'the rules the bot traded until its switch to V19':'the rules the bot trades now')
+    +' — and the same with the 100-day market filter (no new buy in a market whose home index closed below '
+    +'its 100-day average). Neither is real money, and neither was traded. To '
+    +dayLong(new Date(Date.parse(FORWARD_START+'T00:00:00Z')-864e5).toISOString().slice(0,10))
+    +' each line is the model’s <b>backtest on today’s stock list</b> (dashed), re-run every night by this '
+    +'repo’s live-faithful simulator and rebased to your account’s value on the first day both have; the list '
+    +'was picked with today’s winners in it, so that part flatters the model. From '+dayLong(FORWARD_START)
+    +' it goes on solid from the model’s frozen forward log: every night adds that day’s return, a logged day '
+    +'is never rewritten, and the days are chained onto the backtest’s last value. The model runs at its own '
+    +'size (HK$200,000 in 2015, millions now), where order caps and board lots act unlike at yours.<br>';
 }
 // The kill switch line's part of the footnote: the rule, the blocks the build
 // replayed from the day-end history, the buys it takes out (escaped, numbers
@@ -2982,12 +3133,15 @@ async function drawBench(r){
   // filter line shows a gap on a day its file has no figure for.
    .concat((r.sims||[]).map(s=>({benchKey:s.key, label:s.name, data:s.data, borderColor:s.color,
       borderWidth:1.2, borderDash:[6,3,1,3], pointRadius:0, tension:.15, spanGaps:false})))
-  // The original model's shadow lines: long dashes, their own colours, nothing
-  // before the day they branch off the account and nothing past their last log.
-   .concat((r.fwd||[]).filter(l=>l.drawn).map(l=>({benchKey:l.key, label:l.name, data:l.data,
-      borderColor:l.color, borderWidth:1.4, borderDash:[9,4], pointRadius:0, tension:.15, spanGaps:false,
-      // a segment ending on a back-filled day is drawn lighter (benchFwdFillRow says which)
-      segment:{borderColor:c=>(l.bf&&l.bf[c.p1DataIndex])?l.color+'59':undefined}})));
+  // The original model's two lines, in their own colours: DASHED over the backtest (to the
+  // day before the forward start), SOLID over the frozen forward days, nothing past the last
+  // logged day; a segment ending on a back-filled day is lighter (benchFwdFillRow says which).
+   .concat((r.fwd||[]).filter(l=>l.drawn).map(l=>({benchKey:l.key,
+      label:l.name+(l.btTo?' — backtest (today’s list) to '+mDay(l.btTo,false)+(l.days>0?', then forward':'')
+        :(l.days>0?' — forward':'')), data:l.data,
+      borderColor:l.color, borderWidth:1.5, borderDash:[], pointRadius:0, tension:.15, spanGaps:false,
+      segment:{borderDash:c=>(l.bt&&l.bt[c.p1DataIndex])?[6,4]:undefined,
+               borderColor:c=>(l.bf&&l.bf[c.p1DataIndex])?l.color+'59':undefined}})));
   ds.forEach(d=>{ d.hidden=BENCH_HIDE.has(d.benchKey); });
   benchChart=new Chart(cv,{type:'line',data:{labels:r.labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,interaction:{intersect:false,mode:'index'},
     // The table above is the legend, and each of its rows shows or hides its
@@ -4894,6 +5048,7 @@ async function boot(){
     renderActions();renderPositions();renderHistory();renderAllProducts();
   }catch(e){ $('#prod').textContent='Could not load data.json'; }
   loadBot();                       // async: overlays live bot positions/orders
+  loadLiveModel();                 // async: which model is switched on (data/live_model.json)
   loadTax();                       // async: UK CGT report for History > Tax
   setInterval(liveTick, 5*60*1000); // prices, then bot state, every 5 minutes
   // Remember which version of the page this is, then look again now and then.
@@ -4929,7 +5084,12 @@ const MODEL_CURVES=[
   {key:'v19', must:'V19', label:'V19-Cap30-Live', short:'V19', color:'#338ced',
    file:'v19_curve.json', logFile:'v19_forward_log.json'},
   {key:'d3e1', must:'D3+E1', label:'Original model (D3+E1, tie-break A)', short:'Original model',
-   color:'#e76624', file:'d3e1_shadow_curve.json', logFile:'d3e1_forward_log.json'}];
+   color:'#a3e635', file:'d3e1_shadow_curve.json', logFile:'d3e1_forward_log.json', calm:true},
+  // the owner's "multi-product with market cap" (16 Dec 2026): the same with the 100-day market filter
+  {key:'d3e1mf', must:'market filter', label:'Original model with market filter', short:'With market filter',
+   color:'#f43f5e', file:'d3e1_mf_shadow_curve.json', logFile:'d3e1_mf_forward_log.json', calm:true}];
+// calm: the two original-model files come from a nightly job that began with V19 trading, so
+// "not built yet" there is a calm "building" note, not the red card it is for V19's curve.
 // FORWARD_START is the one place the page sets where the forward record begins. It MUST be the
 // first nightly build after this release (set it at merge). Each forward log carries its own
 // forward_start, and a log that names another day is refused as malformed, so the page and
@@ -5107,6 +5267,8 @@ function curveWarnHTML(c){
       'left out of the comparison with your account. The nightly build may have stopped.');
   if(c.state==='malformed') return mCard('red',c.short+' curve is malformed.',file+mEsc(c.why)+
       '. No line is drawn for it.');
+  if(c.kind==='notbuilt'&&c.calm) return mCard('dim',c.short+': building - first data after the nightly job.',
+      file+'not published yet. Its line appears here once the nightly job has run.');
   if(c.kind==='notbuilt') return mCard('red',c.short+' curve is not built yet.',file+mEsc(c.why)+
       '. No line is drawn for it until it is.');
   return mCard('amber',c.short+' curve could not be fetched.',file+mEsc(c.why)+'. No line is drawn for it.',true);
@@ -5306,8 +5468,8 @@ function modelChartHTML(curves,logs){
       'adds that day’s return from its run, and a logged day is never rewritten.</div>';
     else h+='<div class="chart-wrap" style="margin:10px 0 8px"><canvas id="v19cv"></canvas></div>'+
       '<div class="muted" style="margin-top:8px">Since '+mDay(FORWARD_START,false)+', from each night’s '+
-      'run, frozen once logged: '+(n===2?'both lines are':'the line is')+' 100 × the product of each '+
-      'logged day’s return, so a later re-run cannot rewrite '+(n===2?'them':'it')+'. The rules and both '+
+      'run, frozen once logged: '+(n===2?'both lines are':n>2?'the lines are':'the line is')+' 100 × the product of each '+
+      'logged day’s return, so a later re-run cannot rewrite '+(n>=2?'them':'it')+'. The rules and both '+
       'stock lists were fixed before '+mDay(FORWARD_START,false)+'. Still one path, and far too short to '+
       'rank anything for many months.</div>';
     for(const x of (fwd?fwd.sets:[])){ const mv=mMoved(x.l);
@@ -5319,20 +5481,23 @@ function modelChartHTML(curves,logs){
         fwdFilledText(x.filled)+'; drawn lighter.</div>'; }
   } else {
     if(!drawn.length) h+='<div class="muted" style="margin-top:10px"><b style="color:var(--red)">'+
-      'No backtest line to draw.</b> Neither curve file loaded (see above).</div>';
+      'No backtest line to draw.</b> No curve file loaded (see above).</div>';
     else h+='<div class="chart-wrap" style="margin:10px 0 8px"><canvas id="v19cv"></canvas></div>';
-    h+='<div class="muted" style="margin-top:8px"><b style="color:var(--amber)">Backtest — neither model '+
-      'could have achieved this.</b> Both lines start at HK$200,000 and trade <b>today’s stock '+
-      'list</b>, picked in 2026 with the winners already in it, so both are inflated. They run on '+
-      'different simulators (V19 on its author’s engine and price cache, the original model on '+
+    const many=drawn.length>2;
+    h+='<div class="muted" style="margin-top:8px"><b style="color:var(--amber)">Backtest — '+(many?'no model':'neither model')+' '+
+      'could have achieved this.</b> '+(many?'Every line starts at HK$200,000 and trades':'Both lines start at HK$200,000 and trade')+' <b>today’s stock '+
+      'list</b>, picked in 2026 with the winners already in it, so '+(many?'all are':'both are')+' inflated. They run on '+
+      'different simulators (V19 on its author’s engine and price cache, the original model'+(many?' and its market-filter twin':'')+' on '+
       'this repo’s live-faithful one), so part of any gap is engine, not rules. Each night re-runs '+
       'the whole line, so its past can move. Log scale.'+
       (drawn.some(c=>c.end>=FORWARD_START)?' The frozen record from '+mDay(FORWARD_START,false)+
         ' is under Forward.':'')+'</div>';
-    if(drawn.length===2){
-      const [x,y]=drawn, cx=Number(x.c.start_capital_hkd), cy=Number(y.c.start_capital_hkd);
+    // every drawn line against the first: same first day, same start money (three lines since
+    // the market-filter line joined, 16 Dec 2026)
+    for(const y of drawn.slice(1)){
+      const x=drawn[0], cx=Number(x.c.start_capital_hkd), cy=Number(y.c.start_capital_hkd);
       if(x.s[0][0]!==y.s[0][0]||cx!==cy) h+='<div class="muted" style="margin-top:8px;color:var(--red)">'+
-        'The two backtests do not start alike ('+mEsc(x.short)+' '+x.s[0][0]+' with '+hkShort(cx)+', '+
+        'The '+(drawn.length===2?'two ':'')+'backtests do not start alike ('+mEsc(x.short)+' '+x.s[0][0]+' with '+hkShort(cx)+', '+
         mEsc(y.short)+' '+y.s[0][0]+' with '+hkShort(cy)+'), so the gap between them is not like for like.</div>';
     }
   }
@@ -5359,7 +5524,9 @@ function modelChartHTML(curves,logs){
         hkShort(st.endV)+' on '+mNw(st.to)+(st.cagr!=null?' · '+st.cagr.toFixed(1)+'% a year':'')+
         ' · worst fall '+(st.dd<0?'−':'')+Math.abs(st.dd).toFixed(1)+'%'+
         (c.c.generated_utc?' · built '+mNw(mEsc(String(c.c.generated_utc).slice(0,16).replace('T',' '))+' UTC'):'')
-      :'Backtest curve '+(c.state==='malformed'?'malformed':c.kind==='notbuilt'?'not built yet':'not loaded');
+      :'Backtest curve '+(c.state==='malformed'?'malformed':c.kind==='notbuilt'?(m.calm?'building - first data after '+
+        'the nightly job':'not built yet'):c.state==='missing'&&!c.kind&&m.calm?'building - first data after the nightly job'
+        :'not loaded');
     h+='<div class="list-row" style="display:block"><div class="row" style="align-items:center">'+
        '<span style="min-width:0">'+mSwatch(F?l:c)+'<b>'+mEsc(m.label)+'</b>'+pill+'</span>'+
        '<span style="font-weight:700;white-space:nowrap">'+big+'</span></div>'+
@@ -5471,10 +5638,12 @@ function headToHeadHTML(curves,logs){
   const row=(sw,label,pill,pct,bold)=>'<div class="list-row"><span class="'+(bold?'sym':'muted')+'"'+
     (bold?' style="font-size:14px"':'')+'>'+sw+label+' '+pill+'</span><span style="color:'+v19Col(pct)+
     ';font-weight:'+(bold?800:400)+'">'+v19Pct(pct)+'</span></div>';
-  const left=(xs,ok)=>xs.filter(x=>!ok(x)).map(x=>'<div class="list-row"><span class="muted">'+mSwatch(x)+
-    mEsc(x.label)+'</span><span style="color:var(--red);font-size:12px;font-weight:700">'+
-    (x.state==='stale'?'stale, not compared':'not compared')+'</span></div>').join('');
-  let h='<div class="sec-h">Your account vs the two models</div><div class="card">';
+  // an original-model file the nightly job has not published yet is calm ("building")
+  const left=(xs,ok)=>xs.filter(x=>!ok(x)).map(x=>{ const calm=x.calm&&x.kind==='notbuilt';
+    return '<div class="list-row"><span class="muted">'+mSwatch(x)+
+    mEsc(x.label)+'</span><span style="color:'+(calm?'var(--dim)':'var(--red)')+';font-size:12px;font-weight:700">'+
+    (x.state==='stale'?'stale, not compared':calm?'building':'not compared')+'</span></div>'; }).join('');
+  let h='<div class="sec-h">Your account vs the models</div><div class="card">';
   if(!CAL) return h+'<div class="muted">Nothing to compare yet: your account history did not load.</div></div>';
   h+='<div class="muted" style="margin-bottom:8px">Your line starts on '+mDay(REAL_D3E1A_FROM)+': the '+
     'account ran the old model E until 26 Oct, D3+E1 from that release and tie-break A from the 27 Oct '+
@@ -5525,13 +5694,106 @@ function headToHeadHTML(curves,logs){
 // wait - 'loading', a neutral state - rather than flash D3+E1 for a moment; once the first try
 // is over (BOT_TRIED) and the live file did not come, the build's copy stands. A build without
 // the field, or one that says D3E1, draws D3+E1 at once, exactly as before.
+// The switch itself (16 Dec 2026, dashboard build): only a trading run writes config.live_model,
+// so between the one-line switch and the bot's next trading run the bot's own file still
+// describes the old model. data/live_model.json, committed with the switch (a test holds it to
+// execution/ib_bot.py's LIVE_MODEL line), says which model is switched on and when. Order:
+//   1. the bot's own word, whenever its config carries a live_model - unless the switch file
+//      was committed AFTER that run (switched_utc later than config.at): then the file is the
+//      newer word, so a later switch or a rollback is never hidden by an old bot value;
+//   2. data/live_model.json, read raw like the bot state;
+//   3. the build's copy (data.json "live_model": the same two, as at the hourly build) -
+//      'loading' while either live read is still out and it says V19, so the page never
+//      flashes D3+E1; once both reads are over it stands.
+function botLiveModel(){
+  const c=BOT&&BOT.config;
+  return (c&&typeof c==='object'&&!Array.isArray(c)&&typeof c.live_model==='string')?c.live_model:null;
+}
+// One parse for every moment the two sources write: the bot's "YYYY-MM-DD HH:MM UTC", the
+// file's "YYYY-MM-DDTHH:MM:SSZ", or a bare "YYYY-MM-DD" (its 00:00 UTC). ms, or NaN.
+function utcMs(s){
+  const m=/^(\d{4}-\d\d-\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?\s*(?:Z|UTC)?$/.exec(String(s==null?'':s).trim());
+  if(!m) return NaN;
+  return Date.parse(m[1]+'T'+(m[2]||'00')+':'+(m[3]||'00')+':'+(m[4]||'00')+'Z');
+}
+function fileLiveModel(){
+  return (LIVE_FILE&&typeof LIVE_FILE.live_model==='string')?LIVE_FILE.live_model:null;
+}
 function liveModel(){
-  if(BOT){
-    const c=BOT.config;
-    return (c&&typeof c==='object'&&!Array.isArray(c)&&c.live_model==='V19')?'V19':'D3E1';
+  const b=botLiveModel(), f=fileLiveModel();
+  if(b!==null){
+    const sw=utcMs((LIVE_FILE||{}).switched_utc), at=utcMs(((BOT||{}).config||{}).at);
+    const fileNewer=f!==null&&isFinite(sw)&&(!isFinite(at)||sw>at);
+    const w=fileNewer?f:b;
+    return w==='V19'?'V19':'D3E1';
   }
+  if(f!==null) return f==='V19'?'V19':'D3E1';
   if(!(DATA&&DATA.live_model==='V19')) return 'D3E1';
-  return BOT_TRIED?'V19':'loading';
+  return (BOT_TRIED&&LIVE_TRIED)?'V19':'loading';
+}
+// Has a V19 evening run posted its results yet? The bot's file is from a run at or after the
+// first trading run the switch file names (23:35 UTC on 16 Dec), and the bot itself says V19.
+// Until then the page says, in one calm line, when V19's first buys and sells go - even after
+// the 10:00 UTC run, which in V19 mode only checks stops.
+function v19BeforeFirstEvening(){
+  if(liveModel()!=='V19'||!BOT) return false;
+  if(botLiveModel()!=='V19') return true;
+  // the bot's own record of an evening V19 run ends the wait, whatever the switch file says
+  // (or whether it loaded at all)
+  if(v19EveningRecord()) return false;
+  // else: has the bot run at or after the first trading run the switch file names?
+  const p=v19Plan();
+  const run=utcMs((LIVE_FILE||{}).first_trading_run_utc);
+  const ats=[utcMs(((BOT||{}).config||{}).at), utcMs(p&&p.at)].filter(isFinite);
+  if(isFinite(run)&&ats.length) return Math.max(...ats)<run;
+  // no switch file: waiting while the bot's last V19 run is a daytime stops-only pass and
+  // nothing on its record says an evening V19 run has happened
+  return !!(p&&p.mode==='live'&&p.exits_only);
+}
+// V19's order window (ib_bot V19_ORDER_WINDOW_UTC, 22:30-00:30 UTC): the evening run.
+function v19InEvening(ms){
+  if(!isFinite(ms)) return false;
+  const d=new Date(ms), m=d.getUTCHours()*60+d.getUTCMinutes();
+  return m>=22*60+30||m<=30;
+}
+// Has the bot itself run V19 at an evening run? Its own files say so: this block is an
+// evening V19 run (with results, or a stops-only one at 23:35); its first V19 run was an
+// evening one (config.live_model_since); a "V19 entry/exit" order it placed in the evening
+// window (activity); or a holding a V19 buy filled (positions "model": "V19").
+function v19EveningRecord(){
+  const p=v19Plan(), B=BOT||{};
+  if(p&&p.mode==='live'&&!p.exits_only&&Array.isArray(p.results)) return true;
+  if(p&&p.mode==='live'&&v19InEvening(utcMs(p.at))) return true;
+  if(v19InEvening(utcMs((B.config||{}).live_model_since))) return true;
+  const act=Array.isArray(B.activity)?B.activity:[];
+  if(act.some(a=>a&&/^V19 (entry|exit)/.test(String(a.reason||''))&&v19InEvening(utcMs(a.time)))) return true;
+  const pos=Array.isArray(B.positions)?B.positions:[];
+  return pos.some(x=>x&&x.model==='V19');
+}
+// Switched on, but the bot has not yet run in V19 mode itself (or only its stops-only pass).
+// (Only once the bot's file is read: without it the Actions tab says that file did not load.)
+function v19Pending(){ return v19BeforeFirstEvening(); }
+function v19PendingLine(){
+  const f=LIVE_FILE||{};
+  const sw=utcMs(f.switched_utc), run=utcMs(f.first_trading_run_utc);
+  const day=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric', month:'short', timeZone:'UTC'});
+  const hm=t=>new Date(t).toISOString().slice(11,16);
+  return 'V19 switched on'+(isFinite(sw)?' '+day(sw)+' '+hm(sw)+' UTC':'')+' - first V19 buys and sells at the '
+    +(isFinite(run)?hm(run)+' UTC run'+(isFinite(sw)&&day(run)!==day(sw)?' on '+day(run):''):'next evening run')
+    +'; until then the bot only checks stops';
+}
+// data/live_model.json, raw: {live_model, switched_utc, first_trading_run_utc, rollback}.
+const LIVE_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/live_model.json';
+let LIVE_FILE=null, LIVE_TRIED=false;
+async function loadLiveModel(){
+  try{
+    const r=await fetch(LIVE_URL+'?t='+Date.now());
+    if(r.ok){ const j=await r.json();
+      if(j&&typeof j==='object'&&!Array.isArray(j)&&typeof j.live_model==='string') LIVE_FILE=j; }
+  }catch(e){}
+  LIVE_TRIED=true;
+  if(DATA){ try{ renderHeader(); renderActions(); }catch(e){} }
+  if(BENCH&&!BENCH.err){ try{ renderBench(); }catch(e){} }
 }
 // The sticky header. D3+E1: exactly as before - the build's headline (the start-money growth
 // stays out of this line: with the longer D3+E1 product and basis it pushed the header to ~40%
@@ -5548,7 +5810,7 @@ function renderHeader(){
     return;
   }
   if(liveModel()==='V19'){
-    const v=DATA.headline_v19, h=(v&&typeof v==='object'&&!Array.isArray(v))?v:null;
+    const h=v19HeadlineOf();
     const t=x=>mEsc(x==null?'—':String(x));
     prod.textContent='V19-Cap30-Live · '+DATA.generated+' · '
       +(h?String(h.basis||'backtest on today’s stock list'):'V19’s backtest figures are not in this build');
@@ -5564,8 +5826,34 @@ function renderHeader(){
 }
 // V19's figures in words, under the original model's cards in V19 mode (the card the D3+E1
 // note fills in D3+E1 mode). Every value from the build goes through mEsc or Number.
+// V19's audited figures: the build's headline_v19, or - a build from before it, or one whose
+// copy failed - data/v19_headline.json read raw and formatted exactly as the build formats it
+// (engine/build_dashboard.v19_headline). null until either is there; never invented.
+let V19HL_RAW=null, V19HL_TRIED=false;
+function v19HeadlineOf(){
+  const v=DATA&&DATA.headline_v19;
+  if(v&&typeof v==='object'&&!Array.isArray(v)) return v;
+  if(!V19HL_TRIED){ V19HL_TRIED=true; loadV19Headline(); }
+  return V19HL_RAW;
+}
+function v19HeadlineFormat(j){
+  if(!j||typeof j!=='object'||j.schema!=='v19_headline/1') return null;
+  const n=k=>{ const x=Number(j[k]); return (j[k]!==null&&j[k]!==''&&Number.isFinite(x))?x:null; };
+  const win=n('win_pct'), cagr=n('cagr_pct'), dd=n('max_dd_pct'), names=n('universe_names'),
+        trades=n('trades'), wins=n('wins');
+  if([win,cagr,dd,names,trades,wins].some(x=>x===null)||!(win>0&&win<100)||!(dd<0&&cagr>0)
+     ||!(wins>0&&wins<=trades)||Math.abs(Math.round(1000*wins/trades)/10-win)>1e-9) return null;
+  if(String(j.basis||'').indexOf("today's stock list")<0) return null;
+  return {model:String(j.model||'V19-Cap30-Live'), win:win.toFixed(1)+'%', cagr:cagr.toFixed(2)+'%',
+          maxdd:dd.toFixed(2)+'%', universe:Math.round(names)+' names', trades, wins,
+          window:Array.isArray(j.window)?j.window.slice(0,2):[], basis:String(j.basis)};
+}
+async function loadV19Headline(){
+  try{ const f=await fetchRaw('v19_headline.json'); if(f.kind==='ok') V19HL_RAW=v19HeadlineFormat(f.j); }catch(e){}
+  if(V19HL_RAW&&DATA&&liveModel()==='V19'){ try{ renderHeader(); renderActions(); }catch(e){} }
+}
 function v19HeadlineNote(){
-  const v=DATA&&DATA.headline_v19, h=(v&&typeof v==='object'&&!Array.isArray(v))?v:null;
+  const h=v19HeadlineOf();
   const w=(h&&Array.isArray(h.window))?h.window:[];
   return `<div class="nm"><b>V19-Cap30-Live</b> holds a stock book of up to 10 names beside ETF sleeves
     capped at 30% each (US-listed bond, dollar and commodity funds, BIL as cash, and two HK crypto ETFs),
@@ -5595,13 +5883,50 @@ function v19DryRunHTML(){
 // V19 mode: V19's signals - the orders of the last run, then the book they come from.
 function v19ActionsHTML(){
   if(!ACT_BOOK||Date.now()-ACT_BOOK_AT>30*60e3) loadActBook();
+  // Switched on, but the bot has not run as V19 yet: one calm line where its orders will be,
+  // the book right under it, and the last dry run (if the bot published one) for what it
+  // would send - still marked not traded.
+  const pending=v19Pending(), p=v19Plan();
   let h=`<div class="sec-h">V19 signals — the bot trades these · ${mEsc(DATA.generated)}</div>`+
     `<div class="card" style="border-left:3px solid var(--blue);padding:10px 14px"><div class="nm">
       <b>Live model: V19-Cap30-Live.</b> Each trading run sells what V19 no longer holds and buys its book
       at the next open, in board lots, sized from V19's target weights on the bot's own trading money.
       First the orders of the bot's last run, then the book they come from.</div>`+
-      v19PlanBody(v19Plan(), true)+`</div>`;
-  return h+v19BookHTML(actBook());
+      (pending?`<div class="nm" data-pending="1" style="margin-top:8px;font-weight:700;color:var(--txt)">${
+        mEsc(v19PendingLine())}.</div>`
+        // the 10:00 UTC run in V19 mode: a stops-only pass - shown, with what it checked
+        +(p&&p.mode==='live'?v19PlanBody(p, true)
+        :p&&p.mode==='plan'?`<div class="nm" style="margin-top:6px">Its last dry run (not traded) is below:
+          what V19 would have sent then.</div>`+v19PlanBody(p, false):'')
+      :v19PlanBody(p, true))+`</div>`;
+  return h+v19BookHTML(actBook(), pending);
+}
+// A V19 run outside the evening window (or on a refused or stale book) only checks stops
+// (ib_bot _v19_stop_exits): the block says "exits_only" with "stop_checks", one per holding -
+// {symbol, stop_from, stop, close, note}. Shown as what it is, with each holding's result.
+function v19StopChecksHTML(p){
+  const E=mEsc, num=v=>{ const n=Number(v); return (v!==null&&v!==''&&Number.isFinite(n))?n:null; };
+  const checks=(Array.isArray(p.stop_checks)?p.stop_checks:[]).filter(c=>c&&typeof c==='object');
+  // why it only checked stops, from the plan: outside the evening window, buys and sells go at
+  // 23:35; at the evening run itself, the book was stale or the plan refused
+  const xo=String(p.exits_only||''), notEvening=/not the evening run/i.test(xo);
+  const stale=p.stale===true||/book stale/i.test(xo), refused=!!p.refused||/plan refused/i.test(xo);
+  const bookDay=String(p.book_as_of||'').slice(0,10);
+  const why=notEvening
+    ?`V19's buys and sells go at the 23:35 UTC run${stale||refused?', once it has a fresh book':''}`
+    :(refused?'the plan was refused'+(p.refused&&typeof p.refused!=='boolean'?': '+E(String(p.refused).slice(0,160)):'')
+      :stale?'stale book'+(mIsDay(bookDay)?' for the '+E(mDay(bookDay,false))+' close':'')
+      :E(xo.slice(0,160)))+' - V19’s buys wait for a fresh book';
+  let h=`<div class="nm" data-stops-only="1" style="margin-top:8px;font-weight:700;color:var(--txt)">This run only
+    checked stops${p.at?' ('+E(String(p.at).slice(0,20))+')':''}: ${why}.</div>`;
+  h+=checks.length?'<div class="nm" style="overflow-wrap:anywhere">'+checks.map(c=>{
+      const st=num(c.stop), cl=num(c.close), sell=String(c.note||'')==='SELL';
+      return '<b>'+E(c.symbol)+'</b>: '+(st!=null?'stop '+E(money(st))+(c.stop_from?' ('+E(c.stop_from)+')':''):'no stop')
+        +(cl!=null?', settled close '+E(money(cl)):'')+' — '
+        +(sell?'<b style="color:var(--red)">at or below its stop: SELL</b>':E(String(c.note||'not judged').slice(0,160)));
+    }).join('<br>')+'</div>'
+    :'<div class="nm">No bot-managed holding to check.</div>';
+  return h;
 }
 // Everything it says comes from files, so any of it may be one long unbroken word: it
 // wraps anywhere rather than push a 320px phone sideways.
@@ -5630,6 +5955,8 @@ function v19PlanInner(p, live){
   if(p.stale===true) h+=`<div class="nm" style="margin-top:6px;color:var(--amber)"><b>Stale book</b>
     (book ${E(String(p.book_as_of||'?').slice(0,10))}, last settled close ${E(String(p.settled_close||'?').slice(0,10))}):
     no buys; only sells of stocks whose close is at or below their stop.</div>`;
+  const xo=!!(live&&p.exits_only);
+  if(xo) h+=v19StopChecksHTML(p);
   const orders=(Array.isArray(p.orders)?p.orders:[]).filter(o=>o&&typeof o==='object');
   // V19 mode: what became of each order is the bot's own per-order result (ib_bot _v19_execute,
   // the block's "results": {symbol, action, qty, status, note}), joined by symbol and action,
@@ -5643,7 +5970,8 @@ function v19PlanInner(p, live){
                                                     &&up(r.action)===up(o.action));
       if(k<0) return null; used.add(k); return pool[k]; });
   }
-  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">${live?'Planned orders':'Orders it would send'}
+  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">${xo?'Stop sells this run'
+    :live?'Planned orders':'Orders it would send'}
     (${orders.length})</div>`;
   if(live&&orders.length){
     if(!have) h+=`<div class="nm" style="color:var(--amber)">The bot published no result for each order
@@ -5655,7 +5983,7 @@ function v19PlanInner(p, live){
   }
   h+=orders.length
     ?'<div class="list-wrap" style="margin-top:6px">'+orders.map((o,i)=>v19OrderRow(o, live?(rs[i]||null):undefined)).join('')+'</div>'
-    :'<div class="nm">None.</div>';
+    :'<div class="nm">'+(xo?'None: no stop was hit.':'None.')+'</div>';
   const skips=(Array.isArray(p.skips)?p.skips:[]).filter(s=>s!=null);
   if(skips.length){
     const one=s=>typeof s==='object'?E(String(s.symbol||s.ticker||''))+(s.reason||s.why?' — '+E(String(s.reason||s.why).slice(0,160)):'')
@@ -5719,13 +6047,69 @@ async function loadActBook(){
   let f;
   try{ f=await fetchRaw('v19_target_book.json'); }catch(e){ f={kind:'unreachable',status:0}; }
   ACT_BOOK=f; ACT_BOOK_AT=f.kind==='ok'?Date.now():Date.now()-29*60e3; ACT_BOOK_BUSY=false;
-  if(DATA&&liveModel()==='V19') renderActions();
+  if(DATA&&liveModel()==='V19'){ renderActions(); if(f.kind==='ok'&&BOT) posRerender(); }  // cards: V19's stops
+}
+// Is this bot holding run by V19 now? Tagged "model": "V19" by the bot (a V19 buy); or - the
+// bot itself trading V19 - it has a V19 stop: the bot's last stop checks name its stop "V19
+// book", or, with no check for it, V19's book carries a stop for it (ib_bot _v19_note_stops
+// gives every such holding its "v19_stop", which publish_state then shows). A D3+E1 holding
+// V19 does not carry keeps its D3+E1 stop until V19's evening run sells it.
+function v19Managed(b){
+  if(!b||typeof b!=='object') return false;
+  if(b.model==='V19') return true;
+  if(liveModel()!=='V19'||botLiveModel()!=='V19') return false;
+  const sym=String(b.symbol||'').toUpperCase();
+  const chk=v19StopChecks().find(c=>String(c.symbol||'').toUpperCase()===sym);
+  if(chk) return chk.stop_from==='V19 book';
+  const bk=actBook(); if(!bk) return false;
+  const rows=Array.isArray(bk.target_after_next_open)?bk.target_after_next_open:(Array.isArray(bk.stocks)?bk.stocks:[]);
+  const t=rows.find(r=>r&&String(r.ticker||'').toUpperCase()===sym);
+  return Number(t&&t.stop)>0;
+}
+// The V19 stop the bot's last stop check used for this holding, or null (then the published
+// stop stands: in V19 mode the bot publishes V19's stop for a holding V19 carries).
+// The bot's last stop checks, as a list of objects; anything else (an older or broken file)
+// counts as none.
+function v19StopChecks(){
+  const v=(v19Plan()||{}).stop_checks;
+  return Array.isArray(v)?v.filter(c=>c&&typeof c==='object'):[];
+}
+function v19StopOf(b){
+  const sym=String((b&&b.symbol)||'').toUpperCase();
+  const chk=v19StopChecks().find(c=>String(c.symbol||'').toUpperCase()===sym);
+  const s=Number(chk&&chk.stop);
+  return chk&&chk.stop_from==='V19 book'&&s>0?s:null;
 }
 function actBook(){
   const f=ACT_BOOK, j=(f&&f.kind==='ok')?f.j:null;
   return (j&&typeof j==='object'&&!Array.isArray(j)&&j.schema==='v19_target_book/1')?j:null;
 }
-function v19BookHTML(b){
+// The last US close the bot can count as settled: the bot's own word in its V19 block, else the
+// latest weekday whose book could have been built by now (a book for close D is built from
+// 22:40 UTC on D, so before 23:00 UTC the day before still counts). No holiday calendar: on a
+// US market holiday the warning below says that it is then normal.
+function v19SettledClose(){
+  const s=String((v19Plan()||{}).settled_close||'').slice(0,10);
+  if(mIsDay(s)) return s;
+  let t=Date.now()-23*3600e3;
+  for(let i=0;i<7;i++,t-=864e5){ const d=new Date(t), w=d.getUTCDay(); if(w>0&&w<6) return d.toISOString().slice(0,10); }
+  return null;
+}
+// The switch in plain words, until V19's first evening run has posted results: what the book
+// holds that the account does not (the bot buys it), and the other way round (the bot sells it -
+// holdings bought by hand excepted). The account side is the bot's published positions.
+function v19SwitchDiffHTML(rows){
+  const E=mEsc;
+  const live=new Set(((BOT&&BOT.positions)||[]).filter(x=>x&&Number(x.qty||x.position||0)!==0)
+    .map(x=>String(x.symbol||'').toUpperCase()).filter(Boolean));
+  const want=new Set(rows.map(x=>String(x.ticker||'').toUpperCase()).filter(Boolean));
+  const onlyV19=[...want].filter(t=>!live.has(t)), onlyYou=[...live].filter(t=>!want.has(t));
+  return `<div class="nm" data-switch-diff="1" style="margin-top:8px;font-weight:700;color:var(--txt)">What the first
+    V19 run changes</div><div class="nm">V19 holds, you don't (the bot buys these): <b>${E(onlyV19.join(', ')||'nothing')}</b></div>
+    <div class="nm" style="margin-top:2px">You hold, V19 doesn't (the bot sells these; anything you bought by hand
+    stays yours): <b>${E(onlyYou.join(', ')||'nothing')}</b></div>`;
+}
+function v19BookHTML(b, pending){
   const E=mEsc, f=ACT_BOOK;
   let h=`<div class="sec-h" style="margin-top:14px">V19's book</div>`;
   if(!b){
@@ -5742,19 +6126,33 @@ function v19BookHTML(b){
     +E(String(b.generated_utc).slice(0,16).replace('T',' '))+' UTC':''}.</div>`;
   if(age>MODEL_OLD_DAYS) h+=`<div class="nm" style="margin-top:6px;color:var(--red)"><b>This book is ${
     isFinite(age)?age+' days':'of unknown'} old</b>: the nightly build may have stopped.</div>`;
-  // the trades V19 queued at that close for the next open
-  const nx=Array.isArray(b.next_open)?b.next_open.filter(x=>x&&typeof x==='object'):null;
-  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">Queued for the next open</div>`;
-  if(!nx) h+='<div class="nm">This book carries no list of queued trades (it was built before they were published).</div>';
-  else if(!nx.length) h+='<div class="nm">Nothing queued: V19 keeps its book as it is.</div>';
-  else h+='<div class="list-wrap" style="margin-top:6px">'+nx.map(x=>{ const a=String(x.action||'').toUpperCase();
-      return `<div class="list-row" style="display:block;cursor:default"><b class="${a==='BUY'||a==='ADD'?'pnl-pos':'pnl-neg'}">${E(a)}</b>
-        <b>${E(x.ticker)}</b><div class="nm" style="overflow-wrap:anywhere">${E(x.reason||'')}</div></div>`; }).join('')+'</div>';
+  // older than the last settled US close: the bot buys nothing from it (stops are still checked)
+  const settled=v19SettledClose(), asOf=String(b.as_of_bar||'').slice(0,10);
+  if(mIsDay(asOf)&&settled&&asOf<settled&&!(age>MODEL_OLD_DAYS)) h+=`<div class="nm" data-book-behind="1"
+    style="margin-top:6px;color:var(--amber)"><b>This book is for the ${E(mDay(asOf,false))} close; the last settled
+    US close is ${E(mDay(settled,false))}.</b> The bot buys nothing from a book that is behind (it still checks stops)
+    until the nightly build catches up - normal on a US market holiday.</div>`;
   // what it holds once they are done (an older book: what it held at that close)
   const tg=Array.isArray(b.target_after_next_open)?b.target_after_next_open.filter(x=>x&&typeof x==='object'):null;
   const rows=tg||[...(b.stocks||[]).map(x=>Object.assign({kind:'stock'},x)),
                   ...(b.etfs||[]).map(x=>Object.assign({kind:'etf',ccy:'USD'},x))];
-  const cash=tg?num(b.cash_pct):num((b.split_pct||{}).cash);
+  if(pending){
+    // before V19's first evening run: what it changes in YOUR account, not V19's paper trades
+    h+=v19SwitchDiffHTML(rows);
+  }else{
+    // the trades V19's own backtest queued at that close for the next open (its paper book)
+    const nx=Array.isArray(b.next_open)?b.next_open.filter(x=>x&&typeof x==='object'):null;
+    h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">V19's own next-open trades (its
+      backtest book)</div>`;
+    if(!nx) h+='<div class="nm">This book carries no list of them (it was built before they were published).</div>';
+    else if(!nx.length) h+='<div class="nm">None: V19’s backtest keeps its book as it is at the next open.</div>';
+    else h+='<div class="list-wrap" style="margin-top:6px">'+nx.map(x=>{ const a=String(x.action||'').toUpperCase();
+        return `<div class="list-row" style="display:block;cursor:default"><b class="${a==='BUY'||a==='ADD'?'pnl-pos':'pnl-neg'}">${E(a)}</b>
+          <b>${E(x.ticker)}</b><div class="nm" style="overflow-wrap:anywhere">${E(x.reason||'')}</div></div>`; }).join('')+'</div>';
+  }
+  // the book's own field is target_cash_pct (engine/v19_runtime/next_open.py); cash_pct is the
+  // contract's first name for it, still read
+  const cash=tg?(num(b.target_cash_pct)!=null?num(b.target_cash_pct):num(b.cash_pct)):num((b.split_pct||{}).cash);
   h+=`<div class="nm" style="margin-top:10px;font-weight:700;color:var(--txt)">${tg?'Holdings after the next open'
     :'Holdings at that close'}</div><div class="v19-hdr" style="margin-top:4px"><span>Holding</span><span>Weight · cut-loss</span></div>`;
   h+='<div class="list-wrap" style="margin-top:0">'+rows.slice().sort((x,y)=>(num(y.weight_pct)||0)-(num(x.weight_pct)||0))

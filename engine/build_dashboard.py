@@ -225,11 +225,48 @@ def v19_headline(h):
         return None
 
 
-def live_model_hint(state):
-    """"V19" when bot_state.json's config.live_model is exactly "V19", else
-    "D3E1" - the bot's own fallback for anything else. Never raises."""
+def switch_file(path):
+    """data/live_model.json as a dict, or None when absent or unreadable. Never raises."""
     try:
-        return "V19" if state["config"]["live_model"] == "V19" else "D3E1"
+        j = json.loads(Path(path).read_text(encoding="utf-8"))
+        return j if isinstance(j, dict) else None
+    except Exception:
+        return None
+
+
+def _utc(s):
+    """A moment as both sources write it - the bot's "2026-12-16 23:35 UTC", the
+    switch file's "2026-12-16T02:26:00Z", or a bare day - as a UTC datetime, or None."""
+    import re
+    m = re.match(r"^(\d{4}-\d\d-\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?\s*(?:Z|UTC)?$", str(s or "").strip())
+    if not m:
+        return None
+    try:
+        return dt.datetime.strptime("%s %s:%s:%s" % (m.group(1), m.group(2) or "00", m.group(3) or "00",
+                                                     m.group(4) or "00"), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def live_model_hint(state, switch=None):
+    """"V19" or "D3E1": the bot's own config.live_model when its bot_state.json
+    carries one, else data/live_model.json's - the file the one-line switch
+    commits beside LIVE_MODEL, which says the model before the bot's next
+    trading run can. The file wins over the bot's word only when it was
+    committed after that run (switched_utc later than config.at), so a later
+    switch or a rollback is never hidden by an old bot value - the page's own
+    rule. Exactly "V19" is V19; anything else D3E1, the bot's own fallback.
+    Never raises."""
+    try:
+        cfg = state.get("config") if isinstance(state, dict) else None
+        said = cfg.get("live_model") if isinstance(cfg, dict) else None
+        filed = switch.get("live_model") if isinstance(switch, dict) else None
+        if isinstance(said, str):
+            sw, at = _utc(switch.get("switched_utc")) if isinstance(switch, dict) else None, _utc(cfg.get("at"))
+            if isinstance(filed, str) and sw is not None and (at is None or sw > at):
+                said = filed
+            return "V19" if said == "V19" else "D3E1"
+        return "V19" if filed == "V19" else "D3E1"
     except Exception:
         return "D3E1"
 
@@ -408,7 +445,7 @@ def main():
         # the build's copy of the bot's config.live_model: the page waits on the
         # live file instead of flashing D3+E1 when this says V19 (the live file,
         # read raw, always decides)
-        "live_model": live_model_hint(bot_state),
+        "live_model": live_model_hint(bot_state, switch_file(DATA_DIR / "live_model.json")),
         # which stock signals ran and what E1 decided - see model_report()
         "model": model,
         # monitored = products with analyzable data (matches the Search list);

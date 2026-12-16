@@ -1,0 +1,6 @@
+{
+ "live_model": "V19",
+ "switched_utc": "2026-12-16T02:26:00Z",
+ "first_trading_run_utc": "2026-12-16T23:35:00Z",
+ "rollback": "set LIVE_MODEL = \"D3E1\" in execution/ib_bot.py AND live_model \"D3E1\" with a new switched_utc here (execution/test_v19_page.py checks they match)"
+}

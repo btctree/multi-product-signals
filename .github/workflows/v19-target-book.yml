@@ -19,6 +19,9 @@ name: V19 target book
 #             The book for that day's close lands before the 23:35 UTC trading run.
 #   * 02:00 UTC Tue-Sat - BACKUP only: its first step skips everything when the last
 #             settled close already has a committed book (the 22:40 run made it).
+#   * push of a release - a commit changing this file or engine/v19_runtime/** builds the
+#             last settled close at once (the gate still skips a close that already has a
+#             book); V19 orders still go only at the bot's 23:35 UTC run.
 #   * by hand (workflow_dispatch) - always builds; still never replaces a committed book.
 # ONE BOOK PER CLOSE: once a book for a close is on main the bot may have traded it, so
 # no later run replaces it (build_target_book.py writes nothing for a booked close, and
@@ -36,7 +39,10 @@ name: V19 target book
 on:
   push:
     branches: [main]
-    paths: [data/post_close_build.json]   # the VM's 22:40 UTC post-close request
+    paths:
+      - data/post_close_build.json             # the VM's 22:40 UTC post-close request
+      - .github/workflows/v19-target-book.yml  # a release of this job ...
+      - engine/v19_runtime/**                  # ... or of the model: book the last close now
   schedule:
     - cron: "0 2 * * 2-6"      # Tue-Sat 02:00 UTC: backup, builds only an unbooked close
   workflow_dispatch:

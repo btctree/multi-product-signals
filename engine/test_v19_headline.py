@@ -86,9 +86,32 @@ def t5_the_live_model_hint():
     for s in ({"config": {"live_model": "D3E1"}}, {"config": {"live_model": "v19"}},
               {"config": {"live_model": "V19 "}}, {"config": {}}, {"config": None}, {}, None, [], "x"):
         assert h(s) == "D3E1", s
+    # 16 Dec 2026: the switch file stands in until the bot's own config carries a live_model ...
+    sw = {"live_model": "V19", "switched_utc": "2026-12-16T02:26:00Z"}
+    assert h({"config": {"at": "2026-12-15 23:35 UTC"}}, sw) == "V19"
+    assert h({}, sw) == "V19" and h(None, sw) == "V19"
+    for bad in ({"live_model": "v19"}, {"live_model": 1}, {}, None, ["V19"]):
+        assert h({"config": {}}, bad) == "D3E1", bad
+    # ... the bot's own word from a run after the file wins; the file committed after the bot's
+    # run wins (a later switch or a rollback is never hidden by an old bot value); one parse for
+    # the bot's "2026-12-16 10:00 UTC" and the file's ISO moment
+    assert h({"config": {"live_model": "D3E1", "at": "2026-12-16 10:00 UTC"}}, sw) == "D3E1"
+    assert h({"config": {"live_model": "D3E1", "at": "2026-12-15 23:35 UTC"}}, sw) == "V19"
+    assert h({"config": {"live_model": "V19", "at": "2026-12-16 10:00 UTC"}},
+             {"live_model": "D3E1", "switched_utc": "2026-12-17T09:00:00Z"}) == "D3E1"
+    assert h({"config": {"live_model": "V19", "at": "2026-12-16 10:00 UTC"}}, {"live_model": "D3E1"}) == "V19"
+    assert h({"config": {"live_model": "D3E1"}}, sw) == "V19", "no run time: the switch file is the newer word"
+    assert B._utc("2026-12-16 23:35 UTC") == B._utc("2026-12-16T23:35:00Z") and B._utc("junk") is None
+    # the committed file is read safely
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="mps-switch-"))
+    (d / "bad.json").write_text("{not json", encoding="utf-8")
+    assert B.switch_file(d / "bad.json") is None and B.switch_file(d / "none.json") is None
+    assert B.switch_file(HERE.parent / "data" / "live_model.json")["live_model"] in ("V19", "D3E1")
     src = (HERE / "build_dashboard.py").read_text(encoding="utf-8")
-    assert '"live_model": live_model_hint(bot_state),' in src
-    print("t5 the build's live-model copy: exactly 'V19' is V19, anything else D3E1, never raises OK")
+    assert '"live_model": live_model_hint(bot_state, switch_file(DATA_DIR / "live_model.json")),' in src
+    print("t5 the build's live-model copy: the bot's own word when its config has one, else "
+          "data/live_model.json; exactly 'V19' is V19, anything else D3E1, never raises OK")
 
 
 if __name__ == "__main__":

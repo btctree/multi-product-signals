@@ -621,7 +621,11 @@ class Workflow(unittest.TestCase):
         on = wf.get(True) or wf.get("on")
         self.assertEqual(on["schedule"], [{"cron": "0 2 * * 2-6"}])
         # step 2: the VM's 22:40 UTC post-close request starts the build, and only that file
-        self.assertEqual(on["push"], {"branches": ["main"], "paths": ["data/post_close_build.json"]})
+        # ... and a release of this job or of the model books the last close at once
+        self.assertEqual(on["push"], {"branches": ["main"],
+                                      "paths": ["data/post_close_build.json",
+                                                ".github/workflows/v19-target-book.yml",
+                                                "engine/v19_runtime/**"]})
         self.assertEqual(wf["permissions"], {"contents": "read"})
         b, c = wf["jobs"]["build"], wf["jobs"]["commit"]
         self.assertEqual(b["if"], "github.ref == 'refs/heads/main'")

@@ -466,8 +466,10 @@ def t1_the_loaders(R):
     raw = "https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/"
     c = R["consts"]
     assert c["raw"] == raw and c["book"] == raw + "v19_target_book.json"
+    # the market-filter line joined on 16 Dec 2026 (owner: "multi-product with market cap")
     assert c["files"] == [["v19_curve.json", "v19_forward_log.json"],
-                          ["d3e1_shadow_curve.json", "d3e1_forward_log.json"]], c["files"]
+                          ["d3e1_shadow_curve.json", "d3e1_forward_log.json"],
+                          ["d3e1_mf_shadow_curve.json", "d3e1_mf_forward_log.json"]], c["files"]
     for u, f in zip(R["seen"], ("v19_curve.json", "d3e1_shadow_curve.json",
                                 "v19_forward_log.json", "d3e1_forward_log.json")):
         assert u.startswith(raw + f + "?t="), "not read raw with a cache-buster like the book: %r" % u
@@ -502,7 +504,7 @@ def t2_stale_and_the_cards(R):
     sets = {x["label"]: x for x in s["chart"]["sets"]}
     st = sets["V19 — STALE, ends 2026-12-04"]
     assert st["dash"] == [5, 4] and st["color"] == "#338ced8c", st
-    assert sets["Original model"]["dash"] == [] and sets["Original model"]["color"] == "#e76624"
+    assert sets["Original model"]["dash"] == [] and sets["Original model"]["color"] == "#a3e635"
     assert "stale, not compared" in s["html"] and '<span class="pill" style="color:var(--red)">stale</span>' in s["html"]
     m = R["missing"]
     assert RED + "V19 curve is not built yet.</b>" in m["html"] and "No line is drawn for it until it is." in m["html"]
@@ -675,7 +677,9 @@ def t5_the_account_comparison(R, C):
                  "Your account · D3+E1, tie-break A", "the account ran the old model E until 26 Oct",
                  "From 16 Dec · model lines are the frozen forward logs", "No forward data yet."):
         assert want in h, "account table lost %r" % want
-    assert h.count('<span class="pill">backtest · today’s list</span>') == 4, \
+    # 3 rows in the chart list (V19, the original model, and since 16 Dec the market-filter line, not
+    # built in this fixture) and the 2 drawn models in the account table
+    assert h.count('<span class="pill">backtest · today’s list</span>') == 5, \
         "every model row, in the chart list and the account table, is marked a backtest on today's list"
     hf = R["fwd"]["html"]
     assert ("Same dates for every line: <b>2026-12-15</b> (the day-end before the first logged day) → "
@@ -693,8 +697,12 @@ def t6_load_model_and_errors(R):
         print("t6 node not on PATH - skipped")
         return
     e = R["e2e"]
-    assert e["loaded"] and e["states"] == ["ok", "malformed"] and e["logs"] == ["none", "none"], e
+    # the market-filter files (16 Dec 2026) are 404 here: missing, and calm (its own check below)
+    assert e["loaded"] and e["states"] == ["ok", "malformed", "missing"] \
+        and e["logs"] == ["none", "none", "none"], e
     assert e["sets"] == ["V19"], e["sets"]
+    assert "With market filter: building - first data after the nightly job.</b>" in e["html"]
+    assert "With market filter curve is not built yet" not in e["html"]
     assert "Original model curve is malformed.</b>" in e["html"] and "not valid JSON" in e["html"]
     assert "Book as of<b>2026-12-11</b>" in e["html"] and "V19 target book" in e["html"]
     assert "forward log is" not in e["html"], "logs not built yet at launch must not raise a card"

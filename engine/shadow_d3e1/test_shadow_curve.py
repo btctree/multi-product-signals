@@ -701,6 +701,14 @@ def t8_offline_isolated_and_clean():
 def t9_the_workflow_keeps_its_shape():
     w = (REPO / ".github" / "workflows" / "d3e1-shadow-curve.yml").read_text(encoding="utf-8")
     assert 'cron: "30 2 * * 2-6"' in w and "workflow_dispatch:" in w
+    # triggers: the nightly schedule, by hand, and a push to main that changes this job (never the data files it commits)
+    on = w.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.findall(r"^  (\w+):", on, re.M) == ["schedule", "push", "workflow_dispatch"], on
+    push = on.split("  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+    assert [x.strip() for x in push.strip().splitlines()] == [
+        "branches: [main]", 'paths: [".github/workflows/d3e1-shadow-curve.yml", "engine/shadow_d3e1/**"]'], push
+    assert "data/" not in push and "tags" not in push and "pull_request" not in on
+    assert "${{ inputs.cold_build && '--cold' || '' }}" in w                 # no input on a push or schedule: a warm run
     assert re.search(r"^permissions:\n  contents: read$", w, re.M)
     assert w.count("contents: write") == 1                                     # the commit job only
     commit_job = w.split("\n  commit:", 1)[1]
