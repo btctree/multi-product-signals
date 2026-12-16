@@ -2,10 +2,12 @@
 
 `data/d3e1_shadow_curve.json` is one line on the dashboard's Model tab: what the original model, **D3+E1 with tie-break A**,
 would have done with HK$200,000 in cash from the first US session on or after 2015-05-04 to the last settled close, one point
-per weekday, in HKD. A GitHub job rebuilds the whole line every night (Tue-Sat 02:30 UTC) and commits it only when every check
-passes. From 2026-12-16 the same job also appends to `data/d3e1_forward_log.json`, an add-only record of each night's day
-returns that the Model tab's forward view is drawn from (see "The forward log"). It never trades and nothing under `execution/`
-reads either file.
+per weekday, in HKD. A GitHub job rebuilds the whole line every night and commits it only when every check passes: on the
+VM's 22:40 UTC post-close request (a push of `data/post_close_build.json`, Mon-Fri, since 16 Dec 2026), again on each hourly
+retry of that request while a line is behind (below), and on its Tue-Sat 02:30 UTC schedule. From 2026-12-16 the same job also
+appends to `data/d3e1_forward_log.json`, an add-only record of each night's day returns that the Model tab's forward view is
+drawn from (see "The forward log"). It never trades, and no trading code reads either file: the one reader under `execution/`
+is `post_close_retry.py`, which takes only the curve's `as_of_bar` to decide whether to ask GitHub again (see "Hourly retry").
 
 The same job and run also draw a second line, **the original model with the 100-day market filter**: the same rules, but no
 new buy in a market whose home index closes below its 100-day average (see "The market-filter line"). Its files are
@@ -133,8 +135,11 @@ The run exits 2 and leaves both lines' data files untouched when any of the firs
 line's files untouched when the last three hold for that line:
 
 - a frozen file or the manifest has moved;
-- more than 0.5% of the downloads failed, an exchange rate or the interest-rate series has no fresh bars, the newest US bar is
-  more than 4 days before the close the run should reach, or more than 5% of the names Yahoo answered for end over 7 days early;
+- more than 0.5% of the downloads failed, an exchange rate or the interest-rate series has no fresh bars, more than 5% of the
+  names Yahoo answered for end over 7 days early, or the prices stop short of the last settled US close: the newest US bar, or
+  fewer than 95% of the US names Yahoo answered for, before the last NYSE session on or before the run's close
+  (`engine/nyse_holidays.py`, so a US holiday never refuses a run). Since 16 Dec 2026, by the owner's approval; it used to take a
+  newest US bar up to 4 days old, so a run a session short was published as tonight's line;
 - E1 did not run on every US name it had to judge (switched off, no `SEC_USER_AGENT`, SEC out of reach for a name with no
   cached copy), or more than max(5, 2%) of those names had to use an older copy;
 - the curve fails `check_curve.py`: the schema's keys exactly, ascending weekdays, no NaN, start on 2015-05-04 to 05-08 with
@@ -153,6 +158,14 @@ fetches `origin/main`, resets to it, and for each line separately checks its cur
 files in only if they pass. It refuses if anything else is staged, reads `as_of_bar` from the curves it copied (they must
 agree), commits with `[skip ci]` and pushes. A push race starts again from the new `origin/main`; nothing is rebased. A line
 it left out fails the job with an `::error::` naming it.
+
+## Hourly retry
+
+The VM's 22:40 UTC request starts this job and the V19 book job at once (both have a push trigger on
+`data/post_close_build.json`). If either file on `main` is still behind the last settled US close afterwards - this line's
+`as_of_bar`, or the V19 book's - the VM's hourly :25 publish run pushes the request again, at most 20 times per close, then
+sends one Telegram alert (`execution/post_close_retry.py`; see `engine/v19_runtime/README.md`, "Fresh prices and the hourly
+retry"). A retry while this line is already current re-runs the job: the same close again, no new forward-log row.
 
 ## Running it
 

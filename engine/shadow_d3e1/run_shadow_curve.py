@@ -22,8 +22,10 @@ What one run does:
   1. checks that nothing frozen has moved (engine/forward/frozen.py), and stops if it has;
   2. brings the bar cache up to the last settled close: on a warm cache only the last 35 days of each name are fetched from Yahoo,
      on a cold one everything from 2014-01-02 (cache.py);
-  3. refuses if the data are bad: too many failed downloads, no fresh exchange rates or interest rate, the newest US bar more than
-     4 days before the close it should reach, or more than 5% of the names Yahoo answered for ending over 7 days early;
+  3. refuses if the data are bad: too many failed downloads, no fresh exchange rates or interest rate, more than 5% of the names
+     Yahoo answered for ending over 7 days early, or prices that stop short of the last settled US close - the newest US bar, or
+     fewer than 95% of the US names Yahoo answered for, before the last NYSE session on or before the run's close (NYSE holidays
+     stepped over: engine/nyse_holidays.py). Since 16 Dec 2026 (owner's approval); it used to accept a US bar up to 4 days old;
   4. builds the rule arrays with the frozen code (forward.scoreboard.install_data, forward.rules), runs E1 on every US dip from the
      start with SEC facts by filing date (cache.SecFacts), or skips E1 with --e1 off;
   5. runs the scoreboard's LIVE arm (variant D3E1, rank rawmom; sizing cashfree, cap 50,000, kill off, FX hold) through
@@ -69,6 +71,7 @@ from forward.fp_sim import ForwardSim         # noqa: E402
 from shadow_d3e1 import cache as C            # noqa: E402
 from shadow_d3e1 import check_curve as CK     # noqa: E402
 from shadow_d3e1 import market_filter as MF   # noqa: E402
+import nyse_holidays as NY                    # noqa: E402  (engine/: the data checks' NYSE holiday table)
 
 CANONICAL_OUT = REPO / "data" / "d3e1_shadow_curve.json"
 FORWARD_LOG = REPO / "data" / "d3e1_forward_log.json"
@@ -94,7 +97,10 @@ VARIANTS = {
            "e1_part": MF_E1_PART_MODEL, "out": CANONICAL_MF_OUT, "log": MF_FORWARD_LOG, "engine_extra": MF_ENGINE_TEXT},
 }
 assert set(VARIANTS) == set(CK.MODEL_OF) and all(VARIANTS[v]["model"] == CK.MODEL_OF[v] for v in VARIANTS)
-STALE_US_DAYS = 4          # the newest US bar may be this many calendar days before the close the run should reach (a holiday)
+# The newest US bar, and MIN_US_AT_CLOSE of the US names Yahoo answered for, must reach the last NYSE session on or before the
+# run's close (owner's approval, 16 Dec 2026). The old rule took a newest US bar up to 4 calendar days old, so a run whose
+# prices stopped a session short was published as tonight's line.
+MIN_US_AT_CLOSE = 0.95
 STALE_NAME_DAYS = 7
 MAX_STALE_NAMES = 0.05     # share of names Yahoo answered for whose bars end more than STALE_NAME_DAYS early
 
@@ -184,14 +190,28 @@ def data_gates(fz, bars, info, end, offline, own=()):
     us = [b.index[-1] for t, b in bars.items() if fz.market_of.get(t) == "US"]
     if not us:
         raise Refused("no US bars at all")
-    if (e - max(us)).days > STALE_US_DAYS:
-        raise Refused("stale data: the newest US bar is %s, %d days before the close of %s" % (max(us).date(), (e - max(us)).days, end))
+    us_close = settled_us_close(end)
+    if max(us).date() < us_close:
+        raise Refused("stale data: the newest US bar is %s, before the last settled US close %s (the run's close is %s; NYSE "
+                      "holidays excepted) - Yahoo has not published it yet" % (max(us).date(), us_close, end))
     answered = [t for t in fz.sim_tickers if t in bars and (offline or t not in info["carried"])]
     late = sorted(t for t in answered if (e - bars[t].index[-1]).days > STALE_NAME_DAYS)
     if answered and len(late) > MAX_STALE_NAMES * len(answered):
         raise Refused("stale data: %d of %d names end more than %d days before %s, for example %s"
                       % (len(late), len(answered), STALE_NAME_DAYS, end, ", ".join(late[:5])))
+    us_answered = [t for t in answered if fz.market_of.get(t) == "US"]
+    short = sorted(t for t in us_answered if bars[t].index[-1].date() < us_close)
+    if us_answered and len(us_answered) - len(short) < MIN_US_AT_CLOSE * len(us_answered):
+        raise Refused("stale data: only %d of %d US names reach the last settled US close %s (need %d%%), for example %s"
+                      % (len(us_answered) - len(short), len(us_answered), us_close, round(100 * MIN_US_AT_CLOSE),
+                         ", ".join(short[:5])))
     return late
+
+
+def settled_us_close(end):
+    """The US close a run to `end` must reach: the last NYSE session on or before it (engine/nyse_holidays.py), as a date.
+    On a US holiday that is the session before, so a holiday never refuses the run."""
+    return NY.session_on_or_before(pd.Timestamp(end).date())
 
 
 def write_doc(doc, path):

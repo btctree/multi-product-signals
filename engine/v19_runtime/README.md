@@ -34,6 +34,10 @@ Nearly all of it is at *import* — unpickling the caches and building the 3023x
   book for that day's close should be on main well before the 23:35 UTC trading run, which
   then trades V19's next-open decisions at the very next open - the sim's own timing. If it
   is late, the 23:35 run finds a stale book and buys nothing (stop sells only).
+- **Hourly retry until current** (owner, 16 Dec 2026). While main's book, or the original
+  model's shadow curve, is behind the last settled US close, the VM's hourly :25 publish
+  run pushes the request again (`execution/post_close_retry.py`), at most 20 times a close,
+  then sends one Telegram alert. See "Fresh prices and the hourly retry" below.
 - **02:00 UTC Tue-Sat - backup only.** The first step (`book_checks.py --gate`, standard
   library, before anything is installed) skips the whole run when the committed book
   already covers the last settled close. It builds only if the 22:40 run failed or never
@@ -48,6 +52,67 @@ Nearly all of it is at *import* — unpickling the caches and building the 3023x
   `target_after_next_open` (the older advisory format) never locks its close - the gate
   builds and the commit job replaces it with the same close's new-format book.
 - A run by hand (`workflow_dispatch`) always builds and is held to the same rule.
+
+## Fresh prices and the hourly retry
+
+Owner, 16 Dec 2026: *"if pricing update failed, auto retry every hour until data updated"*,
+and approval to start the original model's shadow job on the 22:40 request and require the
+settled close there too.
+
+**The failure it fixes.** On 16 Dec the 13:02 UTC run counted 987/987 tickers "updated"
+while SPY's newest bar stayed at 14 Dec: `update_live_cache.py` fetches with a 7-day overlap,
+so every ticker whose fetch returned overlapping rows counted, moved or not. The job went
+green with a 14 Dec book although the 15 Dec close had settled.
+
+**The rule.** The close the prices must reach is `book_checks.settled_us_close(now)`: the
+weekday rule (`last_finished_close`, 22:00 UTC) stepped back over NYSE full closures from
+`engine/nyse_holidays.py` (official NYSE dates for 2026 and 2027; the source is cited in the
+file). So a US holiday never fails a run: on 25 Dec the close to reach is 24 Dec. The table
+is used only by these data checks and the retry, never by the bot's trading clock
+(`execution/market_clock.py`); `engine/test_nyse_holidays.py` fails from 1 Dec 2027 so the
+next year is added in time, and outside the table every weekday counts (the strict side:
+a red job and a retry, never a stale book taken as current).
+
+| Check | Where | Fails when |
+|---|---|---|
+| SPY | `update_live_cache.us_close_check` | its newest bar is before the settled US close |
+| US stocks | same | fewer than 95% (`book_checks.MIN_US_AT_CLOSE`) of the cache's US stocks have that close's bar |
+| US-priced ETF files | `build_target_book.main` after `real_etfs.refresh` | TBF, USDU, PDBC or BIL ends before it |
+| The book | `build_target_book.main` (with `--refresh`) | `as_of_bar` is before it |
+
+Any of them: exit non-zero, nothing written, the job is red and nothing is committed. The
+original model's shadow job has the same rule (`engine/shadow_d3e1/run_shadow_curve.data_gates`:
+the newest US bar and 95% of the US names Yahoo answered for), replacing its old
+"newest US bar up to 4 days old".
+
+**The retry** (`execution/post_close_retry.py`, inside the VM's hourly :25 publish line,
+after its own publish; the VM's crontab cannot change). Each run waits for D, the last NYSE
+session whose 22:40 UTC request time has passed, and reads origin/main:
+
+| State | Action |
+|---|---|
+| this book (`decided_on_close`, `as_of_bar`) and the shadow curve (`as_of_bar`) reach D | nothing |
+| either behind, last request under 55 min old | wait (the 22:40 request is 45 min old at 23:25, so the first retry is 00:25 UTC) |
+| either behind, 20 retries already made for D | none more; one Telegram alert (`alerts.enqueue`, once per close) |
+| either behind otherwise | push `data/post_close_build.json` again with `"attempt": n` and a new `requested_at`: both jobs (and `daily.yml`) start |
+
+Why 20 and not 24: a weekday close is waited for from its 22:40 request to the next one, and
+after the 55-minute wait that window holds 23 hourly :25 slots (00:25 to 22:25 UTC). A cap of
+24 could never be reached, so the alert would never go; at 20 it goes at about 20:25 UTC,
+before the next close's request. A Friday close is waited for over the weekend, with the same
+cap. A holiday is never D, so nothing is retried for one. The retry goes through
+`post_close_build.commit_request`, the 22:40 request's own one-file commit and push, under
+its lock; the 22:40 request is unchanged. It never raises into the publish run.
+
+**A retry never replaces a traded book.** The retry only pushes the request file. The gate
+skips a close that is already booked; `build_target_book.py` writes nothing for a booked
+close; the commit job re-checks against the newest main (`--close-status`). A retry while
+only the shadow curve is behind therefore costs this job one cheap gate step.
+
+**No hourly GitHub schedule.** Considered and not added: GitHub started this job's 02:00
+schedule ~11 h late on 16 Dec and fired `daily.yml`'s hourly schedule 2-3 times a day from
+13 to 16 Dec, while each 22:40 push started its run within seconds. A push from the VM is
+the reliable trigger; the 02:00 schedule stays as the backstop for a VM outage.
 
 ## The build job
 
@@ -70,6 +135,10 @@ Nearly all of it is at *import* — unpickling the caches and building the 3023x
      `data_real_etfs/` are not opened by any V19 code, so they are not refreshed or checked.)
    - The book is refused if any of the seven ends more than **3 weekdays** before the newest
      stock bar.
+   - **The last settled US close must be in** (16 Dec 2026): the refresh fails, writing
+     nothing, when SPY's newest bar or fewer than 95% of the cache's US stocks reach
+     `book_checks.settled_us_close`; so does the build when the four US-priced ETF files
+     (TBF, USDU, PDBC, BIL) or the book's own `as_of_bar` stop short of it. See below.
    - The panel is cut at the **last settled close** (`book_checks.last_finished_close`, the
      forward scoreboard's rule: the day's bars count from 22:00 UTC), so a manual run during
      US hours never books an intraday bar. At 02:00 UTC this cuts nothing.

@@ -19,7 +19,10 @@ Usage:
     python build_target_book.py [--refresh] [--parity] [--out PATH] [--curve-out PATH]
                                 [--log-out PATH] [--etf-dir DIR]
       --refresh   pull new bars into the price cache (fails closed) and re-download the seven
-                  real ETF/FX CSVs V19 reads into <cache>/real_etfs; the model then reads those
+                  real ETF/FX CSVs V19 reads into <cache>/real_etfs; the model then reads those.
+                  Fails, writing nothing, when SPY, 95% of the US stocks, the four US-priced
+                  ETF files or the book itself stop short of the last settled US close
+                  (book_checks.settled_us_close: NYSE holidays stepped over)
       --parity    also run V19 to 2026-12-11 on this cache with the audited ETF CSVs and
                   record the gap to the audited run in the book (never fails on the gap)
       --etf-dir   which real ETF/FX CSVs to read when not refreshing (default: <cache>/real_etfs
@@ -254,6 +257,17 @@ def main() -> int:
         for k, v in rep.items():
             print(f"       {k:8s} {v['rows']:>5} rows {v['first']}..{v['last']}  "
                   f"max drift vs audited copy {v['max_close_drift_vs_audited_pct']}%")
+        # the US-priced ETF files must reach the last settled US close too (16 Dec 2026:
+        # TBF/USDU/PDBC/BIL all ended 14 Dec in the 13:02 UTC run); taken after the
+        # downloads, so the clock can only make it stricter than the refresh's own check
+        us_close = BC.settled_us_close(datetime.now(timezone.utc))
+        stale = BC.us_etf_close_problems(us_close, rep)
+        if stale:
+            for p in stale:
+                print(f"[v19] FAIL: {p}", file=sys.stderr)
+            print("[v19] the real ETF/FX files do not reach the last settled US close; aborting "
+                  "rather than publishing a stale book", file=sys.stderr)
+            return 4
         etf_dir = REFRESHED_ETF_DIR
     elif a.etf_dir:
         etf_dir = Path(a.etf_dir)
@@ -270,6 +284,14 @@ def main() -> int:
         print(f"[v19] ETF/FX files too old for this book: {e}", file=sys.stderr)
         return 5
     bad = BC.validate_book(book) + BC.validate_curve(curve, book)
+    if a.refresh:
+        # belt and braces after the refresh's own check: a refreshed book never stops short
+        # of the last settled US close (the 16 Dec 13:02 UTC run booked 14 Dec after the
+        # 15 Dec close had settled). NYSE holidays are stepped over (engine/nyse_holidays.py).
+        us_close = BC.settled_us_close(datetime.now(timezone.utc))
+        if str(book.get("as_of_bar")) < us_close:
+            bad.append(f"the book is for the {book.get('as_of_bar')} close, before the last "
+                       f"settled US close {us_close} - the prices did not reach it")
     log_path = Path(a.log_out) if a.log_out else Path(a.out).with_name("v19_forward_log.json")
     old_log = _read_json(log_path) if log_path.exists() else None
     if log_path.exists() and old_log is None:

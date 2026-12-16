@@ -20,17 +20,25 @@ name: D3+E1 shadow curve (original model)
 # Least privilege, as in daily.yml: the build job runs PyPI code and holds a read-only token; the small commit job (main only)
 # holds the write token, installs nothing, checks the hand-over with the standard library and commits those four files only.
 #
-# 02:30 UTC Tue-Sat: after the V19 job (02:00) and after Yahoo has settled the previous US session. Also on a push to main that
-# changes this workflow or engine/shadow_d3e1/ (so a release of the job runs it at once, not the next night). The data files the
-# commit job pushes are outside those paths, and its commits carry [skip ci], so it never triggers itself. A second run for a
-# close already logged appends no row (the forward logs are add-only and take only new dates).
+# WHEN (owner's approval, 16 Dec 2026: run on the 22:40 request and require the settled close):
+#   * push of data/post_close_build.json - the VM's 22:40 UTC post-close request (execution/post_close_build.py, Mon-Fri, a
+#     commit without [skip ci]), the same push that starts the V19 book job; and each hourly re-push of it by the VM's :25 publish
+#     run while this curve or the V19 book on main is behind the last settled US close (execution/post_close_retry.py, at most
+#     20 a close, then one Telegram alert);
+#   * 02:30 UTC Tue-Sat - the old nightly slot, kept as a backstop (GitHub has started it up to ~11 h late);
+#   * a push to main that changes this workflow or engine/shadow_d3e1/ (a release of the job runs at once, not the next night).
+# The data files the commit job pushes are outside those paths, and its commits carry [skip ci], so it never triggers itself. A
+# second run for a close already logged appends no row (the forward logs are add-only and take only new dates).
+# The run needs the last settled US close (run_shadow_curve.data_gates): the newest US bar and 95% of the US names must reach the
+# last NYSE session on or before the close it runs to (engine/nyse_holidays.py steps over US holidays). Short of it the run is
+# refused and goes red, with nothing committed, instead of publishing a run a session short; the VM's next hourly retry asks again.
 
 on:
   schedule:
     - cron: "30 2 * * 2-6"
   push:
     branches: [main]
-    paths: [".github/workflows/d3e1-shadow-curve.yml", "engine/shadow_d3e1/**"]
+    paths: ["data/post_close_build.json", ".github/workflows/d3e1-shadow-curve.yml", "engine/shadow_d3e1/**"]
   workflow_dispatch:
     inputs:
       cold_build:

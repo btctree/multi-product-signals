@@ -1064,5 +1064,235 @@ class CutPanel(unittest.TestCase):
                     sys.modules[k] = v
 
 
+
+# ---------------------------------------------------------------- the last settled US close
+U16_1302 = dt.datetime(2026, 12, 16, 13, 2, 55, tzinfo=dt.timezone.utc)   # the run that booked 14 Dec
+
+
+class SettledUsClose(unittest.TestCase):
+    """Owner, 16 Dec 2026: a refresh that does not reach the last settled US close fails the
+    job (red, nothing committed). NYSE holidays never count as a missing close."""
+
+    def test_rule_with_nyse_holidays(self):
+        u = dt.timezone.utc
+        cases = [
+            (U16_1302, "2026-12-15"),                                          # Wed 13:02: Tue's close
+            (dt.datetime(2026, 12, 15, 22, 41, tzinfo=u), "2026-12-15"),        # the 22:40 run
+            (dt.datetime(2026, 12, 15, 21, 30, tzinfo=u), "2026-12-14"),        # before 22:00
+            (dt.datetime(2026, 12, 19, 12, 0, tzinfo=u), "2026-12-18"),         # Saturday
+            (dt.datetime(2026, 12, 25, 22, 41, tzinfo=u), "2026-12-24"),        # Christmas (Fri)
+            (dt.datetime(2026, 12, 26, 2, 0, tzinfo=u), "2026-12-24"),          # the 02:00 backup after it
+            (dt.datetime(2026, 12, 28, 2, 0, tzinfo=u), "2026-12-24"),          # Monday 02:00
+            (dt.datetime(2026, 11, 26, 22, 41, tzinfo=u), "2026-11-25"),        # Thanksgiving
+            (dt.datetime(2026, 11, 27, 22, 41, tzinfo=u), "2026-11-27"),        # its 13:00 early close
+            (dt.datetime(2027, 1, 1, 22, 41, tzinfo=u), "2026-12-31"),          # New Year's Day
+            (dt.datetime(2027, 1, 18, 22, 41, tzinfo=u), "2027-01-15"),         # MLK Monday -> Friday
+            (dt.datetime(2027, 3, 26, 22, 41, tzinfo=u), "2027-03-25"),         # Good Friday
+        ]
+        for now, want in cases:
+            with self.subTest(now=now):
+                self.assertEqual(BC.settled_us_close(now), want)
+        # the weekday rule alone would ask for the holiday's own close
+        self.assertEqual(BC.last_finished_close(dt.datetime(2026, 12, 25, 22, 41, tzinfo=u)), "2026-12-25")
+
+    def test_the_16_dec_1302_run_fails(self):
+        """987/987 tickers "updated", SPY still at 14 Dec: the old checks passed it; now red."""
+        req = BC.settled_us_close(U16_1302)
+        us = {f"US{i:03d}": "2026-12-14" for i in range(500)}
+        bad = BC.us_close_problems(req, "2026-12-14", us)
+        self.assertEqual(len(bad), 2, bad)
+        self.assertIn("SPY's newest bar is 2026-12-14, older than the last settled US close 2026-12-15", bad[0])
+        self.assertIn("only 0 of 500 US stocks", bad[1])
+        # the same prices a day later in the calendar's eyes (a holiday) are fine
+        self.assertEqual(BC.us_close_problems("2026-12-14", "2026-12-14", us), [])
+
+    def test_share_of_us_stocks(self):
+        def us(n_at, n=100, req="2026-12-15"):
+            return {f"US{i:03d}": (req if i < n_at else "2026-12-14") for i in range(n)}
+        self.assertEqual(BC.us_close_problems("2026-12-15", "2026-12-15", us(95)), [])
+        self.assertEqual(BC.us_close_problems("2026-12-15", "2026-12-16", us(100)), [])   # later is fine
+        bad = BC.us_close_problems("2026-12-15", "2026-12-15", us(94))
+        self.assertEqual(len(bad), 1)
+        self.assertIn("only 94 of 100 US stocks (94.0%) have a bar for the 2026-12-15 close", bad[0])
+        self.assertTrue(BC.us_close_problems("2026-12-15", None, us(100)))                 # no SPY
+        self.assertTrue(BC.us_close_problems("2026-12-15", "2026-12-15", {}))              # no US stocks
+        self.assertEqual(BC.MIN_US_AT_CLOSE, 0.95)
+
+    def test_us_priced_etf_files(self):
+        rep_1302 = {"TBF": {"last": "2026-12-14"}, "USDU": {"last": "2026-12-14"},
+                    "PDBC": {"last": "2026-12-14"}, "3042.HK": {"last": "2026-12-16"},
+                    "HKD_X": {"last": "2026-12-16"}, "BIL": {"last": "2026-12-14"},
+                    "3046.HK": {"last": "2026-12-16"}}
+        bad = BC.us_etf_close_problems("2026-12-15", rep_1302)
+        self.assertEqual([b.split(".csv")[0] for b in bad], ["TBF", "USDU", "PDBC", "BIL"])
+        ok = {k: {"last": "2026-12-15"} for k in rep_1302}
+        self.assertEqual(BC.us_etf_close_problems("2026-12-15", ok), [])
+        self.assertEqual(BC.us_etf_close_problems("2026-12-24", rep_1302 | {k: {"last": "2026-12-24"}
+                                                                            for k in BC.US_CLOSE_ETF_STEMS}), [])
+        missing = {k: v for k, v in ok.items() if k != "BIL"}
+        self.assertIn("BIL.csv ends nowhere", BC.us_etf_close_problems("2026-12-15", missing)[0])
+
+    def test_a_retry_never_replaces_a_booked_close(self):
+        """The VM's hourly retry re-pushes the request at any hour until the next 22:40: for a
+        close already booked the gate skips and close_status keeps the committed book."""
+        u = dt.timezone.utc
+        booked = {"as_of_bar": "2026-12-15", "decided_on_close": "2026-12-15", "target_after_next_open": [],
+                  "generated_utc": "2026-12-15T22:52:00Z"}
+        for now in (dt.datetime(2026, 12, 15, 23, 25, tzinfo=u), dt.datetime(2026, 12, 16, 0, 25, tzinfo=u),
+                    dt.datetime(2026, 12, 16, 13, 25, tzinfo=u), dt.datetime(2026, 12, 16, 21, 25, tzinfo=u)):
+            self.assertEqual(BC.gate(booked, now)[0], "skip", now)
+        self.assertEqual(BC.close_status(booked, dict(booked, generated_utc="2026-12-16T00:31:00Z"))[0], "booked")
+        # Christmas: the 24 Dec book is current for the retry; the gate's weekday rule may still build
+        # a 25 Dec book (Tokyo trades), a later close, never a replacement
+        xmas = dict(booked, as_of_bar="2026-12-24", decided_on_close="2026-12-24")
+        self.assertEqual(BC.close_status(xmas, dict(xmas, as_of_bar="2026-12-25"))[0], "new")
+        self.assertEqual(BC.close_status(xmas, dict(xmas))[0], "booked")
+
+    def test_book_checks_stays_stdlib(self):
+        """The commit job runs book_checks.py with nothing installed; the holiday table it now
+        loads must be standard library too (and Python 3.9: the VM loads the same file)."""
+        root = HERE.parent / "nyse_holidays.py"
+        for path in (HERE / "book_checks.py", root):
+            tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 9))
+            mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+            mods |= {str(n.module).split(".")[0] for n in ast.walk(tree)
+                     if isinstance(n, ast.ImportFrom) and not n.level}
+            self.assertTrue(mods <= set(sys.stdlib_module_names), (path.name, mods))
+
+
+class RefreshReachesTheUsClose(unittest.TestCase):
+    """update_live_cache.update_all end to end with Yahoo and FRED stubbed: the 16 Dec 13:02
+    shape (every ticker "updated", nothing new) fails closed and writes nothing; prices that
+    reach the close pass; a US holiday is not a missing close."""
+
+    @classmethod
+    def setUpClass(cls):
+        import numpy as np
+        import pandas as pd
+        import update_live_cache as U
+        cls.np, cls.pd, cls.U = np, pd, U
+
+    def _frame(self, end):
+        pd, np = self.pd, self.np
+        idx = pd.bdate_range("2026-10-01", end)
+        c = 100.0 + np.arange(len(idx), dtype=float)
+        return pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=idx)
+
+    def _run(self, cached_to, fresh_to, now):
+        import pickle
+        U = self.U
+        names = list(U.REQUIRED_SYMBOLS) + [f"ZZ{i:02d}" for i in range(40)] + ["7203.T"]
+        cached = {t: self._frame(cached_to) for t in names}
+        with tempfile.TemporaryDirectory() as td:
+            saved = (U.CACHE_PKL, U.FAST_PKL, U.REPORT_JSON, U.Y.fetch_recent, U.rebuild_aligned_panel)
+            rebuilt = []
+            try:
+                U.CACHE_PKL, U.FAST_PKL, U.REPORT_JSON = (Path(td, "price_cache.pkl"), Path(td, "panel.pkl"),
+                                                          Path(td, "refresh_report.json"))
+                with open(U.CACHE_PKL, "wb") as f:
+                    pickle.dump(cached, f)
+                before = U.CACHE_PKL.read_bytes()
+
+                def fetch_recent(tickers, start, end, batch=80):       # the overlap window, as Yahoo sends it
+                    return {t: self._frame(fresh_to).loc[start:] for t in tickers}
+                U.Y.fetch_recent = fetch_recent
+                U.rebuild_aligned_panel = lambda data: rebuilt.append(len(data))
+                rep = U.update_all(force_fred=False, now=now)
+                return rep, U.CACHE_PKL.read_bytes() == before, rebuilt
+            finally:
+                U.CACHE_PKL, U.FAST_PKL, U.REPORT_JSON, U.Y.fetch_recent, U.rebuild_aligned_panel = saved
+
+    def test_the_16_dec_1302_shape_fails_and_writes_nothing(self):
+        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-14", U16_1302)
+        self.assertEqual((rep["updated"], rep["total"], rep["coverage_pct"]), (rep["total"], rep["total"], 100.0))
+        self.assertFalse(rep["ok"])
+        self.assertTrue(any("SPY's newest bar is 2026-12-14" in p for p in rep["problems"]), rep["problems"])
+        self.assertTrue(any("only 0 of 40 US stocks" in p for p in rep["problems"]), rep["problems"])
+        self.assertEqual(rep["us_close"], {"required": "2026-12-15", "spy_last": "2026-12-14",
+                                           "us_stocks": 40, "us_at_close": 0})
+        self.assertTrue(unchanged)
+        self.assertEqual(rebuilt, [])
+
+    def test_prices_that_reach_the_close_pass(self):
+        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302)
+        self.assertTrue(rep["ok"], rep["problems"])
+        self.assertEqual(rep["us_close"]["us_at_close"], 40)
+        self.assertFalse(unchanged)
+        self.assertEqual(len(rebuilt), 1)
+
+    def test_a_us_holiday_is_not_a_missing_close(self):
+        xmas = dt.datetime(2026, 12, 25, 22, 41, tzinfo=dt.timezone.utc)   # the 22:40 run on Christmas
+        rep, _, _ = self._run("2026-12-23", "2026-12-24", xmas)
+        self.assertTrue(rep["ok"], rep["problems"])
+        self.assertEqual(rep["us_close"]["required"], "2026-12-24")
+        # ... while the day after a normal session, the same prices would fail
+        rep, _, _ = self._run("2026-12-23", "2026-12-24",
+                              dt.datetime(2026, 12, 24, 22, 41, tzinfo=dt.timezone.utc) + dt.timedelta(days=7))
+        self.assertFalse(rep["ok"])
+
+
+class BuildRefusesAShortBook(unittest.TestCase):
+    """build_target_book.main --refresh: the US-priced ETF files and the book itself must reach
+    the last settled US close (the refresh, ETF download and model run are stubbed)."""
+
+    def _main(self, etf_last, as_of, now=U16_1302):
+        import subprocess
+        import build_target_book as BTB
+        import real_etfs as RE
+        c = _curve(n=3, gen=GOOD_BOOK["generated_utc"])
+        book = dict(copy.deepcopy(GOOD_BOOK), as_of_bar=as_of, trades_closed=0)
+
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+        rep = {k: {"rows": 1, "first": "2015-01-02", "last": etf_last, "max_close_drift_vs_audited_pct": 0.0}
+               for k in RE.SPECS}
+        saved = (BTB.build, BTB._committed_book, BC.validate_book, BC.validate_curve, sys.argv,
+                 subprocess.call, RE.refresh, BTB.datetime, BTB._read_json)
+        real_gho = os.environ.pop("GITHUB_OUTPUT", None)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td, "book.json")
+            try:
+                BTB.build = lambda *a, **k: (book, c)
+                BTB._committed_book = lambda p: None
+                BC.validate_book = lambda *a, **k: []
+                BC.validate_curve = lambda *a, **k: []
+                subprocess.call = lambda *a, **k: 0
+                RE.refresh = lambda dest, pause=1.0: rep
+                BTB.datetime = Clock
+                BTB._read_json = lambda p: None
+                sys.argv = ["build_target_book.py", "--refresh", "--out", str(out),
+                            "--curve-out", str(Path(td, "curve.json")), "--log-out", str(Path(td, "log.json"))]
+                import contextlib
+                import io
+                with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                    rc = BTB.main()
+                return rc, out.exists(), err.getvalue()
+            finally:
+                (BTB.build, BTB._committed_book, BC.validate_book, BC.validate_curve, sys.argv,
+                 subprocess.call, RE.refresh, BTB.datetime, BTB._read_json) = saved
+                if real_gho is not None:
+                    os.environ["GITHUB_OUTPUT"] = real_gho
+
+    def test_etf_files_short_of_the_close(self):
+        rc, wrote, err = self._main("2026-12-14", "2026-12-15")
+        self.assertEqual((rc, wrote), (4, False))
+        self.assertIn("TBF.csv ends 2026-12-14, before the last settled US close 2026-12-15", err)
+
+    def test_a_book_short_of_the_close(self):
+        rc, wrote, err = self._main("2026-12-15", "2026-12-14")
+        self.assertEqual((rc, wrote), (6, False))
+        self.assertIn("the book is for the 2026-12-14 close, before the last settled US close 2026-12-15", err)
+
+    def test_a_current_book_is_written(self):
+        rc, wrote, _ = self._main("2026-12-15", "2026-12-15")
+        self.assertEqual((rc, wrote), (0, True))
+        # Christmas: the 24 Dec close is the one to reach
+        rc, wrote, _ = self._main("2026-12-24", "2026-12-24",
+                                  now=dt.datetime(2026, 12, 25, 22, 41, tzinfo=dt.timezone.utc))
+        self.assertEqual((rc, wrote), (0, True))
+
+
 if __name__ == "__main__":
     unittest.main()

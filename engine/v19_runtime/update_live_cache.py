@@ -26,6 +26,10 @@ Vendored from Antigravity's engine/update_live_cache.py. `ccy_of` and
     series. Each ticker's fresh bars are compared with the cached ones on the overlapping
     days; when they disagree by more than STEP_TOL the ticker's FULL history is
     downloaded again (same recipe as the cold build) and replaces the cached one.
+  - Fails closed, too, when the refreshed prices do not reach the last settled US close
+    (us_close_check: SPY and MIN_US_AT_CLOSE of the US stocks; NYSE holidays stepped over).
+    The 7-day overlap makes every ticker count as "updated" even when its newest bar did
+    not move, so the coverage rule alone let a 14 Dec book through on 16 Dec.
   - A report of what happened is written to <cache>/refresh_report.json.
 """
 import datetime as dt
@@ -52,6 +56,7 @@ from model_d3e1 import d3_series
 from universe import market_of
 
 import yahoo_fetch as Y
+import book_checks as BC
 
 CACHE_PKL = SCRATCH / "price_cache.pkl"
 FAST_PKL = SCRATCH / "aligned_panel.pkl"
@@ -400,9 +405,28 @@ def splice_or_flag(old: pd.DataFrame, sub: pd.DataFrame, tol: float = STEP_TOL):
     return merged, None
 
 
-def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
+def us_close_check(data: dict, now: dt.datetime) -> dict:
+    """Do the refreshed prices reach the last settled US close (book_checks.settled_us_close:
+    the weekday rule, NYSE holidays stepped over)? SPY's newest bar must, and so must
+    MIN_US_AT_CLOSE of the cache's US stocks. Counting a ticker as "updated" is not enough:
+    the fetch window overlaps the cache by 7 days, so a ticker whose newest bar did not move
+    still counts (16 Dec 2026, 13:02 UTC: 987/987 "updated", newest bar 14 Dec, and a green
+    job published a 14 Dec book). Returns {"required", "spy_last", "us_stocks", "us_at_close",
+    "problems"}."""
+    required = BC.settled_us_close(now)
+    spy = data.get("SPY")
+    spy_last = str(spy.index.max().date()) if spy is not None and len(spy) else None
+    us_last = {t: str(df.index.max().date()) for t, df in data.items()
+               if market_of(t) == "US" and df is not None and len(df)}
+    return {"required": required, "spy_last": spy_last, "us_stocks": len(us_last),
+            "us_at_close": sum(1 for d in us_last.values() if d >= required),
+            "problems": BC.us_close_problems(required, spy_last, us_last)}
+
+
+def update_all(batch_size: int = 80, force_fred: bool = True, now=None) -> dict:
     """Incrementally fetch latest bars for all cached tickers + FRED and rebuild aligned_panel.pkl.
-    Fails closed: on any failed check nothing is written and report["ok"] is False."""
+    Fails closed: on any failed check nothing is written and report["ok"] is False - among
+    them, prices that do not reach the last settled US close (us_close_check)."""
     t0 = time.time()
     with open(CACHE_PKL, "rb") as f:
         data = pickle.load(f)
@@ -453,6 +477,8 @@ def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
         problems += fred_problems(fred_status, new_spy_max)
     if new_spy_max < spy_max:
         problems.append(f"SPY went backwards {spy_max.date()} -> {new_spy_max.date()}")
+    us_close = us_close_check(data, now or dt.datetime.now(dt.timezone.utc))
+    problems += us_close["problems"]
 
     report = {
         "ok": not problems, "problems": problems,
@@ -464,6 +490,7 @@ def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
         "redownload_failed": redownload_failed,
         "fred": fred_status,
         "old_max": str(spy_max.date()), "new_max": str(new_spy_max.date()),
+        "us_close": {k: v for k, v in us_close.items() if k != "problems"},
     }
     if not problems:
         tmp = CACHE_PKL.with_suffix(".tmp")
@@ -477,6 +504,8 @@ def update_all(batch_size: int = 80, force_fred: bool = True) -> dict:
     print(f"[live-cache] Updated {len(updated)}/{len(tickers)} tickers ({len(redownloaded)} full re-downloads) & "
           f"{sum(str(v).startswith('ok') for v in fred_status.values())}/{len(FRED_SERIES)} FRED files | "
           f"SPY max: {spy_max.date()} -> {new_spy_max.date()} in {time.time()-t0:.1f}s", flush=True)
+    print(f"[live-cache] last settled US close {us_close['required']}: SPY {us_close['spy_last']}, "
+          f"{us_close['us_at_close']}/{us_close['us_stocks']} US stocks have its bar", flush=True)
     for p in problems:
         print(f"[live-cache] FAIL: {p}", file=sys.stderr, flush=True)
     return report
