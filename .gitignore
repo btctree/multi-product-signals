@@ -19,6 +19,7 @@ Multi-Market System.txt
 data/*.json.tmp*
 data/*.jsonl.tmp*
 docs/products/
+docs/funds/
 docs/data.json
 docs/sim_lines.json
 # local-preview copies of files the VM publishes under data/ - the page

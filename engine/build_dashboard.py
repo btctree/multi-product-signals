@@ -3,6 +3,8 @@
 Writes:
   docs/data.json                 — actions, positions, history, product index
   docs/products/<safe>.json      — per-product price history + analysis card
+  docs/funds/<safe>.json         — V19's funds: price history + fund facts (display
+                                   only, a folder the bot never reads; v19_funds.py)
 Everything the mobile dashboard needs; refreshed daily by GitHub Actions.
 """
 import json
@@ -315,6 +317,35 @@ def main():
                   if isinstance(p, dict) for k in ("symbol", "ib_symbol")}
     uni = prune_dead(data, {i["sym"] for i in index}, held_bases)
 
+    # ---- V19's funds (display only - engine/v19_funds.py): a card in docs/funds/
+    # for each fund V19 can hold, never in products/, which the bot reads for its
+    # exits. After the prune, which judges the universe's own rows only. A failure
+    # costs the fund cards, never the build.
+    fund_rows, v19_funds = [], {}
+    try:
+        from v19_funds import load_funds, build_fund_cards
+        from data_fetch import fetch_one
+        funds = load_funds(DATA_DIR / "v19_funds.json")
+        if funds:
+            fund_rows, v19_funds = build_fund_cards(
+                funds, data, lambda s: fetch_one(s), stamp, DOCS / "funds",
+                safe_name, market_of)
+            print(f"V19 fund cards: {len(fund_rows)} "
+                  f"({sum(1 for f in v19_funds.values() if f.get('chart'))} with prices)")
+    except Exception as e:
+        print(f"::warning::V19 fund cards not built ({type(e).__name__}: {str(e)[:120]}) - "
+              f"data.json goes out without them")
+        fund_rows, v19_funds = [], {}
+    # the Search list: each fund's row in place of the universe row of the same symbol
+    # (no D3+E1 action on a fund), the other funds added; on any failure the universe's
+    # rows alone, as before
+    try:
+        from v19_funds import merge_index
+        search_index = merge_index(index, fund_rows)
+    except Exception as e:
+        print(f"::warning::V19 fund rows not merged ({type(e).__name__}) - Search lists the universe only")
+        search_index, v19_funds = list(index), {}
+
     # ---- today's actions (tradeable BUYs) ----
     # written in their final order - tier (E, then D3), then score, then raw
     # 90-day momentum - because the digest lists them in file order and the
@@ -460,7 +491,13 @@ def main():
         "history": history,
         "backtest_trades": backtest_trades,
         "add_reasons": uni.get("add_reasons", {}),
-        "index": sorted(index, key=lambda x: (x["market"], x["sym"])),
+        # the Search list: the universe's products, plus V19's funds - a fund's row
+        # carries "fund": true and no D3+E1 action (universe_count stays the
+        # universe's own, so the "awaiting data" note above still compares like
+        # with like)
+        "index": sorted(search_index, key=lambda x: (x["market"], x["sym"])),
+        # V19's funds: what each is, its role and cap in V19 (engine/v19_funds.py)
+        "v19_funds": v19_funds,
     }
     if trend:            # no market could be judged: no key, never an empty one
         payload["market_trend"] = trend

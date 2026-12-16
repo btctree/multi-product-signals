@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="3e40406955ab">
+  <meta name="app-build" content="6724f8cc91b5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -200,6 +200,16 @@
     font-weight:700;cursor:pointer}
   .note-tog:active{border-color:var(--blue)}
   .note-tog:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  /* V19's funds (2026-12-16): the Search tab's fund card and the fund line on a
+     position card. Theme tokens only; every block wraps, nothing forces a width
+     (checked at 320px). */
+  .fund-pill{background:rgba(77,155,255,.15);color:var(--blue)}
+  .fund-rows{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:8px 0 4px}
+  .fund-rows>div{background:var(--card2);border-radius:10px;padding:7px 10px;min-width:0}
+  .fund-rows span{display:block;color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.4px}
+  .fund-rows p{margin:2px 0 0;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+  .fund-line{margin-top:3px;font-size:11.5px;overflow-wrap:anywhere}
+  .fund-card a{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -502,7 +512,8 @@ function renderActions(){
   if(liveModel()==='loading'){ el.innerHTML='<div class="muted">Loading the bot’s live model…</div>'; return; }
   const a=DATA.actions||[];
   const counts={};
-  (DATA.index||[]).forEach(o=>{counts[o.market]=(counts[o.market]||0)+1});
+  // the universe's own products (a V19 fund outside it is listed on Search, not monitored here)
+  (DATA.index||[]).forEach(o=>{ if(o&&(!o.fund||o.universe)) counts[o.market]=(counts[o.market]||0)+1; });
   const NICE={US:'US stocks',JP:'Japan stocks',HK:'Hong Kong stocks',EU:'Europe/UK stocks',
     ETF:'ETFs',FX:'FX pairs',INDEX:'Indices',COMMODITY:'Commodities',BOND:'Bond ETFs',
     LEV:'Leveraged ETFs',CRYPTO:'Crypto',MACRO:'Macro ETFs'};
@@ -924,8 +935,14 @@ function renderPositions(){
       x._td=posTodayOf(R, x.sym, x._bp, rD[x._bp.ccy], !!(LL&&D===LL.d), D===today, D);
       // Best/Worst P&L sort by the very % the card shows (IB's price when known)
       if(x._t.pct!=null) x._pnl=Math.round(x._t.pct*10)/10;
+      // who runs it (2026-12-16): the card, its alerts and its chart sheet all read these
+      x._byHand=posByHand(x);
+      x._v19run=posV19Run(x._bp, x._byHand);
+      x._fund=fundKey(x.sym, x._bp&&x._bp.ccy);
     }
   });
+  // a fund holding's line shows V19's weight for it: the book the Actions tab reads
+  if(rows.some(x=>x.src==='bot'&&x._fund)) fundBookLoad();
   // Order (owner's request, 2026-09-24). Newest first stays the default. An
   // undated row is one the fills ledger has not caught up with, i.e. the newest
   // thing here, so it leads under "newest" and trails under "oldest"; a row with
@@ -1083,7 +1100,9 @@ function renderPositions(){
     const t=x._t||{}, td=x._td||{state:'loading'}, c=String(t.ccy||'');
     const S=escH(x.sym), C=escH(c);
     const io=IDX.find(o=>o.sym===x.sym);
-    const nm=escH((io&&io.name)||'auto-traded on IB');
+    // one of V19's funds: its own name, and a fund line under it (v19Funds)
+    const fd=x._fund?fundOf(x._fund):null;
+    const nm=escH((fd&&fd.name)||(io&&io.name)||'auto-traded on IB');
     const ap=(t.est&&t.amt!=null)?approx:'';
     const worth=(t.V!=null&&t.r)?`${t.ib?'':approx}${Math.round(t.V).toLocaleString()} <small style="font-size:11px">HKD</small>`
       :(waiting?'<span class="pos-dim">…</span>':'—');
@@ -1126,7 +1145,7 @@ function renderPositions(){
       cutCls=under?'lv s':(t.C&&stop>=t.C)?'lv t':'lv s';
       if(t.P!=null) cutEm=under?'<em style="color:var(--red)">at or under it</em>'
                                :`<em>${((1-stop/t.P)*100).toFixed(1)}% below</em>`;
-    }
+    }else if(fd) cutEm='<em>none: a fund</em>';
     const hit=(!under&&stop!=null&&t.C&&t.r&&t.q)?{amt:(stop-t.C)*t.q*t.r, pct:(stop/t.C-1)*100}:null;
     const hitHtml=under
       ?`<div class="nm" style="font-size:12.5px;margin:0 0 4px">If it is still there at the bot’s next run, the
@@ -1139,8 +1158,7 @@ function renderPositions(){
     const bp=x._bp||{};
     const lot=lotFillsOf(bp.ib_symbol||x.sym);
     const open1=lot.find(f=>f.side==='BOT');
-    const byHand=!!adoptOf(x.sym)||!!(open1&&Object.prototype.hasOwnProperty.call(open1,'order_ref')
-                                       &&!String(open1.order_ref||'').startsWith('mps-'));
+    const byHand=typeof x._byHand==='boolean'?x._byHand:posByHand(x);
     const meta=[];
     if(since) meta.push(byHand?`Bought by you ${escH(shortD(since))}, run by the bot`:`Bought ${escH(shortD(since))}`);
     // The bot's own count starts on the day it PLACED the buy, not the fill
@@ -1151,7 +1169,8 @@ function renderPositions(){
     // run by V19: V19's own stop decides, with no 60-day limit. An original-model holding
     // once the bot itself runs V19: no time exit either (ib_bot runs the D3+E1 exits only in
     // D3E1 mode) - V19's evening run sells it unless V19 holds it. In D3+E1 mode, as before.
-    if(v19m) meta.push('run by V19: its cut-loss, no time limit');
+    if(v19m&&fd&&stop==null) meta.push('run by V19: a fund, no cut-loss, no time limit');
+    else if(v19m) meta.push('run by V19: its cut-loss, no time limit');
     else if(liveModel()==='V19'&&botLiveModel()==='V19')
       meta.push('sold by V19 at its next evening run if V19 does not hold it');
     else if(maxBars&&held!=null) meta.push(`held ${held} of max ${maxBars} trading days`);
@@ -1177,7 +1196,8 @@ function renderPositions(){
     return `<div class="card tap-card" data-sym="${S}" onclick="if(!event.target.closest('button'))posSheet(this.dataset.sym)"
       ><div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1 1 auto">
         <div class="sym">${S} <span class="pill" style="background:rgba(41,208,134,.18);color:var(--green)">🤖 AUTO</span></div>
-        <div class="nm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${nm}</div></div>
+        <div class="nm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${nm}</div>${fd
+          ?`<div class="nm fund-line">${fundLineHTML(x._fund, fd)}</div>`:''}</div>
       <div style="text-align:right;flex:none"><b style="font-size:15px;font-weight:800;white-space:nowrap">${worth}</b>
         <div class="nm" style="white-space:nowrap">${nShares(t.q)}${c?' · '+C:''}</div></div></div>
       <div class="pl2">
@@ -1192,7 +1212,7 @@ function renderPositions(){
       ${hitHtml}
       ${meta.length?`<div class="nm" style="font-size:12px">${meta.join(' · ')}</div>`:''}
       ${dvHtml}
-      <div class="pos-alert" data-src="bot" data-sym="${S}" data-last="${last==null?'':Number(last)}" data-entry="${x.entry?Number(x.entry):''}" data-sig-entry="${x.sig_entry==null?'':Number(x.sig_entry)}" data-stop="${x.stop==null?'':Number(x.stop)}" data-pending="${x.stopPending?1:''}"></div>
+      <div class="pos-alert" data-src="bot" data-sym="${S}" data-last="${last==null?'':Number(last)}" data-entry="${x.entry?Number(x.entry):''}" data-sig-entry="${x.sig_entry==null?'':Number(x.sig_entry)}" data-stop="${x.stop==null?'':Number(x.stop)}" data-pending="${x.stopPending?1:''}"${x._v19run?' data-v19="1"':''}></div>
       <div class="btn-row">
         <button class="btn-sm btn-sell" data-sym="${S}" data-qty="${Number(x.qty)||0}"
           onclick="sendSell(this.dataset.sym,this.dataset.qty)">Sell on IB 🤖</button>
@@ -1309,22 +1329,55 @@ function renderPositions(){
   loadBench();                       // "vs S&P 500" card under Account net worth
   // async: fill exit alerts from each product's latest engine state
   document.querySelectorAll('.pos-alert').forEach(async d=>{
-    const a=await exitAlert({sym:d.dataset.sym, entry:parseFloat(d.dataset.entry)||null,
-                             sig_entry:parseFloat(d.dataset.sigEntry)||null,
-                             stop:d.dataset.stop===''?null:parseFloat(d.dataset.stop)},
-                            d.dataset.last===''?null:parseFloat(d.dataset.last));
-    // A holding handed to the bot gets its stop raised by the bot's next run,
-    // not by hand: "raise your stop" would contradict the level it is about to set.
-    if(a&&a.level==='trail'&&d.dataset.pending) return;
-    // On the bot's own cards, say what the BOT will do: it raises its own
-    // cut-loss and does its own selling, so "raise your stop" and "SELL" read
-    // as orders to the owner that he has no need to carry out.
-    const b=d.dataset.src==='bot'?posBotAlert(a):a;
+    let b=null;
+    try{ b=await posAlertOf(d.dataset); }catch(e){ b=null; }
     if(b) d.innerHTML=`<div class="nm" style="margin-top:8px;padding:8px 10px;border-radius:10px;
       ${b.level==='sell'?'background:rgba(255,107,107,.12);color:var(--red);border:1px solid rgba(255,107,107,.4)'
         :'background:rgba(255,193,77,.10);color:var(--amber);border:1px solid rgba(255,193,77,.35)'};
       font-weight:600">${b.msg}</div>`;
   });
+}
+// The alert under one position card, from its pos-alert element's data-* values
+// (ds: its dataset), or null for none.
+async function posAlertOf(ds){
+  const x={sym:ds.sym, entry:parseFloat(ds.entry)||null, sig_entry:parseFloat(ds.sigEntry)||null,
+           stop:(ds.stop===''||ds.stop==null)?null:parseFloat(ds.stop)};
+  const last=(ds.last===''||ds.last==null)?null:parseFloat(ds.last);
+  // Run under V19 (data-v19, posV19Run): the bot runs no D3+E1 exit for it, so the original
+  // model's 200-day and trailing-stop warnings would be wrong; only its cut-loss is checked -
+  // the one the bot checks (V19's, or the stored one V19's stops-only pass still uses).
+  const a=ds.v19?v19StopAlert(x, last):await exitAlert(x, last);
+  // A holding handed to the bot gets its stop raised by the bot's next run,
+  // not by hand: "raise your stop" would contradict the level it is about to set.
+  if(a&&a.level==='trail'&&ds.pending) return null;
+  // On the bot's own cards, say what the BOT will do: it raises its own
+  // cut-loss and does its own selling, so "raise your stop" and "SELL" read
+  // as orders to the owner that he has no need to carry out.
+  return ds.src==='bot'?posBotAlert(a):a;
+}
+// exitAlert's cut-loss check alone, with no product card fetched: what a holding run under V19
+// keeps of exitAlert's warnings (same message, so posBotAlert words it the same way).
+function v19StopAlert(x, last){
+  return (x&&x.stop!=null&&last!=null&&isFinite(x.stop)&&isFinite(last)&&last<=x.stop)
+    ?{level:'sell', msg:`⚠ SELL — your cut-loss ${x.stop} was hit.`}:null;
+}
+// Bought by hand in IB, or handed to the bot (execution/adopt.json): the opening fill of the
+// lot held carries a non-bot order ref. The rule the card has always used for "Bought by you".
+function posByHand(x){
+  const bp=(x&&x._bp)||{};
+  const open1=lotFillsOf(bp.ib_symbol||x.sym).find(f=>f.side==='BOT');
+  return !!adoptOf(x.sym)||!!(open1&&Object.prototype.hasOwnProperty.call(open1,'order_ref')
+                              &&!String(open1.order_ref||'').startsWith('mps-'));
+}
+// Does the bot run this holding under V19 now (owner, 16 Dec 2026: the original model's
+// 200-day and trailing-stop warnings off for these)? V19 runs it (v19Managed: a V19 buy, V19's
+// stop on it, or a fund V19's book holds); or the bot itself trades V19 and the owner did not
+// buy it by hand - in V19 mode ib_bot runs no D3+E1 exit (no 200-day sale, no trailing-stop
+// raise): V19's evening run sells what its book does not hold. Everything else - the bot on
+// D3+E1, or the owner's own shares - keeps its card as it was.
+function posV19Run(bp, byHand){
+  if(v19Managed(bp)) return true;
+  return !byHand&&liveModel()==='V19'&&botLiveModel()==='V19';
 }
 // exitAlert's message, reworded for a holding the bot runs. exitAlert itself
 // is unchanged (its messages are pinned, and phone-recorded rows keep them);
@@ -2078,7 +2131,7 @@ function renderAllProducts(){
       <div class="list-wrap">`+g.map(o=>`
         <div class="list-row" data-sym="${o.sym}" onclick="pick(this.dataset.sym)">
           <div><b>${o.sym}</b><div class="nm">${o.name}</div></div>
-          <div style="text-align:right">${badge(o.action)}<div class="nm">${o.price}</div></div>
+          <div style="text-align:right">${o.fund?'<span class="pill fund-pill">V19 fund</span>':badge(o.action)}<div class="nm">${o.price==null?'—':o.price}</div></div>
         </div>`).join('')+`</div>`;}).join('')+
     (shown<rows.length?`<div class="muted">Showing ${shown} of ${rows.length} — use the filters or search to narrow.</div>`:'');
 }
@@ -2091,7 +2144,7 @@ function runSearch(){
   if(!q){hits.style.display='none';renderAllProducts();return;}
   const m=IDX.filter(o=>o.sym.toLowerCase().includes(q)||o.name.toLowerCase().includes(q)).slice(0,30);
   hits.innerHTML=m.map(o=>`<div data-sym="${o.sym}" onclick="pick(this.dataset.sym)">
-     <span class="h-sym">${o.sym}</span> <span class="pill">${o.market}</span><div class="h-nm">${o.name}</div></div>`).join('');
+     <span class="h-sym">${o.sym}</span> <span class="pill">${o.market}</span>${o.fund?'<span class="pill fund-pill">V19 fund</span>':''}<div class="h-nm">${o.name}</div></div>`).join('');
   hits.style.display=m.length?'block':'none';
   if(!m.length && q.length>=2){ $('#detail').innerHTML=requestAddHTML($('#q').value.trim()); }
 }
@@ -2108,6 +2161,10 @@ function loadChartLib(){
 async function pick(sym){
   $('#hits').style.display='none'; $('#q').value=sym;
   const d=$('#detail'); d.innerHTML='<div class="muted">Loading…</div>';
+  FUND_PICK=null;
+  // one of V19's funds: its own card (what it is, its V19 role, cap and weight), never a
+  // D3+E1 stock card
+  if(fundKey(sym)) return pickFund(sym);
   try{
     const r=await fetch('products/'+safe(sym)+'.json'); const p=await r.json();
     d.innerHTML=`<div class="chart-wrap"><canvas id="cv"></canvas></div>`+cardHTML(p.card);
@@ -2131,6 +2188,127 @@ function drawChart(p){
     plugins:{legend:{labels:{color:'#93a4c0',boxWidth:12,font:{size:11}}}},
     scales:{x:{ticks:{color:'#5f6f8c',maxTicksLimit:5,font:{size:10}},grid:{display:false}},
       y:{ticks:{color:'#5f6f8c',font:{size:10}},grid:{color:'#1c2942'}}}}});
+}
+
+// ---------- V19's funds (owner, 16 Dec 2026: "can the position cards build?") ----------
+// The funds V19-Cap30-Live can hold - its ETF sleeve and its two HK crypto ETFs - from the
+// build's data.json "v19_funds" (engine/v19_funds.py, data/v19_funds.json): what each fund is
+// (name, issuer, one line from its own page), its role and its cap in V19, checked against
+// V19's engine by engine/test_v19_funds.py. Its weight in V19's book comes from the book the
+// Actions tab reads (actBook). Its price file is funds/<sym>.json - never products/, which the
+// bot reads for its exits. A fund gets this card on the Search tab and a fund line on its
+// position card; never a D3+E1 signal, score or cut-loss. A build without "v19_funds" leaves
+// the page exactly as it was. Every string from a file goes through escH, every number
+// through Number().
+let FUND_PICK=null;
+function v19Funds(){
+  const f=DATA&&DATA.v19_funds;
+  return (f&&typeof f==='object'&&!Array.isArray(f))?f:{};
+}
+// The v19_funds key for a symbol, or null. A holding the publishers still name by its IB code
+// ('3042' in HKD, before the bot maps it) is matched to '3042.HK'.
+function fundKey(sym, ccy){
+  const F=v19Funds(), s=String(sym==null?'':sym);
+  const ok=k=>Object.prototype.hasOwnProperty.call(F,k)&&F[k]&&typeof F[k]==='object'&&!Array.isArray(F[k]);
+  if(s&&ok(s)) return s;
+  if(String(ccy||'').toUpperCase()==='HKD'&&/^\d{1,5}$/.test(s)){
+    const k=String(+s).padStart(4,'0')+'.HK';
+    if(ok(k)) return k;
+  }
+  return null;
+}
+function fundOf(sym, ccy){ const k=fundKey(sym, ccy); return k?v19Funds()[k]:null; }
+// Where a symbol's price history is published: a fund's in funds/, everything else in products/.
+function priceURL(sym){ return (fundKey(sym)?'funds/':'products/')+safe(String(sym))+'.json'; }
+// V19's weight for a fund in its book: the rows after the next open (an older book: at its
+// close), stock and ETF rows summed. {pct, stock, stop, day, after}; {none:true, day, after}
+// when the book does not hold it; null while no book is loaded.
+function fundBookWeight(sym){
+  const b=actBook(); if(!b) return null;
+  const arr=v=>Array.isArray(v)?v:[];
+  const tg=Array.isArray(b.target_after_next_open)?b.target_after_next_open:null;
+  const all=tg||[...arr(b.stocks).map(x=>Object.assign({kind:'stock'},x)),
+                  ...arr(b.etfs).map(x=>Object.assign({kind:'etf'},x))];
+  const S=String(sym).toUpperCase();
+  const rows=all.filter(x=>x&&typeof x==='object'&&String(x.ticker||'').toUpperCase()===S);
+  const day=String((tg?(b.decided_on_close||b.as_of_bar):b.as_of_bar)||'').slice(0,10);
+  if(!rows.length) return {none:true, day, after:!!tg};
+  let pct=0; rows.forEach(x=>{ const n=Number(x.weight_pct); if(x.weight_pct!=null&&isFinite(n)) pct+=n; });
+  const st=rows.filter(x=>x.kind!=='etf').map(x=>Number(x.stop)).find(v=>isFinite(v)&&v>0);
+  return {pct, stock:rows.some(x=>x.kind!=='etf'), stop:st==null?null:st, day, after:!!tg};
+}
+// Is this fund one V19's book holds as an ETF (a sleeve fund, never with a stop)?
+function v19BookFund(sym){
+  const w=fundBookWeight(sym);
+  return !!(w&&!w.none&&!w.stock);
+}
+// The weight in words: in full on the fund card, short on a position card's fund line.
+function fundTargetHTML(sym, short){
+  const E=escH, w=fundBookWeight(sym), f=ACT_BOOK;
+  if(!w){
+    if(!f||ACT_BOOK_BUSY) return short?'V19 target …':'Loading V19’s book…';
+    return short?'V19 target not known':'V19’s book could not be read ('+E(f.kind==='ok'?'not a target book file':mFetchWhy(f))+').';
+  }
+  const when=w.after?'after the next open':'at that close';
+  const day=mIsDay(w.day)?mDay(w.day,false):'';
+  if(w.none) return short?'not in V19’s book':'0%: not in V19’s book '+when+(day?' (book of the '+E(day)+' close)':'')+'.';
+  const pc=Number(w.pct).toFixed(1)+'%';
+  if(short) return 'V19 target '+pc;
+  return pc+' of the trading money '+when+(day?' (book of the '+E(day)+' close)':'')
+    +(w.stock?'; held in V19’s stock book'+(w.stop!=null?', cut-loss '+E(money(w.stop)):''):'')+'.';
+}
+// Every target shown on the page, again: called when the book arrives.
+function refreshFundTargets(){
+  document.querySelectorAll('[data-fund-target]').forEach(el=>{
+    try{ el.innerHTML=fundTargetHTML(el.getAttribute('data-fund-target'), el.getAttribute('data-fund-short')==='1'); }catch(e){}
+  });
+}
+function fundBookLoad(){ if(!ACT_BOOK||Date.now()-ACT_BOOK_AT>30*60e3) loadActBook(); }
+// The Search tab's card for a fund. p: its funds/<sym>.json (prices for the last close), or
+// null when that file could not be read - the facts still come from data.json.
+function fundCardHTML(sym, p){
+  const E=escH;
+  const f=fundOf(sym)||((p&&p.fund&&typeof p.fund==='object'&&!Array.isArray(p.fund))?p.fund:null);
+  if(!f) return '<div class="muted">No data for this product.</div>';
+  const pr=(p&&Array.isArray(p.prices)&&p.prices.length)?p.prices[p.prices.length-1]:null;
+  const last=(Array.isArray(pr)&&pr[1]!=null&&isFinite(Number(pr[1])))?Number(pr[1]):null;
+  const day=Array.isArray(pr)&&POS_RE_DAY.test(String(pr[0]))?String(pr[0]):'';
+  const src=String(f.source||''), host=(/^https:\/\/([^\/?#\s"'<>]+)[^\s"'<>]*$/.exec(src)||[])[1]||'';
+  const link=host?`<a href="${E(src)}" target="_blank" rel="noopener noreferrer">${E(host)}</a>`:'';
+  return `<div class="card fund-card" data-fund="${E(sym)}">
+    <div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1 1 auto">
+      <div class="sym">${E(sym)} <span class="pill">${E(f.group||'ETF')}</span><span class="pill fund-pill">V19 fund</span></div>
+      <div class="nm" style="overflow-wrap:anywhere">${E(f.name)} · ${E(f.issuer)}</div></div>
+      <div style="text-align:right;flex:none"><b>${last!=null?E(posPx(last, String(f.ccy||''))):'—'}</b>
+        <div class="nm">${E(f.ccy||'')}${day?' · close '+E(mfDay(day)):''}</div></div></div>
+    <div class="exp" style="overflow-wrap:anywhere">${E(f.what)}</div>
+    <div class="fund-rows">
+      <div><span>Its role in V19</span><p>${E(f.role)}</p></div>
+      <div><span>V19 cap</span><p>${E(f.cap)}</p></div>
+      <div><span>V19 target weight</span><p data-fund-target="${E(sym)}">${fundTargetHTML(sym, false)}</p></div>
+    </div>
+    <div class="nm" style="margin-top:6px;overflow-wrap:anywhere">A fund, not a stock: the original model (D3+E1)
+      gives it no signal, score or cut-loss here.${link?' Fund facts: '+link+'.':''}</div>
+  </div>`;
+}
+async function pickFund(sym){
+  const d=$('#detail'); FUND_PICK=sym;
+  fundBookLoad();
+  let p=null;
+  try{ const r=await fetch(priceURL(sym)+'?t='+Date.now()); if(r&&r.ok) p=await r.json(); }catch(e){ p=null; }
+  if(FUND_PICK!==sym) return;                  // another pick since
+  const has=!!(p&&Array.isArray(p.prices)&&p.prices.length>1&&Array.isArray(p.sma200));
+  let card;
+  try{ card=fundCardHTML(sym, p); }catch(e){ card='<div class="muted">This fund’s card could not be drawn.</div>'; }
+  d.innerHTML=(has?'<div class="chart-wrap"><canvas id="cv"></canvas></div>'
+    :'<div class="muted">No published price history for this fund yet.</div>')+card;
+  if(has){ await loadChartLib(); if(FUND_PICK===sym){ try{ drawChart(p); }catch(e){} } }
+}
+// A position card's fund line: what kind of fund, its V19 role and cap, its weight in the book.
+function fundLineHTML(sym, f){
+  const E=escH, cap=Number(f.cap_pct);
+  return `${E(f.group||'ETF')} · ${E(f.issuer)} · V19 ${E(f.role_short||'fund')}${f.cap_pct!=null&&isFinite(cap)
+    ?' · cap '+cap+'%':''} · <span data-fund-target="${E(sym)}" data-fund-short="1">${fundTargetHTML(sym, true)}</span>`;
 }
 
 // ---------- "vs S&P 500": is the bot beating buy-and-hold? ----------
@@ -3379,7 +3557,8 @@ async function loadPosChart(sym){
     // Without the ledger there is no entry date, and the sheet would chart all
     // 500 published bars and head it as the holding's return - DELL would read
     // +398% beside a card saying +29.8%. Wait for it, as the day sheet does.
-    const [r]=await Promise.all([fetch('products/'+safe(sym)+'.json?t='+Date.now()),
+    // a V19 fund's prices are in funds/ (priceURL), every other holding's in products/
+    const [r]=await Promise.all([fetch(priceURL(sym)+'?t='+Date.now()),
                                  FILLS===null?loadFills():null,
                                  loadStops(), loadAdopt()]);
     const p=await r.json();
@@ -3463,6 +3642,9 @@ function renderPosSheet(p){
   const open1=lotFills.find(x=>x.side==='BOT');
   const byHand=!!(open1&&Object.prototype.hasOwnProperty.call(open1,'order_ref')
                   &&!String(open1.order_ref||'').startsWith('mps-'));
+  // D3+E1's buy checks (engineSawRows) are not shown for a fund or a V19 buy: neither was
+  // bought on them. Under V19 the 200-day average is drawn for reference, not as an exit.
+  const noSaw=!!(pos._fund||(bp&&bp.model==='V19'));
   el.innerHTML='<div class="sheet">'+head
     +'<div class="row" style="padding:6px 0 2px">'
     +'<div><div class="nm">'+(short
@@ -3523,7 +3705,7 @@ function renderPosSheet(p){
           +', is after the last published close, so the red line does not show it yet.'
           +'</div>':'');
     })()
-    +(isig>=0?'<div class="sec-h" style="margin:8px 0 4px">'
+    +(isig>=0&&!noSaw?'<div class="sec-h" style="margin:8px 0 4px">'
       +(byHand?'The signal close before your buy'+(pos.stopPending||adoptOf(sym)?' (handed to the bot)':'')
               :'What the engine saw when it bought')
       +' <span class="nm" style="font-weight:400">(close of '+escH(f.d[isig])
@@ -3537,8 +3719,11 @@ function renderPosSheet(p){
         +'window they cover rather than your holding period. ':'')
     +(!from?'No purchase date could be found for this holding, so this is the latest '
         +'window rather than your holding period. ':'')
-    +'The 200-day average is the trend the strategy requires: it only buys a dip while '
-    +'price is above it; a blue dot marks each crossing of it. Prices are the published '
+    +(pos._v19run
+      ?'Run under V19, which does not sell on the 200-day average: it is drawn for reference, '
+       +'and a blue dot marks each crossing of it. Prices are the published '
+      :'The 200-day average is the trend the strategy requires: it only buys a dip while '
+       +'price is above it; a blue dot marks each crossing of it. Prices are the published ')
     +'daily closes, adjusted for dividends and splits, so they can differ slightly from '
     +'what you paid.'
     +'</div></div>';
@@ -4047,7 +4232,7 @@ async function loadTradeChart(sym, sold, gain, ccy){
   const chartSym=chartSymbolFor(sym, ccy);
   try{
     if(!chartSym) throw new Error('could not tell which product "'+sym+'" is');
-    const [r]=await Promise.all([fetch('products/'+safe(chartSym)+'.json?t='+Date.now()),
+    const [r]=await Promise.all([fetch(priceURL(chartSym)+'?t='+Date.now()),
                                  FILLS===null?loadFills():null, loadStops()]);
     if(!r.ok) throw new Error('HTTP '+r.status);
     const p=await r.json();
@@ -4155,7 +4340,11 @@ function renderTradeSheet(p, sym, sold, gain, chartSym){
             +'was sold in parts)</span>':'')
         : sp!=null?'Sold at '+m2(sp):'Sold '+escH(sold))+'</b></div></div>'
     +'<div class="chart-wrap" style="margin:6px 0 4px"><canvas id="trade-cv"></canvas></div>'
-    +'<div class="sec-h" style="margin:2px 0 4px">What the engine saw when it bought'
+    // one of V19's funds: not bought on D3+E1's checks, so they are not shown
+    +(fundKey(chartSym||sym)
+      ? '<div class="nm" style="margin:2px 0 4px">One of V19’s funds: bought by V19’s fund '
+        +'rules, not on the original model’s dip and momentum checks.</div>'
+      : '<div class="sec-h" style="margin:2px 0 4px">What the engine saw when it bought'
     +(isig>=0?' <span class="nm" style="font-weight:400">(close of '+escH(ds[isig])
       +', bought the next open)</span>':'')+'</div>'
     +(isig>=0
@@ -4167,7 +4356,7 @@ function renderTradeSheet(p, sym, sold, gain, chartSym){
           ?'The published card does not reach '+escH(entry)+' — it keeps 500 bars — '
            +'so the window before the sale is shown instead.'
           :'The entry is not in the published fills ledger, so the window before the '
-           +'sale is shown instead.')+'</div>')
+           +'sale is shown instead.')+'</div>'))
     +'<div class="sec-h" style="margin:8px 0 4px">On the way out</div>'
     // A sale made today is ahead of the last published close, so the day is
     // named rather than called "the sale day".
@@ -6048,17 +6237,22 @@ async function loadActBook(){
   try{ f=await fetchRaw('v19_target_book.json'); }catch(e){ f={kind:'unreachable',status:0}; }
   ACT_BOOK=f; ACT_BOOK_AT=f.kind==='ok'?Date.now():Date.now()-29*60e3; ACT_BOOK_BUSY=false;
   if(DATA&&liveModel()==='V19'){ renderActions(); if(f.kind==='ok'&&BOT) posRerender(); }  // cards: V19's stops
+  try{ refreshFundTargets(); }catch(e){}       // the funds' V19 weights, wherever they are shown
 }
 // Is this bot holding run by V19 now? Tagged "model": "V19" by the bot (a V19 buy); or - the
 // bot itself trading V19 - it has a V19 stop: the bot's last stop checks name its stop "V19
 // book", or, with no check for it, V19's book carries a stop for it (ib_bot _v19_note_stops
 // gives every such holding its "v19_stop", which publish_state then shows). A D3+E1 holding
-// V19 does not carry keeps its D3+E1 stop until V19's evening run sells it.
+// V19 does not carry keeps its D3+E1 stop until V19's evening run sells it. A fund V19's book
+// holds in an ETF sleeve is V19's too (16 Dec 2026): a sleeve fund has no stop, so the stop
+// checks never name "V19 book" for it.
 function v19Managed(b){
   if(!b||typeof b!=='object') return false;
   if(b.model==='V19') return true;
   if(liveModel()!=='V19'||botLiveModel()!=='V19') return false;
   const sym=String(b.symbol||'').toUpperCase();
+  const fk=fundKey(b.symbol, b.ccy);
+  if(fk&&v19BookFund(fk)) return true;
   const chk=v19StopChecks().find(c=>String(c.symbol||'').toUpperCase()===sym);
   if(chk) return chk.stop_from==='V19 book';
   const bk=actBook(); if(!bk) return false;
