@@ -3795,7 +3795,8 @@ V19_WHATIF_MAX = 24          # what-if previews per run (one per V19 instrument)
 # about cash is not a refusal: each buy is funded by a conversion at send time.
 V19_PREFLIGHT = True
 V19_PREFLIGHT_CASH_WORDS = ("insufficient", "available funds", "buying power",
-                            "equity with loan", "cash balance", "initial margin")
+                            "equity with loan", "cash balance", "initial margin",
+                            "cash needed", "cash available")
 # This live run's V19 block for publish_state, carried over by every publish
 # without a trading run, exactly like _RUN_MARKET_FILTER.
 _RUN_V19 = {}
@@ -5219,6 +5220,8 @@ def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, e
                              "holdings were checked against their stops only.")
             else:
                 gone = {r.get("symbol") for r in bad}
+                if None in gone or "" in gone:             # the check itself failed: no buys
+                    gone = {o["symbol"] for o in orders}
                 orders = [o for o in orders if o["symbol"] not in gone]
                 block["skips"] = list(block.get("skips") or []) + [
                     f"{s}: IB would refuse this buy - not sent" for s in sorted(gone)]

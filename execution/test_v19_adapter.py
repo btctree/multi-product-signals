@@ -624,9 +624,17 @@ def t_v19_r3_m4a_one_lot_edge_hysteresis():
     check("M4a: opened from 2 lots", o and o["qty"] == 2, o)
     p = p19(b, pos={"TMO": 1}, prices={"TMO": {"px": 660.0, "ccy": "USD"}})
     check("M4a: a held lot is kept while the target is between 1 and 2 lots", orders_of(p, "TMO") == [])
-    p = p19(b, pos={"TMO": 1}, prices={"TMO": {"px": 675.0, "ccy": "USD"}})
+    p = p19(b, pos={"TMO": 1}, prices={"TMO": {"px": 675.0, "ccy": "USD"}})        # 0.99 shares
+    check("M4a: a held share is kept just below one share (no buy-then-sell)", orders_of(p, "TMO") == [],
+          p["orders"])
+    p = p19(b, pos={"TMO": 1}, prices={"TMO": {"px": 1400.0, "ccy": "USD"}})       # 0.48 shares
     o = one(p, "TMO")
-    check("M4a: closed by rounding only below 1 lot", o and o["action"] == "SELL" and o["kind"] == "exit", o)
+    check("M4a: closed by rounding only below half a share", o and o["action"] == "SELL"
+          and o["kind"] == "exit", o)
+    p = p19(b, pos={"TMO": 1}, working=[{"symbol": "TMO", "action": "SELL", "qty": 1}],
+            prices={"TMO": {"px": 675.0, "ccy": "USD"}})
+    check("M4a: a held share with its SELL working is not bought back", orders_of(p, "TMO") == [],
+          p["orders"])
     j = book19(targets=[tgt("7832.T", 19.0, 7088.0, market="JP", stop=6800.0, lot=100)])
     p = p19(j, nav=200_000.0)                                         # 1.03 lots of 100
     check("M4a: applies to JP lots of 100 too", orders_of(p, "7832.T") == [])

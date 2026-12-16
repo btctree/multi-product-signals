@@ -1807,6 +1807,15 @@ def t24_preflight_holds_the_handover_when_ib_would_refuse_a_buy():
     assert "TBF" not in bought and {"USDU", "COP"} <= bought, ib.calls
     assert not [c for c in ib.calls if c[0] == "STK" and c[3] == "SELL"], ib.calls
     assert any("TBF: IB would refuse this buy" in s for s in pub[0]["v19"]["skips"]), pub[0]["v19"]
+    # the check itself failing on a buys-only plan sends no buy at all
+    def broken(ib_, orders, targets):
+        raise RuntimeError("bug")
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state={"map": {}, "pos": {}},
+                                     V19_BOOK=book_p, cards=cards, LIVE_MODEL="V19",
+                                     HK_ENABLED=True, _v19_planner=lambda: fake_plan,
+                                     _v19_preflight=broken)
+    assert err is None and not [c for c in ib.calls if c[3] == "BUY"], ib.calls
     # the published rules say the check is on
     with Patch(ib_bot, LIVE_MODEL="V19"):
         cfg = ib_bot.effective_config(False)

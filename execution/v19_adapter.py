@@ -111,7 +111,10 @@ MIN_COMMISSION_LOCAL = {"US": ("USD", 0.35), "JP": ("JPY", 80.0), "HK": ("HKD", 
 MIN_ORDER_COMMISSIONS = 20
 # ---- churn and stuck entries (review R3 M4)
 OPEN_MIN_LOTS_LOT1 = 1.0        # a 1-share lot (US stocks and ETFs) opens from one share
-                                # (Antigravity's live audit P1-3, 16 Dec 2026)
+                                # (Antigravity's live audit P1-3, 16 Dec 2026)...
+LOT1_CLOSE_BELOW = 0.5          # ...and a held one is closed by rounding only below half a
+                                # share, so a target near one share does not buy one night
+                                # and sell the next
 OPEN_MIN_LOTS = 2.0             # open only when the exact target is >= 1 lot + 1 lot of hysteresis;
                                 # a holding is closed by rounding only below 1 lot
 UNFINISHED_ENTRY_FRAC = 0.5     # held < half the target (and >= 1 lot short): an entry cut for cash
@@ -612,6 +615,8 @@ def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
         want = t["weight_pct"] / 100.0 * nav
         lot_cost = px * rate * lot
         tq = int(want // lot_cost) * lot
+        if tq == 0 and lot == 1 and sell_room >= 1 and want / lot_cost >= LOT1_CLOSE_BELOW:
+            tq = 1                                       # hysteresis for one-share opens
         cap_frac = ETF_CAP_FRAC if sym in NON_CASH_ETFS else MAX_POSITION_FRAC
         cap_q = int(cap_frac * nav // lot_cost) * lot
         if tq > cap_q:
