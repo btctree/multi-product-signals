@@ -30,6 +30,9 @@ Deliberately preserved from ib_bot.py's publish_state():
     run's in D3E1 mode, the traded one in V19 mode), carried over untouched
   - each position's stop and "model" as ib_bot.publish_state shows them: V19's
     stop ("v19_stop") when the last trading run ran V19, else the D3+E1 stop
+  - records_mirror.publish (2026-12-16): the sanitized copies of the orders
+    ledger and state.json, and the add-only activity ledger History reads,
+    written after bot_state.json and committed with it
 
 Run:  python3 publish_web.py            publish
       python3 publish_web.py --dry      print, write nothing
@@ -198,6 +201,18 @@ def main():
 
     out.write_text(json.dumps(snapshot, indent=1))
 
+    # Sanitized public copies of the VM-only records (the orders ledger, read -
+    # never through ib_orders - and state.json) and History's permanent rows:
+    # every activity row ever published, not just the last 100 above
+    # (records_mirror.py, 2026-12-16). Never raises; returns the files that
+    # exist, for the commit below.
+    mirrored = []
+    try:
+        import records_mirror           # here, not at the top: it can never stop a publish
+        mirrored = records_mirror.publish(REPO, activity=act, state_path=STATE, log=log)
+    except Exception as e:
+        log("  note: records mirror skipped (%s)" % e)
+
     # Where each cut-loss has been, so the holding's chart can show WHEN the bot
     # raised it instead of one flat line. Only changes are stored, and a failure
     # here is logged and ignored - a chart must never cost a publish.
@@ -249,7 +264,7 @@ def main():
         log("  !! day parts NOT updated (%s) - the calendar falls back to totals" % e)
 
     for cmd in (["add", "data/bot_state.json", "data/netliq_history.json",
-                 "data/day_parts.json", "data/stop_history.json"],
+                 "data/day_parts.json", "data/stop_history.json"] + mirrored,
                 ["-c", "user.email=bot@vm", "-c", "user.name=ib-bot",
                  "commit", "-m", "bot: state update (web api) [skip ci]"]):
         r = subprocess.run(["git", "-C", str(REPO)] + cmd,

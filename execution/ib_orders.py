@@ -36,6 +36,7 @@ import datetime
 import json
 import os
 import re
+import sys
 import time
 
 import ib_web
@@ -597,8 +598,48 @@ def _record(row):
     try:
         with open(ORDERS_LEDGER, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
+    except Exception as e:
+        _record_failed(row, e)   # never let bookkeeping block or fail an order
+
+
+# One alert per UTC day, however many ledger lines fail (alerts' once registry).
+LEDGER_ALERT_KEY = "orders-ledger-unwritable-%s"
+LEDGER_WRITE_FAILURES = []       # this process's failed writes, newest last (tests read it)
+
+
+def _record_failed(row, err):
+    """A ledger line could not be written. It used to vanish without a word -
+    and earmark reads this ledger as the orders IB accepted (the bot's HKD
+    pocket, its canary), and the public mirror (records_mirror) copies it, so a
+    silent gap is a wrong pocket and a hole in the record. Now: a log line for
+    every failed line, and ONE operator alert per UTC day.
+
+    Bookkeeping only, exactly like the write it reports: it NEVER raises and
+    changes nothing about the order - place() goes on to send it, or not,
+    precisely as it would have. The alert is a small file in the outbox
+    (alerts.enqueue never raises either); telegram_poll delivers it."""
+    try:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        what = ("%s %s" % (row.get("event"), row.get("coid"))) if isinstance(row, dict) else "?"
+        why = "%s: %s" % (type(err).__name__, str(err)[:160])
+        LEDGER_WRITE_FAILURES.append((now.isoformat(), what, why))
+        del LEDGER_WRITE_FAILURES[:-50]
+        try:
+            sys.stderr.write("  !! orders ledger NOT written (%s) - %s; the order itself is "
+                             "unaffected\n" % (why, what))
+            sys.stderr.flush()
+        except Exception:
+            pass
+        import alerts
+        alerts.enqueue(
+            LEDGER_ALERT_KEY % now.strftime("%Y-%m-%d"),
+            "Orders ledger not written on the VM (%s). First failed line today: %s. Orders "
+            "are still sent as normal, but the bot's HKD pocket reads this ledger and the "
+            "public copy (data/orders_ledger.jsonl) misses these lines. Check the disk and "
+            "the file's permissions. One alert a day; every failure is in the bot's log."
+            % (why, what), once=True)
     except Exception:
-        pass          # never let bookkeeping block or fail an order
+        pass
 
 
 def place(conid, action, qty, order_type="MKT", limit_price=None, tif="DAY",

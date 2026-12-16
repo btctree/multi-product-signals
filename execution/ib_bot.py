@@ -2417,6 +2417,18 @@ def publish_state(ib, state, nl):
         if isinstance(v19, dict):
             snap["v19"] = v19
         out.write_text(json.dumps(snap, indent=1))
+        # Sanitized public copies of the VM-only records (the orders ledger and
+        # state.json) and History's permanent rows: every activity row ever
+        # published, not just the last 100 above (records_mirror.py, owner's
+        # approval 2026-12-16). The FULL list goes in, before the cut. Record-
+        # keeping only, after every decision of the run; never raises, and
+        # returns the files that exist, for the commit below.
+        mirrored = []
+        try:
+            import records_mirror
+            mirrored = records_mirror.publish(repo, activity=act, log=log)
+        except Exception as e:
+            log(f"  note: records mirror skipped ({e})")
         # Where each cut-loss has been, so the holding's chart shows WHEN the bot
         # raised it rather than one flat line. Changes only. Guarded on its own,
         # like the fills/dividend/tax steps below: a chart must never cost a
@@ -2492,7 +2504,7 @@ def publish_state(ib, state, nl):
             stops_file.write_text('{"updated": null, "stops": {}}')   # same trap
         for cmd in (["add", "data/bot_state.json", "data/fills_ledger.jsonl",
                      "data/tax_report.json", "data/dividends_ledger.jsonl",
-                     "data/netliq_history.json", "data/stop_history.json"],
+                     "data/netliq_history.json", "data/stop_history.json"] + mirrored,
                     ["-c", "user.email=bot@vm", "-c", "user.name=ib-bot",
                      "commit", "-m", "bot: state update [skip ci]"]):
             r = subprocess.run(["git", "-C", str(repo)] + cmd,

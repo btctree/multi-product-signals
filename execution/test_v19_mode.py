@@ -1709,7 +1709,9 @@ def t23_unattributable_holdings_send_nothing():
 # tax, fills, dividend and cut-loss steps behind it).
 PUBLISHED_FILES = ("bot_state.json", "tax_report.json", "fills_ledger.jsonl",
                    "dividends_ledger.jsonl", "netliq_history.json", "stop_history.json",
-                   "day_parts.json", "hk_board_lots.json")
+                   "day_parts.json", "hk_board_lots.json",
+                   # records_mirror.py (2026-12-16): the public copies publish_state writes
+                   "orders_ledger.jsonl", "bot_internal_state.json", "activity_ledger.jsonl")
 
 
 def _data_files():
