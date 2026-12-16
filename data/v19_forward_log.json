@@ -1,0 +1,16 @@
+{
+ "schema": "forward_log/1",
+ "model": "V19-Cap30-Live",
+ "forward_start": "2026-12-16",
+ "method": "each night appends the day return that night's full run reports for every new trading date after the last logged date; a logged row is never changed",
+ "rows": [
+  {
+   "date": "2026-12-16",
+   "ret": 0.0025683775,
+   "nav_run": 2753804.37,
+   "history_moved_pct": 0.0,
+   "logged_utc": "2026-12-16T22:43:10Z",
+   "run": "49923202550"
+  }
+ ]
+}
