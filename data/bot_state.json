@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-16 23:25 UTC",
- "netliq": 200507,
+ "updated": "2026-12-16 23:36 UTC",
+ "netliq": 200515,
  "base_ccy": "HKD",
  "cash": {
-  "HKD": 2,
-  "JPY": 228442,
+  "HKD": -13,
+  "JPY": 13255,
   "EUR": 1284,
-  "USD": 10065
+  "USD": 11392
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -46,7 +46,7 @@
    "avg_cost": 3472.776,
    "ccy": "JPY",
    "entry": 3452.0,
-   "stop": 3155.286222
+   "stop": 3075.409
   },
   {
    "symbol": "TMO",
@@ -86,127 +86,6 @@
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-13 23:35 UTC",
-   "action": "BUY",
-   "qty": 33,
-   "symbol": "BAYN",
-   "limit": 48.4108,
-   "ccy": "EUR",
-   "reason": "entry signal, score 61",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-14 09:00 UTC",
-   "action": "BUY",
-   "qty": 32,
-   "symbol": "BAYN",
-   "limit": 48.4108,
-   "ccy": "EUR",
-   "reason": "entry signal, score 61",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-14 23:35 UTC",
-   "action": "BUY",
-   "qty": 46,
-   "symbol": "DBK",
-   "limit": 34.32,
-   "ccy": "EUR",
-   "reason": "entry signal, score 61",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-16 23:35 UTC",
-   "action": "SELL",
-   "qty": 22.0,
-   "symbol": "XYZ",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 78.15",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-16 23:35 UTC",
-   "action": "BUY",
-   "qty": 5,
-   "symbol": "ZBRA",
-   "limit": 342.89,
-   "ccy": "USD",
-   "reason": "entry signal, score 98",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-18 23:35 UTC",
-   "action": "BUY",
-   "qty": 7,
-   "symbol": "CRM",
-   "limit": 239.11,
-   "ccy": "USD",
-   "reason": "entry signal, score 69",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-21 23:35 UTC",
-   "action": "SELL",
-   "qty": 4.0,
-   "symbol": "HUM",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 382.11",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-22 23:35 UTC",
-   "action": "SELL",
-   "qty": 8.0,
-   "symbol": "MS",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 201.74",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-22 23:35 UTC",
-   "action": "SELL",
-   "qty": 28.0,
-   "symbol": "CNC",
-   "limit": "MKT-open",
-   "ccy": "USD",
-   "reason": "trailing stop 64.57",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-22 23:35 UTC",
-   "action": "BUY",
-   "qty": 4,
-   "symbol": "MPC",
-   "limit": 391.63,
-   "ccy": "USD",
-   "reason": "entry signal, score 100",
-   "status": "sent",
-   "error": ""
-  },
-  {
-   "time": "2026-09-24 09:00 UTC",
-   "action": "BUY",
-   "qty": 7,
-   "symbol": "PSX",
-   "limit": 257.76,
-   "ccy": "USD",
-   "reason": "entry signal, score 100",
-   "status": "sent",
-   "error": ""
-  },
   {
    "time": "2026-09-24 09:00 UTC",
    "action": "BUY",
@@ -1218,12 +1097,133 @@
    "reason": "trailing stop 1153.69",
    "status": "sent",
    "error": ""
+  },
+  {
+   "time": "2026-12-16 23:35 UTC",
+   "action": "SELL",
+   "qty": 100,
+   "symbol": "9843",
+   "limit": "MKT-open",
+   "ccy": "JPY",
+   "reason": "V19 exit: V19's 4.66% is below one lot at this account size",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:35 UTC",
+   "action": "SELL",
+   "qty": 22,
+   "symbol": "WKL",
+   "limit": "MKT-open",
+   "ccy": "EUR",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:35 UTC",
+   "action": "SELL",
+   "qty": 4,
+   "symbol": "TYL",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:35 UTC",
+   "action": "SELL",
+   "qty": 13,
+   "symbol": "HAS",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:35 UTC",
+   "action": "SELL",
+   "qty": 10,
+   "symbol": "RVTY",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:36 UTC",
+   "action": "SELL",
+   "qty": 6,
+   "symbol": "ACN",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:36 UTC",
+   "action": "SELL",
+   "qty": 2,
+   "symbol": "TMO",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:36 UTC",
+   "action": "SELL",
+   "qty": 1,
+   "symbol": "REGN",
+   "limit": "MKT-open",
+   "ccy": "USD",
+   "reason": "V19 exit: not in V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:36 UTC",
+   "action": "BUY",
+   "qty": 263,
+   "symbol": "TBF",
+   "limit": 25.63,
+   "ccy": "USD",
+   "reason": "V19 entry: catch up to V19's book",
+   "status": "sent",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:36 UTC",
+   "action": "FX BUY",
+   "qty": 1327,
+   "symbol": "USD.JPY",
+   "limit": "MKT",
+   "ccy": "JPY",
+   "reason": "JPY->USD",
+   "status": "filled",
+   "error": ""
+  },
+  {
+   "time": "2026-12-16 23:36 UTC",
+   "action": "BUY",
+   "qty": 163,
+   "symbol": "USDU",
+   "limit": 27.95,
+   "ccy": "USD",
+   "reason": "V19 entry: catch up to V19's book - cut for cash to 211 of 268",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-12-16 10:00 UTC",
+  "at": "2026-12-16 23:35 UTC",
   "dry": false,
-  "commit": "d7b3743898a7",
+  "commit": "c64c8fea2351",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1253,48 +1253,49 @@
   "live_model": "V19",
   "v19_plan": "live",
   "v19_unwind_on_rollback": true,
-  "v19_order_cap": "planned value x 1.01",
+  "v19_order_cap": "planned value x 1.005 x 1.01",
+  "v19_preflight": "IB what-if on every planned buy first",
   "live_model_since": "2026-12-16 10:00 UTC"
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-16 10:00 UTC",
+  "at": "2026-12-16 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 6893.46,
-    "sma100": 7571.09,
-    "pct_vs_sma100": -8.95,
+    "close": 6974.08,
+    "sma100": 7566.7,
+    "pct_vs_sma100": -7.83,
     "below": true,
-    "bar": "2026-12-15"
+    "bar": "2026-12-16"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22332.37,
-    "sma100": 24306.62,
-    "pct_vs_sma100": -8.12,
+    "close": 21956.81,
+    "sma100": 24245.75,
+    "pct_vs_sma100": -9.44,
     "below": true,
-    "bar": "2026-12-14"
+    "bar": "2026-12-16"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 58683.56,
-    "sma100": 63898.34,
-    "pct_vs_sma100": -8.16,
+    "close": 58033.11,
+    "sma100": 63750.89,
+    "pct_vs_sma100": -8.97,
     "below": true,
-    "bar": "2026-12-14"
+    "bar": "2026-12-16"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6008.3,
-    "sma100": 6271.71,
-    "pct_vs_sma100": -4.2,
+    "close": 5948.72,
+    "sma100": 6268.71,
+    "pct_vs_sma100": -5.1,
     "below": true,
-    "bar": "2026-12-15"
+    "bar": "2026-12-16"
    }
   },
   "would_have_skipped": [
@@ -1428,19 +1429,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-16 10:00 UTC",
+  "at": "2026-12-16 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-15",
+  "evening": true,
+  "close_through": "2026-12-16",
   "first_day": "2026-07-20",
-  "netliq": 199212,
+  "netliq": 200515,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.87,
+  "fall_pct": 5.25,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1460,90 +1461,269 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-16 10:00 UTC",
-  "book_as_of": "2026-12-11",
-  "book_generated_utc": "2026-12-15T22:21:20Z",
+  "at": "2026-12-16 23:35 UTC",
+  "book_as_of": "2026-12-16",
+  "book_generated_utc": "2026-12-16T22:43:10Z",
   "book_source": "file",
-  "settled_close": "2026-12-15",
-  "stale": true,
-  "trading_nav_hkd": 199412.04,
-  "orders": [],
+  "settled_close": "2026-12-16",
+  "stale": false,
+  "trading_nav_hkd": 198853.8,
+  "orders": [
+   {
+    "symbol": "9843.T",
+    "action": "SELL",
+    "qty": 100,
+    "ccy": "JPY",
+    "px_local": 3321.0,
+    "est_hkd": 16048.91,
+    "max_hkd": null,
+    "lot": 100,
+    "kind": "exit",
+    "reason": "V19's 4.66% is below one lot at this account size"
+   },
+   {
+    "symbol": "WKL.AS",
+    "action": "SELL",
+    "qty": 22,
+    "ccy": "EUR",
+    "px_local": 85.916364,
+    "est_hkd": 15805.15,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "TYL",
+    "action": "SELL",
+    "qty": 4,
+    "ccy": "USD",
+    "px_local": 415.95,
+    "est_hkd": 13036.17,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "HAS",
+    "action": "SELL",
+    "qty": 13,
+    "ccy": "USD",
+    "px_local": 117.846923,
+    "est_hkd": 12003.57,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "RVTY",
+    "action": "SELL",
+    "qty": 10,
+    "ccy": "USD",
+    "px_local": 149.32,
+    "est_hkd": 11699.49,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "ACN",
+    "action": "SELL",
+    "qty": 6,
+    "ccy": "USD",
+    "px_local": 245.126667,
+    "est_hkd": 11523.67,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "TMO",
+    "action": "SELL",
+    "qty": 2,
+    "ccy": "USD",
+    "px_local": 690.51,
+    "est_hkd": 10820.54,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "REGN",
+    "action": "SELL",
+    "qty": 1,
+    "ccy": "USD",
+    "px_local": 928.96,
+    "est_hkd": 7278.57,
+    "max_hkd": null,
+    "lot": 1,
+    "kind": "exit",
+    "reason": "not in V19's book"
+   },
+   {
+    "symbol": "TBF",
+    "action": "BUY",
+    "qty": 263,
+    "ccy": "USD",
+    "px_local": 25.5,
+    "est_hkd": 52546.63,
+    "max_hkd": 53072.1,
+    "lot": 1,
+    "kind": "entry",
+    "reason": "catch up to V19's book",
+    "min_hkd": 199.8,
+    "min_qty": 1
+   },
+   {
+    "symbol": "USDU",
+    "action": "BUY",
+    "qty": 211,
+    "ccy": "USD",
+    "px_local": 28.38,
+    "est_hkd": 46918.47,
+    "max_hkd": 47387.65,
+    "lot": 1,
+    "kind": "entry",
+    "reason": "catch up to V19's book - cut for cash to 211 of 268",
+    "min_hkd": 222.36,
+    "min_qty": 1
+   }
+  ],
   "skips": [
    {
-    "symbol": "*",
-    "reason": "book of 2026-12-11 is stale (settled close 2026-12-15): no buys; sells only where the last close is at or below V19's stop"
+    "symbol": "4307.T",
+    "reason": "one lot of 100 costs HK$33,963, target is only HK$9,809 - skipped, never rounded up"
+   },
+   {
+    "symbol": "6532.T",
+    "reason": "one lot of 100 costs HK$69,661, target is only HK$5,030 - skipped, never rounded up"
+   },
+   {
+    "symbol": "7832.T",
+    "reason": "one lot of 100 costs HK$33,509, target is only HK$7,259 - skipped, never rounded up"
+   },
+   {
+    "symbol": "PANW",
+    "reason": "one lot of 1 costs HK$3,567, target is only HK$1,288 - skipped, never rounded up"
+   },
+   {
+    "symbol": "USDU",
+    "reason": "backstop: target 280 cut to 268 (no position above 30% of trading NAV)"
    }
   ],
   "refused": null,
   "whatif": [],
   "nav_parts": {
-   "holdings": 98725,
-   "free_cash": 100687,
+   "holdings": 98216,
+   "free_cash": 100638,
    "working_buys": 0,
    "free_cash_parts": [
-    "EUR 10,784",
-    "JPY 11,044",
-    "USD 78,859"
+    "EUR 10,735",
+    "JPY 11,040",
+    "USD 78,863"
    ],
-   "free_cash_exact": 100687.19
+   "free_cash_exact": 100637.73
   },
-  "exits_only": "book stale; not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [
+  "preflight": [
    {
-    "symbol": "ACN",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 220.259589,
-    "close": 227.78,
-    "note": "above the stop"
+    "symbol": "TBF",
+    "qty": 263,
+    "limit": 25.63,
+    "ok": true,
+    "amount": "6,740.69 USD (263 Shares)",
+    "commission": "1.13 ... 1.32 USD",
+    "total": "~ 6,741.91 USD",
+    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
+    "verdict": "ok"
    },
    {
-    "symbol": "REGN",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 1006.133444,
-    "close": 1010.46,
-    "note": "above the stop"
-   },
-   {
-    "symbol": "RVTY",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 138.7410935,
-    "close": 146.94,
-    "note": "above the stop"
-   },
+    "symbol": "USDU",
+    "qty": 211,
+    "limit": 28.52,
+    "ok": true,
+    "amount": "6,013.50 USD (211 Shares)",
+    "commission": "1.00 ... 1.06 USD",
+    "total": "~ 6,014.53 USD",
+    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
+    "verdict": "ok"
+   }
+  ],
+  "results": [
    {
     "symbol": "9843.T",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 3155.286222,
-    "note": "not judged this run: card not on the settled close - the newest build started 2026-12-16 02:26Z, before its last close settled at 2026-12-16 08:00Z"
-   },
-   {
-    "symbol": "TMO",
-    "stop_from": "V19 book",
-    "stop": 640.524,
-    "close": 662.67,
-    "note": "above the stop"
+    "action": "SELL",
+    "qty": 100,
+    "status": "sent",
+    "note": ""
    },
    {
     "symbol": "WKL.AS",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 90.960598,
-    "note": "market not settled - Europe/Paris session 09:00-17:30 is still open or settling (local Wed 11:00; its bar is final from 19:00)"
-   },
-   {
-    "symbol": "HAS",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 108.5344125,
-    "close": 116.12,
-    "note": "above the stop"
+    "action": "SELL",
+    "qty": 22,
+    "status": "sent",
+    "note": ""
    },
    {
     "symbol": "TYL",
-    "stop_from": "stored D3+E1 stop",
-    "stop": 372.7297035,
-    "close": 398.28,
-    "note": "above the stop"
+    "action": "SELL",
+    "qty": 4,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "HAS",
+    "action": "SELL",
+    "qty": 13,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "RVTY",
+    "action": "SELL",
+    "qty": 10,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "ACN",
+    "action": "SELL",
+    "qty": 6,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "TMO",
+    "action": "SELL",
+    "qty": 2,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "REGN",
+    "action": "SELL",
+    "qty": 1,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "TBF",
+    "action": "BUY",
+    "qty": 263,
+    "status": "sent",
+    "note": ""
+   },
+   {
+    "symbol": "USDU",
+    "action": "BUY",
+    "qty": 163,
+    "status": "sent",
+    "note": ""
    }
-  ],
-  "results": []
+  ]
  }
 }
