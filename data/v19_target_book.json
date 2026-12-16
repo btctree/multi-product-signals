@@ -3,179 +3,197 @@
  "advisory_only": true,
  "note": "What V19-Cap30-Live holds at this close (stocks, etfs) and after the trades it queued here for the next open (target_after_next_open, next_open). The bot plans from it (execution/v19_adapter.plan_v19) but sends V19 orders only when its LIVE_MODEL is \"V19\"; by default it runs D3+E1 and the V19 plan is a dry run. One book per close: a later build never replaces it.",
  "model": "V19-Cap30-Live",
- "generated_utc": "2026-12-16T13:03:24Z",
- "as_of_bar": "2026-12-14",
- "bars": 3024,
+ "generated_utc": "2026-12-16T19:16:11Z",
+ "as_of_bar": "2026-12-15",
+ "bars": 3025,
  "start_capital_hkd": 200000.0,
- "sim_nav_hkd": 3321025.99,
+ "sim_nav_hkd": 3478610.11,
  "backtest": {
-  "cagr_pct": 27.37,
-  "max_dd_pct": -15.92,
-  "sharpe_rf3": 1.34
+  "cagr_pct": 27.87,
+  "max_dd_pct": -17.86,
+  "sharpe_rf3": 1.37
  },
  "split_pct": {
-  "stocks": 15.11,
-  "etfs": 58.0,
-  "cash": 26.89
+  "stocks": 17.42,
+  "etfs": 57.03,
+  "cash": 25.55
  },
  "stocks": [
   {
    "ticker": "PANW",
    "market": "US",
-   "shares": 45,
-   "weight_pct": 4.56,
-   "stop": 370.889,
+   "shares": 44,
+   "weight_pct": 4.36,
+   "stop": 420.276,
    "entry": 461.29,
-   "last": 430.13,
+   "last": 439.64,
    "signal": "D3-Brk",
    "entered": "2026-12-04",
-   "held_days": 7,
-   "open_return_pct": -1.97
+   "held_days": 8,
+   "open_return_pct": -1.12
   },
   {
-   "ticker": "COP",
-   "market": "US",
-   "shares": 82,
-   "weight_pct": 2.42,
-   "stop": 128.085,
-   "entry": 138.807,
-   "last": 125.27,
+   "ticker": "6532.T",
+   "market": "JP",
+   "shares": 200,
+   "weight_pct": 4.0,
+   "stop": 13019.892,
+   "entry": 14020.0,
+   "last": 14350.0,
    "signal": "E-Dip",
-   "entered": "2026-11-05",
-   "held_days": 27,
-   "open_return_pct": -4.35
+   "entered": "2026-12-15",
+   "held_days": 1,
+   "open_return_pct": 2.19
   },
   {
    "ticker": "7832.T",
    "market": "JP",
-   "shares": 200,
-   "weight_pct": 2.1,
-   "stop": 6864.602,
+   "shares": 300,
+   "weight_pct": 3.01,
+   "stop": 6868.987,
    "entry": 5873.0,
-   "last": 7197.0,
+   "last": 7200.0,
    "signal": "E-Dip",
    "entered": "2026-10-29",
-   "held_days": 31,
-   "open_return_pct": 13.35
-  },
-  {
-   "ticker": "7272.T",
-   "market": "JP",
-   "shares": 800,
-   "weight_pct": 2.03,
-   "stop": 1656.073,
-   "entry": 1740.5,
-   "last": 1739.0,
-   "signal": "E-Dip",
-   "entered": "2026-12-11",
-   "held_days": 2,
-   "open_return_pct": -0.19
+   "held_days": 32,
+   "open_return_pct": 12.76
   },
   {
    "ticker": "4661.T",
    "market": "JP",
-   "shares": 300,
-   "weight_pct": 1.58,
+   "shares": 500,
+   "weight_pct": 2.51,
    "stop": 3545.66,
    "entry": 3650.0,
-   "last": 3600.0,
+   "last": 3604.0,
    "signal": "E-Dip",
    "entered": "2026-12-02",
-   "held_days": 9,
-   "open_return_pct": -0.5
+   "held_days": 10,
+   "open_return_pct": -0.37
   },
   {
-   "ticker": "BBY",
-   "market": "US",
-   "shares": 44,
-   "weight_pct": 0.98,
-   "stop": 91.955,
-   "entry": 87.05,
-   "last": 94.23,
+   "ticker": "7272.T",
+   "market": "JP",
+   "shares": 500,
+   "weight_pct": 1.21,
+   "stop": 1658.675,
+   "entry": 1740.5,
+   "last": 1734.5,
    "signal": "E-Dip",
-   "entered": "2026-10-06",
-   "held_days": 49,
-   "open_return_pct": 9.64
+   "entered": "2026-12-11",
+   "held_days": 3,
+   "open_return_pct": -0.63
   },
   {
    "ticker": "ACN",
    "market": "US",
-   "shares": 15,
-   "weight_pct": 0.83,
-   "stop": 214.503,
+   "shares": 18,
+   "weight_pct": 0.92,
+   "stop": 235.77,
    "entry": 244.96,
-   "last": 233.94,
+   "last": 227.78,
    "signal": "E-Dip",
    "entered": "2026-11-17",
-   "held_days": 19,
-   "open_return_pct": 0.61
+   "held_days": 20,
+   "open_return_pct": -0.81
   },
   {
-   "ticker": "CRWD",
+   "ticker": "BBY",
    "market": "US",
-   "shares": 6,
-   "weight_pct": 0.32,
-   "stop": 206.35,
-   "entry": 270.985,
-   "last": 227.34,
-   "signal": "D3-Brk",
-   "entered": "2026-12-04",
-   "held_days": 7,
-   "open_return_pct": -9.38
+   "shares": 35,
+   "weight_pct": 0.72,
+   "stop": 97.884,
+   "entry": 86.163,
+   "last": 90.98,
+   "signal": "E-Dip",
+   "entered": "2026-10-06",
+   "held_days": 50,
+   "open_return_pct": 9.22
   },
   {
    "ticker": "BDX",
    "market": "US",
-   "shares": 6,
-   "weight_pct": 0.29,
-   "stop": 200.602,
+   "shares": 14,
+   "weight_pct": 0.64,
+   "stop": 208.984,
    "entry": 213.365,
-   "last": 208.38,
+   "last": 203.96,
    "signal": "E-Dip",
    "entered": "2026-12-02",
-   "held_days": 9,
-   "open_return_pct": -0.62
+   "held_days": 10,
+   "open_return_pct": -1.54
+  },
+  {
+   "ticker": "CRWD",
+   "market": "US",
+   "shares": 1,
+   "weight_pct": 0.05,
+   "stop": 238.805,
+   "entry": 270.985,
+   "last": 231.75,
+   "signal": "D3-Brk",
+   "entered": "2026-12-04",
+   "held_days": 8,
+   "open_return_pct": -14.64
   }
  ],
  "etfs": [
   {
    "ticker": "BIL",
-   "shares": 176,
-   "px_usd": 91.52,
-   "hkd": 126127.03,
-   "weight_pct": 3.8
+   "shares": 138,
+   "px_usd": 91.53,
+   "hkd": 98940.85,
+   "weight_pct": 2.84
   },
   {
    "ticker": "TBF",
-   "shares": 4955,
-   "px_usd": 25.29,
-   "hkd": 981232.69,
-   "weight_pct": 29.55
+   "shares": 5194,
+   "px_usd": 25.26,
+   "hkd": 1027704.84,
+   "weight_pct": 29.54
   },
   {
    "ticker": "USDU",
-   "shares": 3704,
-   "px_usd": 28.22,
-   "hkd": 818478.89,
+   "shares": 3878,
+   "px_usd": 28.23,
+   "hkd": 857534.86,
    "weight_pct": 24.65
   }
  ],
  "cash_by_ccy": {
-  "HKD": 164025.42,
-  "USD": 85600.71,
-  "JPY": 788273.92
+  "HKD": 92770.79,
+  "USD": 91239.42,
+  "JPY": 0.0
  },
- "cash_hkd_equiv": 893065.98,
- "decided_on_close": "2026-12-14",
+ "cash_hkd_equiv": 888838.88,
+ "decided_on_close": "2026-12-15",
  "next_open": [
   {
-   "ticker": "COP",
+   "ticker": "ACN",
    "kind": "stock",
    "action": "SELL",
    "reason": "stop hit at the close"
   },
   {
-   "ticker": "6532.T",
+   "ticker": "BBY",
+   "kind": "stock",
+   "action": "SELL",
+   "reason": "stop hit at the close"
+  },
+  {
+   "ticker": "BDX",
+   "kind": "stock",
+   "action": "SELL",
+   "reason": "stop hit at the close"
+  },
+  {
+   "ticker": "CRWD",
+   "kind": "stock",
+   "action": "SELL",
+   "reason": "stop hit at the close"
+  },
+  {
+   "ticker": "9843.T",
    "kind": "stock",
    "action": "BUY",
    "reason": "entry signal E-Dip",
@@ -184,23 +202,34 @@
  ],
  "target_after_next_open": [
   {
+   "ticker": "9843.T",
+   "market": "JP",
+   "kind": "stock",
+   "weight_pct": 4.6541,
+   "stop": 2842.6507,
+   "last": 3343.0,
+   "ccy": "JPY",
+   "shares": 1000,
+   "lot": 100
+  },
+  {
    "ticker": "PANW",
    "market": "US",
    "kind": "stock",
-   "weight_pct": 4.5641,
-   "stop": 370.889,
-   "last": 430.13,
+   "weight_pct": 4.3564,
+   "stop": 420.276,
+   "last": 439.64,
    "ccy": "USD",
-   "shares": 45,
+   "shares": 44,
    "lot": 1
   },
   {
    "ticker": "6532.T",
    "market": "JP",
    "kind": "stock",
-   "weight_pct": 4.1387,
-   "stop": 11501.691,
-   "last": 14165.0,
+   "weight_pct": 3.9956,
+   "stop": 13019.892,
+   "last": 14350.0,
    "ccy": "JPY",
    "shares": 200,
    "lot": 100
@@ -209,136 +238,94 @@
    "ticker": "7832.T",
    "market": "JP",
    "kind": "stock",
-   "weight_pct": 2.1028,
-   "stop": 6864.602,
-   "last": 7197.0,
+   "weight_pct": 3.0071,
+   "stop": 6868.987,
+   "last": 7200.0,
    "ccy": "JPY",
-   "shares": 200,
-   "lot": 100
-  },
-  {
-   "ticker": "7272.T",
-   "market": "JP",
-   "kind": "stock",
-   "weight_pct": 2.0324,
-   "stop": 1656.073,
-   "last": 1739.0,
-   "ccy": "JPY",
-   "shares": 800,
+   "shares": 300,
    "lot": 100
   },
   {
    "ticker": "4661.T",
    "market": "JP",
    "kind": "stock",
-   "weight_pct": 1.5778,
+   "weight_pct": 2.5087,
    "stop": 3545.66,
-   "last": 3600.0,
+   "last": 3604.0,
    "ccy": "JPY",
-   "shares": 300,
+   "shares": 500,
    "lot": 100
   },
   {
-   "ticker": "BBY",
-   "market": "US",
+   "ticker": "7272.T",
+   "market": "JP",
    "kind": "stock",
-   "weight_pct": 0.9777,
-   "stop": 91.955,
-   "last": 94.23,
-   "ccy": "USD",
-   "shares": 44,
-   "lot": 1
-  },
-  {
-   "ticker": "ACN",
-   "market": "US",
-   "kind": "stock",
-   "weight_pct": 0.8275,
-   "stop": 214.503,
-   "last": 233.94,
-   "ccy": "USD",
-   "shares": 15,
-   "lot": 1
-  },
-  {
-   "ticker": "CRWD",
-   "market": "US",
-   "kind": "stock",
-   "weight_pct": 0.3216,
-   "stop": 206.35,
-   "last": 227.34,
-   "ccy": "USD",
-   "shares": 6,
-   "lot": 1
-  },
-  {
-   "ticker": "BDX",
-   "market": "US",
-   "kind": "stock",
-   "weight_pct": 0.2948,
-   "stop": 200.602,
-   "last": 208.38,
-   "ccy": "USD",
-   "shares": 6,
-   "lot": 1
+   "weight_pct": 1.2074,
+   "stop": 1658.675,
+   "last": 1734.5,
+   "ccy": "JPY",
+   "shares": 500,
+   "lot": 100
   },
   {
    "ticker": "BIL",
    "market": "US",
    "kind": "etf",
-   "weight_pct": 3.7982,
+   "weight_pct": 2.8446,
    "stop": null,
-   "last": 91.52,
+   "last": 91.53,
    "ccy": "USD",
-   "shares": 176,
+   "shares": 138,
    "lot": 1
   },
   {
    "ticker": "TBF",
    "market": "US",
    "kind": "etf",
-   "weight_pct": 29.5487,
+   "weight_pct": 29.5467,
    "stop": null,
-   "last": 25.29,
+   "last": 25.26,
    "ccy": "USD",
-   "shares": 4955,
+   "shares": 5194,
    "lot": 1
   },
   {
    "ticker": "USDU",
    "market": "US",
    "kind": "etf",
-   "weight_pct": 24.6476,
+   "weight_pct": 24.6543,
    "stop": null,
-   "last": 28.22,
+   "last": 28.23,
    "ccy": "USD",
-   "shares": 3704,
+   "shares": 3878,
    "lot": 1
   }
  ],
- "target_cash_pct": 25.1681,
+ "target_cash_pct": 23.2251,
  "next_open_projection": {
-  "next_bar": "2026-12-15",
-  "sim_nav_at_close_hkd": 3321025.99,
-  "sim_nav_after_open_hkd": 3320727.59,
+  "next_bar": "2026-12-16",
+  "sim_nav_at_close_hkd": 3478610.11,
+  "sim_nav_after_open_hkd": 3478235.79,
   "history_identical": true,
   "method": "V19's own engine run one session further on a copy of tonight's inputs: the added session opens at each instrument's last close with FX unchanged; the run is checked identical to tonight's on every bar up to the close",
   "assumes": "next open = last close for every instrument; FX unchanged; every listing that traded in the last 5 sessions trades at its next open"
  },
  "guards": {
-  "max_gross": 0.999876,
+  "max_gross": 0.999967,
   "min_cash_ccy": 0.0,
-  "max_non_cash_etf_realized_wt": 0.328145,
-  "max_non_cash_etf_sym": "USDU",
+  "max_non_cash_etf_realized_wt": 0.323564,
+  "max_non_cash_etf_sym": "TBF",
   "tlt_tbf_overlap_days": 0
  },
- "trades_closed": 576,
+ "trades_closed": 596,
  "cash_note": "cash_by_ccy is SETTLED cash per currency only; cash_hkd_equiv also counts sale proceeds not yet settled (US T+1, HK/JP T+2).",
  "inputs": {
   "first_bar": "2015-05-04",
   "settled_close_cut": {
    "last_settled_close": "2026-12-15",
-   "bars_dropped": []
+   "bars_dropped": [
+    "2026-12-16"
+   ]
   },
   "price_cache": {
    "tickers": 987,
@@ -351,13 +338,13 @@
     "TECH"
    ],
    "tonight_refresh": {
-    "run_utc": "2026-12-16T13:02:55Z",
+    "run_utc": "2026-12-16T19:15:40Z",
     "updated": 987,
     "total": 987,
     "coverage_pct": 100.0,
     "old_max": "2026-12-14",
-    "new_max": "2026-12-14",
-    "full_history_redownloads": 0,
+    "new_max": "2026-12-16",
+    "full_history_redownloads": 26,
     "fred_cpi": "ok via BLS CUSR0000SA0 (+0 month(s) on the cached file; FRED: TimeoutError: The read operation timed out)",
     "not_updated": []
    }
@@ -366,19 +353,19 @@
    "source": "downloaded in full from Yahoo for this build",
    "files": {
     "TBF": {
-     "last": "2026-12-14",
+     "last": "2026-12-16",
      "lag_weekdays": 0
     },
     "USDU": {
-     "last": "2026-12-14",
+     "last": "2026-12-16",
      "lag_weekdays": 0
     },
     "PDBC": {
-     "last": "2026-12-14",
+     "last": "2026-12-16",
      "lag_weekdays": 0
     },
     "3042.HK": {
-     "last": "2026-12-16",
+     "last": "2026-12-15",
      "lag_weekdays": 0
     },
     "HKD_X": {
@@ -386,11 +373,11 @@
      "lag_weekdays": 0
     },
     "BIL": {
-     "last": "2026-12-14",
+     "last": "2026-12-16",
      "lag_weekdays": 0
     },
     "3046.HK": {
-     "last": "2026-12-16",
+     "last": "2026-12-15",
      "lag_weekdays": 0
     }
    }
@@ -423,8 +410,8 @@
    "first_bar": "2015-05-04",
    "as_of_bar": "2026-12-11",
    "bars": 3023,
-   "end_hkd": 3379111.02,
-   "trades_n": 599,
+   "end_hkd": 2579262.21,
+   "trades_n": 591,
    "open_n": 6,
    "open_tickers": [
     "7832.T",
@@ -434,18 +421,18 @@
     "CRWD",
     "PANW"
    ],
-   "cagr_pct": 27.58,
-   "max_dd_pct": -17.17,
+   "cagr_pct": 24.65,
+   "max_dd_pct": -17.85,
    "etf_csvs": "frozen audited copies (data_real_etfs/)"
   },
   "gap": {
-   "end_hkd": -150696.53,
-   "end_pct": -4.269,
-   "trades_n": 20,
-   "cagr_pp": -0.48,
+   "end_hkd": -950545.34,
+   "end_pct": -26.929,
+   "trades_n": 12,
+   "cagr_pp": -3.41,
    "same_open_tickers": false,
    "same_calendar": true
   },
-  "seconds": 3.5
+  "seconds": 5.2
  }
 }
