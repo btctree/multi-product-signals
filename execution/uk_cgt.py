@@ -190,6 +190,118 @@ def dividends_section(div_rows, today=None):
             "allowance_gbp": DIVIDEND_ALLOWANCE_GBP, "undated_rows": undated}
 
 
+def _cid(row):
+    """The fill's IB contract id as an int, 0 when unknown (seed rows carry 0)."""
+    try:
+        return int(row.get("con_id") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ccy_known(row):
+    """The fill's currency, or "" when it is not known: none recorded, or one
+    fills_capture GUESSED (flag ccy_guessed - a venue with no currency mapping).
+    A guessed currency is no evidence of a second security."""
+    if "ccy_guessed" in (row.get("flags") or []):
+        return ""
+    return str(row.get("ccy") or "").upper()
+
+
+def _held_together(rows):
+    """True when two IB contract ids are held long AT THE SAME TIME in these
+    fills - two securities, not one whose contract id changed. Fills in date and
+    time order, a day's buys before its sales (one switched in a day counts as
+    held together); a seed row (con_id 0) belongs to no contract id."""
+    pos = {}
+    order = sorted(rows, key=lambda r: (str(r.get("date") or ""), str(r.get("ts") or ""),
+                                        0 if r.get("side") == "BOT" else 1))
+    for r in order:
+        c = _cid(r)
+        if not c:
+            continue
+        try:
+            q = float(r.get("qty") or 0)
+        except (TypeError, ValueError):
+            q = 0.0
+        pos[c] = pos.get(c, 0.0) + (q if r.get("side") == "BOT" else -q)
+        if sum(1 for v in pos.values() if v > 1e-9) > 1:
+            return True
+    return False
+
+
+def security_keys(stocks, warnings=None):
+    """{id(row): key} - which fills are ONE holding for HMRC's identification
+    rules (same day, 30 days, the s104 pool: one class of shares in one company).
+
+    The IB symbol is the holding, exactly as before, EXCEPT where the ledger
+    proves a symbol is two securities:
+      - it trades in two currencies (1928: Sands China on SEHK in HKD, Sekisui
+        House on TSE in JPY). A fill with no known currency - none recorded,
+        or one fills_capture guessed (ccy_guessed) - joins the currency its
+        contract id is seen in, else stays apart and is warned about;
+      - within one currency, two IB contract ids are held long at the same
+        time (SAN: Santander and Sanofi, both EUR). A seed row (con_id 0) of
+        such a symbol stays apart and is warned about.
+    Anything else is one holding: a contract id that changes between buy and
+    sale, seed rows beside a real contract id, a guessed currency on a re-buy -
+    all are matched at symbol level, as the old code did. Every (symbol,
+    currency) with more than one contract id is put in `warnings` either way,
+    so a human checks it.
+
+    The key is (symbol, currency or "", contract id or 0); a symbol that is
+    one holding is keyed (symbol, "", 0) whatever its fills say. The real
+    ledger at 2026-12-15 (57 symbols, one currency each, at most one contract
+    id each) is one holding per symbol, so every figure is what it was."""
+    warn = warnings if warnings is not None else []
+    by_sym = {}
+    for r in stocks:
+        by_sym.setdefault(r.get("symbol"), []).append(r)
+    out = {}
+    for sym, rs in by_sym.items():
+        known = sorted({_ccy_known(r) for r in rs} - {""})
+        if len(known) <= 1:
+            groups = {"": rs}                 # one currency: the symbol, as before
+        else:
+            cid_ccy = {}
+            for r in rs:
+                if _ccy_known(r) and _cid(r):
+                    cid_ccy.setdefault(_cid(r), set()).add(_ccy_known(r))
+            groups = {}
+            for r in rs:
+                c = _ccy_known(r)
+                if not c and _cid(r) and len(cid_ccy.get(_cid(r), ())) == 1:
+                    c = next(iter(cid_ccy[_cid(r)]))
+                groups.setdefault(c, []).append(r)
+            if "" in groups:
+                warn.append("%s: %d fill(s) with no known currency, and the symbol trades "
+                            "in %s - matched apart; check which security they are"
+                            % (sym, len(groups[""]), " and ".join(known)))
+        for c, g in groups.items():
+            name = c or (known[0] if len(known) == 1 else "?")
+            cids = sorted({_cid(r) for r in g if _cid(r)})
+            split = len(cids) > 1 and _held_together(g)
+            if len(cids) > 1:
+                warn.append("%s %s: %d IB contract ids (%s) - %s"
+                            % (sym, name, len(cids), ", ".join(str(x) for x in cids),
+                               "held at the same time, so matched as separate securities"
+                               if split else
+                               "never held at the same time, so matched as ONE holding "
+                               "(a contract id change, or two securities held one after "
+                               "the other); check"))
+            if not split:
+                for r in g:
+                    out[id(r)] = (sym, c, 0)
+                continue
+            seeds = [r for r in g if not _cid(r)]
+            if seeds:
+                warn.append("%s %s: %d fill(s) with no contract id cannot be told between "
+                            "the securities held together - matched apart; check"
+                            % (sym, name, len(seeds)))
+            for r in g:
+                out[id(r)] = (sym, c or (known[0] if len(known) == 1 else ""), _cid(r))
+    return out
+
+
 def _merge_same_day(disps):
     """One disposal per security per day - TCGA 1992 s105(1)(a), CG51560.
 
@@ -205,7 +317,9 @@ def _merge_same_day(disps):
     """
     merged, order = {}, []
     for d in disps:
-        k = (d["symbol"], d["date"])
+        # the security (compute's "_sec"), not the bare IB symbol: two
+        # securities sharing a symbol are two disposals on one day
+        k = (d.get("_sec", d["symbol"]), d["date"])
         if k not in merged:
             merged[k] = dict(d, slices=list(d["slices"]), fills=1)
             order.append(k)
@@ -230,6 +344,7 @@ def _merge_same_day(disps):
     out = []
     for k in order:
         m = merged[k]
+        m.pop("_sec", None)
         mixed = m.pop("_rate_mixed", False)
         # An unvalued disposal has no GBP rate. Leaving the first fill's rate on
         # it put 'GBP @ 0.75' beside 'NO GBP RATE', and which rate survived
@@ -253,13 +368,27 @@ def compute(rows=None, today=None, div_rows=None):
     stocks = [r for r in rows if r.get("sec_type") != "CASH"]
     fx = [r for r in rows if r.get("sec_type") == "CASH"]
 
-    by_sym = {}
+    # Matched per SECURITY (security_keys), not per IB symbol: a symbol two
+    # securities share is two holdings. Sorted by symbol first, so a ledger with
+    # no such clash is processed in exactly the order it always was.
+    warnings = []
+    keys = security_keys(stocks, warnings)
+    by_sec = {}
     for r in stocks:
-        by_sym.setdefault(r.get("symbol"), []).append(r)
+        by_sec.setdefault(keys[id(r)], []).append(r)
+    n_secs = {}
+    for k in by_sec:
+        n_secs[k[0]] = n_secs.get(k[0], 0) + 1
 
     disposals_out, open_out = [], []
 
-    for sym, rs in sorted(by_sym.items()):
+    for sec, rs in sorted(by_sec.items(), key=lambda kv: (str(kv[0][0]), kv[0][1], kv[0][2])):
+        sym = sec[0]
+        # Only where a symbol is shared: a label telling the securities apart.
+        # Absent otherwise, so the report is unchanged for every other symbol.
+        label = None
+        if n_secs[sym] > 1:
+            label = "%s %s" % (sym, sec[1] or "?") + (" conid %s" % sec[2] if sec[2] else "")
         acqs = sorted([dict(r, remaining=r["qty"]) for r in rs if r["side"] == "BOT"],
                       key=lambda r: (r["date"], r.get("ts", "")))
         disps = sorted([dict(r, remaining=r["qty"]) for r in rs if r["side"] == "SLD"],
@@ -386,12 +515,17 @@ def compute(rows=None, today=None, div_rows=None):
                 "cost_unknown": cost_unknown,
                 "provisional_until": (dd + timedelta(days=PROVISIONAL_DAYS)).isoformat()
                     if (today - dd).days < PROVISIONAL_DAYS else None,
+                "_sec": sec,
             })
+            if label:
+                disposals_out[-1]["security"] = label
 
         if pool_qty > 0.0001:
             open_out.append({"symbol": sym, "qty": round(pool_qty, 4),
                              "cost_gbp": round(pool_cost, 2),
                              "estimated": pool_est})
+            if label:
+                open_out[-1]["security"] = label
 
     disposals_out = _merge_same_day(disposals_out)
 
@@ -466,10 +600,15 @@ def compute(rows=None, today=None, div_rows=None):
                "side": r["side"]} for r in sorted(fx, key=lambda r: r["date"])]
 
     cov = min((r["date"] for r in rows if r.get("source") != "estimate"), default=None)
-    return {"generated": datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"),
-            "coverage_start": cov, "years": years, "disposals": disposals_out,
-            "open_positions": open_out, "fx_conversions": fx_out,
-            "dividends": dividends_section(div_rows, today)}
+    rep = {"generated": datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"),
+           "coverage_start": cov, "years": years, "disposals": disposals_out,
+           "open_positions": open_out, "fx_conversions": fx_out,
+           "dividends": dividends_section(div_rows, today)}
+    # Only when there is something to check (security_keys): a report with
+    # none keeps exactly its old shape.
+    if warnings:
+        rep["warnings"] = warnings
+    return rep
 
 
 def build_report():

@@ -5,7 +5,7 @@
  "stock_list": "today's list: V19's fixed 990 Yahoo tickers (cache_tickers.json), 878 of them in the trading panel",
  "start_date": "2015-05-04",
  "start_capital_hkd": 200000,
- "generated_utc": "2026-12-15T20:57:00Z",
+ "generated_utc": "2026-12-15T22:21:20Z",
  "as_of_bar": "2026-12-11",
  "series": [
   ["2015-05-04", 200000.0],

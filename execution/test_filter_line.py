@@ -291,7 +291,8 @@ def t4_the_wiring():
     flat = page.replace(" ", "").replace("\n", "")
     assert "['sim_crypto','sim_m1','sim_filter','sim_ks']" in page, \
         "sim_filter is not a known line key"
-    assert "out.sims=benchSims(out.labels,ra,sims,lv);" in flat, "the levels never reach the line"
+    # sw (step 2, V19 trading): the day the bot switched to V19 ends this line there
+    assert "out.sims=benchSims(out.labels,ra,sims,lv,sw);" in flat, "the levels never reach the line"
     assert "lv.nl.push(pts[i].nl);lv.fl.push(f);" in flat
     assert "letf=0;for(letm=j+1;m<=i;m++)f+=lv.fl[m];" in flat and \
         "constbase=(lv.nl[j]-c0)+f,now=lv.nl[i]-c1;" in flat, \

@@ -242,6 +242,22 @@ GOOD_BOOK = {  # the audited 11-Dec book, plus the fields the pipeline now adds
     "inputs": {"real_etfs": {"files": {"TBF": {"last": "2026-12-11"}, "3042.HK": {"last": "2026-12-14"},
                                        "HKD_X": {"last": "2026-12-08"}}}},
     "audit_parity": {"status": "ok"},
+    # step 2 (15 Dec 2026): what V19 holds after the trades it queued at this close
+    "decided_on_close": "2026-12-11",
+    "next_open": [],
+    "target_after_next_open": [
+        {"ticker": "COP", "market": "US", "kind": "stock", "weight_pct": 4.9282, "stop": 128.085, "last": 128.37, "ccy": "USD", "shares": 173, "lot": 1},
+        {"ticker": "BDX", "market": "US", "kind": "stock", "weight_pct": 4.7937, "stop": 200.264, "last": 209.73, "ccy": "USD", "shares": 103, "lot": 1},
+        {"ticker": "7832.T", "market": "JP", "kind": "stock", "weight_pct": 3.8943, "stop": 6854.955, "last": 7088.0, "ccy": "JPY", "shares": 400, "lot": 100},
+        {"ticker": "TMO", "market": "US", "kind": "stock", "weight_pct": 2.2347, "stop": 640.524, "last": 671.34, "ccy": "USD", "shares": 15, "lot": 1},
+        {"ticker": "BBY", "market": "US", "kind": "stock", "weight_pct": 2.013, "stop": 91.955, "last": 97.54, "ccy": "USD", "shares": 93, "lot": 1},
+        {"ticker": "PANW", "market": "US", "kind": "stock", "weight_pct": 1.3664, "stop": 370.889, "last": 439.82, "ccy": "USD", "shares": 14, "lot": 1},
+        {"ticker": "CRWD", "market": "US", "kind": "stock", "weight_pct": 0.0514, "stop": 206.264, "last": 231.4, "ccy": "USD", "shares": 1, "lot": 1},
+        {"ticker": "TBF", "market": "US", "kind": "etf", "weight_pct": 26.3, "stop": None, "last": 25.46, "ccy": "USD", "shares": 4655, "lot": 1},
+        {"ticker": "USDU", "market": "US", "kind": "etf", "weight_pct": 31.0868, "stop": None, "last": 28.13, "ccy": "USD", "shares": 4980, "lot": 1},
+    ],
+    "target_cash_pct": 23.3315,
+    "next_open_projection": {"next_bar": "2026-12-14", "history_identical": True},
 }
 
 
@@ -273,6 +289,31 @@ class Book(unittest.TestCase):
             "parity missing": lambda b: b.pop("audit_parity"),
             "schema": lambda b: b.__setitem__("schema", "v19_target_book/2"),
             "advisory": lambda b: b.__setitem__("advisory_only", False),
+            # step 2 fields
+            "no target_after_next_open": lambda b: b.pop("target_after_next_open"),
+            "decided_on_close": lambda b: b.__setitem__("decided_on_close", "2026-12-10"),
+            "target weights + cash": lambda b: b.__setitem__("target_cash_pct", 20.0),
+            "target over 1.0x": lambda b: (b["target_after_next_open"][0].__setitem__("weight_pct", 28.7597),
+                                           b.__setitem__("target_cash_pct", -0.5)),
+            "target stock without stop": lambda b: b["target_after_next_open"][0].__setitem__("stop", None),
+            "target ETF with a stop": lambda b: b["target_after_next_open"][7].__setitem__("stop", 20.0),
+            "target ETF over 40%": lambda b: (b["target_after_next_open"][8].__setitem__("weight_pct", 41.0),
+                                              b.__setitem__("target_cash_pct", 23.3315 - 9.9132)),
+            "target JP lot": lambda b: b["target_after_next_open"][2].__setitem__("shares", 450),
+            "target market/ccy": lambda b: b["target_after_next_open"][2].__setitem__("ccy", "USD"),
+            "target listed twice": lambda b: (b["target_after_next_open"].append(dict(b["target_after_next_open"][6])),
+                                              b.__setitem__("target_cash_pct", 23.3315 - 0.0514)),
+            "target negative weight": lambda b: b["target_after_next_open"][6].__setitem__("weight_pct", -0.05),
+            "no next_open": lambda b: b.pop("next_open"),
+            "next_open bad action": lambda b: b.__setitem__("next_open", [{"ticker": "COP", "action": "HOLD", "reason": "x"}]),
+            "next_open SELL of a name still held after": lambda b: b.__setitem__(
+                "next_open", [{"ticker": "COP", "kind": "stock", "action": "SELL", "reason": "x"}]),
+            "next_open BUY of a name held at the close": lambda b: b.__setitem__(
+                "next_open", [{"ticker": "BDX", "kind": "stock", "action": "BUY", "reason": "x"}]),
+            "next_open TRIM that adds": lambda b: (b["target_after_next_open"][0].__setitem__("shares", 180),
+                                                   b.__setitem__("next_open", [{"ticker": "COP", "kind": "stock", "action": "TRIM", "reason": "x"}])),
+            "projection not identical": lambda b: b["next_open_projection"].__setitem__("history_identical", False),
+            "projection next bar": lambda b: b["next_open_projection"].__setitem__("next_bar", "2026-12-11"),
         }
         for name, mutate in cases.items():
             with self.subTest(case=name):
@@ -579,11 +620,27 @@ class Workflow(unittest.TestCase):
                             .read_text(encoding="utf-8"))
         on = wf.get(True) or wf.get("on")
         self.assertEqual(on["schedule"], [{"cron": "0 2 * * 2-6"}])
+        # step 2: the VM's 22:40 UTC post-close request starts the build, and only that file
+        self.assertEqual(on["push"], {"branches": ["main"], "paths": ["data/post_close_build.json"]})
         self.assertEqual(wf["permissions"], {"contents": "read"})
         b, c = wf["jobs"]["build"], wf["jobs"]["commit"]
+        self.assertEqual(b["if"], "github.ref == 'refs/heads/main'")
+        self.assertEqual(c["if"], "github.ref == 'refs/heads/main' && needs.build.outputs.gate == 'build' "
+                                  "&& needs.build.outputs.wrote == 'true'")
+        self.assertEqual(b["outputs"]["wrote"], "${{ steps.book.outputs.wrote }}")
+        # nothing written (a booked close): no re-check of main's files, no artifact
+        for s in b["steps"]:
+            if s.get("name") == "Check the files" or "upload-artifact" in s.get("uses", ""):
+                self.assertIn("steps.book.outputs.wrote == 'true'", s["if"])
         for job in (b, c):
-            self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
             self.assertEqual(job["steps"][0]["with"]["ref"], "main")
+        # the gate runs before anything is installed and every later build step obeys it
+        gate_i = [i for i, s in enumerate(b["steps"]) if s.get("id") == "gate"][0]
+        self.assertIn("book_checks.py --gate data/v19_target_book.json", b["steps"][gate_i]["run"])
+        self.assertEqual(b["outputs"]["gate"], "${{ steps.gate.outputs.gate }}")
+        for s in b["steps"][gate_i + 1:]:
+            self.assertIn("steps.gate.outputs.gate == 'build'", s.get("if", ""), s.get("name") or s.get("uses"))
+        self.assertNotIn("pip install", b["steps"][gate_i]["run"])
         self.assertEqual(b["permissions"], {"contents": "read"})
         self.assertIs(b["steps"][0]["with"]["persist-credentials"], False)
         self.assertEqual(c["permissions"], {"contents": "write"})
@@ -599,6 +656,9 @@ class Workflow(unittest.TestCase):
         self.assertIn("--log data/v19_forward_log.json", commit)
         self.assertIn("[skip ci]", commit)
         self.assertNotIn("@", commit)                                  # no email address
+        # one book per close: the commit re-checks against the newest main before copying
+        self.assertIn("book_checks.py --close-status data/v19_target_book.json", commit)
+        self.assertLess(commit.index("--close-status"), commit.index('cp "$A/v19_target_book.json"'))
         art = [s for s in b["steps"] if "upload-artifact" in s.get("uses", "")][0]["with"]["path"]
         self.assertIn("data/v19_forward_log.json", art)
 
@@ -739,6 +799,226 @@ class ForwardLog(unittest.TestCase):
             self.assertNotEqual(BC.check_log_file(lp, c2), [])                # deleted: refused
         with tempfile.TemporaryDirectory() as td:                              # outside git: refuse
             self.assertNotEqual(BC.check_log_file(Path(td, "v19_forward_log.json")), [])
+
+
+class OneBookPerClose(unittest.TestCase):
+    def test_close_status(self):
+        old = {"as_of_bar": "2026-12-14", "generated_utc": "2026-12-14T22:55:00Z",
+               "target_after_next_open": []}
+        self.assertEqual(BC.close_status(None, old)[0], "new")
+        self.assertEqual(BC.close_status(old, {"as_of_bar": "2026-12-15"})[0], "new")
+        self.assertEqual(BC.close_status(old, {"as_of_bar": "2026-12-14"})[0], "booked")
+        self.assertEqual(BC.close_status(old, {"as_of_bar": "2026-12-11"})[0], "older")
+
+    def test_old_format_book_is_replaceable_for_its_close(self):
+        """M6: the old workflow's advisory book (no target_after_next_open) never locks a close."""
+        u = dt.timezone.utc
+        legacy = {"as_of_bar": "2026-12-15", "generated_utc": "2026-12-16T02:10:00Z"}
+        self.assertEqual(BC.close_status(legacy, {"as_of_bar": "2026-12-15"})[0], "new")
+        self.assertEqual(BC.close_status(legacy, {"as_of_bar": "2026-12-11"})[0], "older")
+        self.assertEqual(BC.gate(legacy, dt.datetime(2026, 12, 16, 2, 30, tzinfo=u))[0], "build")
+        self.assertEqual(BC.gate(dict(legacy, target_after_next_open=[]),
+                                 dt.datetime(2026, 12, 16, 2, 30, tzinfo=u))[0], "skip")
+
+    def test_gate(self):
+        u = dt.timezone.utc
+        book = {"as_of_bar": "2026-12-14", "target_after_next_open": []}
+        # the 02:00 backup after a good 22:40 run: skip
+        self.assertEqual(BC.gate(book, dt.datetime(2026, 12, 15, 2, 0, tzinfo=u))[0], "skip")
+        # the 22:40 run for the next close: build
+        self.assertEqual(BC.gate(book, dt.datetime(2026, 12, 15, 22, 41, tzinfo=u))[0], "build")
+        # the 22:40 run failed: the 02:00 backup builds
+        self.assertEqual(BC.gate({"as_of_bar": "2026-12-11", "target_after_next_open": []},
+                                 dt.datetime(2026, 12, 15, 2, 0, tzinfo=u))[0], "build")
+        self.assertEqual(BC.gate(None, dt.datetime(2026, 12, 15, 2, 0, tzinfo=u))[0], "build")
+
+    def test_cli_words(self):
+        import io
+        import json
+        import contextlib
+        with tempfile.TemporaryDirectory() as td:
+            a, b = Path(td, "a.json"), Path(td, "b.json")
+            a.write_text(json.dumps({"as_of_bar": "2026-12-14", "target_after_next_open": []}),
+                         encoding="utf-8")
+            b.write_text(json.dumps({"as_of_bar": "2026-12-14"}), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = BC.main(["--close-status", str(a), str(b)])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out.getvalue().startswith("booked "))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                BC.main(["--close-status", str(Path(td, "none.json")), str(b)])
+            self.assertTrue(out.getvalue().startswith("new "))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                BC.main(["--gate", str(a)])
+            self.assertIn(out.getvalue().split(" ")[0], ("skip", "build"))
+
+
+class BuildWritesOneBookPerClose(unittest.TestCase):
+    """build_target_book.main() writes nothing when a book for the same close is already
+    committed, and writes when the close is new (the model run itself is stubbed out)."""
+
+    def _main(self, committed, replace=False, gh_output=None):
+        import build_target_book as BTB
+        c = _curve(n=3, gen=GOOD_BOOK["generated_utc"])
+        book = dict(copy.deepcopy(GOOD_BOOK), as_of_bar=c["as_of_bar"], trades_closed=0)
+        saved = (BTB.build, BTB._committed_book, BC.validate_book, BC.validate_curve, sys.argv)
+        real_gho = os.environ.pop("GITHUB_OUTPUT", None)     # never write to a real step output
+        if gh_output:
+            os.environ["GITHUB_OUTPUT"] = str(gh_output)
+        try:
+            return self._main_in(BTB, c, book, saved, committed, replace)
+        finally:
+            os.environ.pop("GITHUB_OUTPUT", None)
+            if real_gho is not None:
+                os.environ["GITHUB_OUTPUT"] = real_gho
+
+    def _main_in(self, BTB, c, book, saved, committed, replace):
+        with tempfile.TemporaryDirectory() as td:
+            out, cout = Path(td, "book.json"), Path(td, "curve.json")
+            try:
+                BTB.build = lambda *a, **k: (book, c)
+                BTB._committed_book = lambda p: committed
+                BC.validate_book = lambda *a, **k: []
+                BC.validate_curve = lambda *a, **k: []
+                sys.argv = ["build_target_book.py", "--out", str(out), "--curve-out", str(cout),
+                            "--etf-dir", td] + (["--replace-same-close"] if replace else [])
+                rc = BTB.main()
+            finally:
+                BTB.build, BTB._committed_book, BC.validate_book, BC.validate_curve, sys.argv = saved
+            return rc, out.exists(), cout.exists(), c["as_of_bar"]
+
+    def test_booked_close_is_not_replaced(self):
+        as_of = _curve(n=3)["as_of_bar"]
+        with tempfile.TemporaryDirectory() as td:
+            gho = Path(td, "gh_output")
+            rc, wrote_book, wrote_curve, _ = self._main({"as_of_bar": as_of, "generated_utc": "x",
+                                                         "target_after_next_open": []}, gh_output=gho)
+            self.assertEqual((rc, wrote_book, wrote_curve), (0, False, False))
+            self.assertEqual(gho.read_text(encoding="utf-8"), "wrote=false\n")
+            self._main(None, gh_output=gho)
+            self.assertEqual(gho.read_text(encoding="utf-8"), "wrote=false\nwrote=true\n")
+        rc, wrote_book, _, _ = self._main({"as_of_bar": "2015-05-01"})
+        self.assertEqual((rc, wrote_book), (0, True))
+        rc, wrote_book, _, _ = self._main(None)
+        self.assertEqual((rc, wrote_book), (0, True))
+        rc, wrote_book, _, _ = self._main({"as_of_bar": as_of, "target_after_next_open": []},
+                                          replace=True)                    # desktop override
+        self.assertEqual((rc, wrote_book), (0, True))
+        rc, wrote_book, _, _ = self._main({"as_of_bar": as_of})            # old format: replaced
+        self.assertEqual((rc, wrote_book), (0, True))
+
+
+class NextOpen(unittest.TestCase):
+    """next_open.py without the price cache: the panel extension and the book fields."""
+
+    def test_next_weekday(self):
+        import next_open as NO
+        self.assertEqual(NO.next_weekday("2026-12-11"), dt.date(2026, 12, 14))     # Fri -> Mon
+        self.assertEqual(NO.next_weekday("2026-12-14"), dt.date(2026, 12, 15))
+
+    def test_phantom_row_and_extension(self):
+        import numpy as np
+        import pandas as pd
+        import next_open as NO
+        cal = pd.bdate_range("2026-12-01", periods=8)
+        C = np.arange(24.0).reshape(8, 3) + 1.0
+        V = np.ones((8, 3), bool)
+        V[-2:, 1] = False                       # col 1: closed the last two sessions (a holiday)
+        V[-6:, 2] = False                       # col 2: silent for 6 sessions (> LOOKBACK_BARS)
+        pan = {"cal": cal, "Close": C, "Open": C - 0.5, "VALID": V, "ATR14": C * 0.01,
+               "tickers": ["A", "B", "C"], "costs": np.zeros(3)}
+        rows = NO._phantom_panel_row(pan)
+        self.assertEqual(rows["VALID"].tolist(), [True, True, False])
+        self.assertEqual(rows["Close"][0], C[-1, 0])            # opens at its last close
+        self.assertEqual(rows["Open"][1], C[-3, 1])             # last close before the holiday
+        cal2 = cal.append(pd.DatetimeIndex([pd.Timestamp("2026-12-11")]))
+        ext = NO._extend_panel(pan, cal2, rows)
+        self.assertIs(ext["cal"], cal2)
+        self.assertEqual(ext["Close"].shape, (9, 3))
+        self.assertTrue((ext["Close"][:8] == C).all())          # history untouched
+        self.assertTrue((ext["ATR14"][8] == pan["ATR14"][7]).all())
+        self.assertEqual(ext["tickers"], ["A", "B", "C"])
+        self.assertEqual(ext["costs"].shape, (3,))
+        with self.assertRaises(NO.ProjectionError):
+            NO._extend_panel(dict(pan, per_day=np.zeros(8)), cal2, rows)
+
+    def _runs(self):
+        import numpy as np
+        import pandas as pd
+        cal = pd.bdate_range("2026-12-01", periods=3)
+
+        def h(tk, sh, cv, st=90.0, sg="E-Dip", rs="OPEN", ep=100.0, xp=100.0, mk="US"):
+            return {"tk": tk, "mk": mk, "sh": sh, "cv": cv, "st": st, "sg": sg, "rs": rs, "ep": ep, "xp": xp}
+        r0 = {"eq": pd.Series([1000.0, 1000.0, 1000.0], index=cal),
+              "open_holdings": [h("OUT", 2, 200.0), h("TRM", 4, 400.0), h("PYR", 1, 100.0, rs="OPEN"),
+                                h("KEEP", 1, 100.0)],
+              "live_etfs": {"TBF": {"sh": 10, "px_usd": 1.0, "hkd": 100.0}, "GLD": {"sh": 1, "px_usd": 1.0, "hkd": 10.0}},
+              "closed_trades": []}
+        r1 = {"eq": pd.Series([1000.0, 1000.0, 1000.0, 1000.0],
+                              index=cal.append(pd.DatetimeIndex([pd.Timestamp("2026-12-04")]))),
+              "open_holdings": [h("TRM", 2, 200.0), h("PYR", 2, 200.0, sg="E-Dip+PYR", rs="OPEN(BE)"),
+                                h("KEEP", 1, 100.0), h("NEW", 1, 50.0, sg="D3-Brk", ep=50.0, xp=50.0)],
+              "live_etfs": {"TBF": {"sh": 15, "px_usd": 1.0, "hkd": 150.0}, "BIL": {"sh": 1, "px_usd": 1.0, "hkd": 50.0}},
+              "closed_trades": [{"tk": "OUT", "ex": "2026-12-04", "rs": "STOP"}],
+              "live_cash_hkd": 250.0}
+        pan = {"tickers": ["OUT", "TRM", "PYR", "KEEP", "NEW", "NEW2"],
+               "ATR14": np.array([[1.0, 1, 1, 1, 2.5, 1.0]] * 3),
+               "MOM90": np.array([[0.2, 0.2, 0.2, 0.2, 0.30, 0.25]] * 3),
+               "MOM20": np.array([[0.0, 0.0, 0.0, 0.0, np.nan, 0.15]] * 3),
+               "SIG_D3": np.array([[False, False, False, False, True, False]] * 3)}
+        r1["open_holdings"].append(h("NEW2", 1, 50.0, sg="E-Dip", ep=50.0, xp=50.0))
+        r1["live_cash_hkd"] = 200.0
+        return {"r": r0, "pan": pan}, {"r": r1, "next_bar": "2026-12-04"}
+
+    def test_book_fields(self):
+        import next_open as NO
+        base, proj = self._runs()
+        f = NO.book_fields(base, proj, "2026-12-03")
+        self.assertEqual(f["decided_on_close"], "2026-12-03")
+        acts = {(a["ticker"], a["action"]): a["reason"] for a in f["next_open"]}
+        self.assertEqual(acts[("OUT", "SELL")], "stop hit at the close")
+        self.assertEqual(acts[("TRM", "TRIM")], "stock-weight shield trim")
+        self.assertIn("pyramid", acts[("PYR", "ADD")])
+        self.assertEqual(acts[("NEW", "BUY")], "entry signal D3-Brk")
+        # V19's own entry priority, the engine's score, highest first:
+        # NEW 0.30 + 0 (no MOM20) + 0.05 (D3) = 0.35 > NEW2 0.25 + 0.5 x 0.15 = 0.325
+        pri = {a["ticker"]: a.get("priority") for a in f["next_open"] if a["action"] == "BUY"}
+        self.assertEqual((pri["NEW"], pri["NEW2"]), (1, 2))
+        self.assertIsNone(pri.get("BIL"))
+        src = (HERE / "v19_live_engine.py").read_text(encoding="utf-8")
+        self.assertIn("sc = mom + 0.5 * m20 + (0.05 if SIG_D3[i, j] else 0.0)", src)
+        self.assertIn("m20 = MOM20[i, j] if np.isfinite(MOM20[i, j]) else 0.0", src)
+        self.assertIn(("TBF", "ADD"), acts)
+        self.assertIn(("GLD", "SELL"), acts)
+        self.assertIn(("BIL", "BUY"), acts)
+        self.assertNotIn("KEEP", {a["ticker"] for a in f["next_open"]})
+        order = [a["action"] for a in f["next_open"]]
+        self.assertEqual(order, sorted(order, key=["SELL", "TRIM", "ADD", "BUY"].index))
+        t = {r["ticker"]: r for r in f["target_after_next_open"]}
+        self.assertEqual(set(t), {"TRM", "PYR", "KEEP", "NEW", "NEW2", "TBF", "BIL"})
+        self.assertAlmostEqual(sum(r["weight_pct"] for r in t.values()) + f["target_cash_pct"], 100.0, places=6)
+        self.assertEqual(t["PYR"]["stop"], round(100.0 * 1.005, 4))        # break-even move at the open
+        self.assertEqual(t["KEEP"]["stop"], 90.0)
+        self.assertEqual(t["NEW"]["stop"], 50.0 - 4 * 2.5)                 # o_px - 4 x ATR
+        self.assertIsNone(t["TBF"]["stop"])
+        self.assertEqual((t["TBF"]["kind"], t["TBF"]["ccy"], t["TBF"]["market"]), ("etf", "USD", "US"))
+        self.assertEqual(f["next_open_projection"]["next_bar"], "2026-12-04")
+        b = copy.deepcopy(GOOD_BOOK)
+        b.update(f)
+        b["as_of_bar"] = "2026-12-03"
+        b["stocks"] = [{"ticker": h["tk"], "shares": h["sh"]} for h in base["r"]["open_holdings"]]
+        b["etfs"] = [{"ticker": k, "shares": v["sh"]} for k, v in base["r"]["live_etfs"].items()]
+        self.assertEqual(BC.validate_next_open(b), [])
+
+    def test_cash_must_close_the_identity(self):
+        import next_open as NO
+        base, proj = self._runs()
+        proj["r"]["live_cash_hkd"] = 400.0
+        with self.assertRaises(NO.ProjectionError):
+            NO.book_fields(base, proj, "2026-12-03")
 
 
 class CutPanel(unittest.TestCase):

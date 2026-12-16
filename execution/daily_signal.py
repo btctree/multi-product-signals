@@ -67,6 +67,22 @@ OWN_BASE_MARGIN = 100.0
 # its 100-day average. "off" drops the line. Change both files together.
 MARKET_FILTER = "shadow"
 MARKET_FILTER_MARKETS = ("US", "HK", "JP", "EU")
+# The trading model (owner decision 2026-12-15): ONE switch, ib_bot.LIVE_MODEL.
+# The digest reads the model the last live trading run actually ran with, from
+# data/bot_state.json "config"."live_model" - it has no flag of its own to forget.
+# In D3E1 mode it adds a "V19 dry run - not traded" section from the plan that
+# run published (bot_state.json "v19"); in V19 mode its SELL and BUY lists ARE
+# V19's orders from that block, and the D3+E1 replay is not listed.
+
+
+def live_model(bs=None):
+    """"V19" or "D3E1": bot_state.json's config.live_model, exactly "V19" or
+    else D3E1 (a missing or unreadable config is D3E1, as ib_bot defaults)."""
+    try:
+        cfg = (bs or {}).get("config") if isinstance(bs, dict) else None
+        return "V19" if isinstance(cfg, dict) and cfg.get("live_model") == "V19" else "D3E1"
+    except Exception:
+        return "D3E1"
 
 
 def log(*a):
@@ -391,11 +407,13 @@ def entry_lot(ysym, ccy):
 
 
 def is_crypto_entry(a):
-    """ib_bot.is_crypto_entry: a -USD symbol or market CRYPTO. The bot does not
-    trade crypto (2026-10-26), so the digest lists no BUY - and no "1 lot
-    exceeds" problem - for one."""
+    """ib_bot.is_crypto_entry: a -USD symbol, market CRYPTO, or one of the two
+    HKEX spot crypto ETFs 3042.HK / 3046.HK (since 2026-12-15; only a V19-mode
+    run may buy those). The bot does not trade crypto under D3+E1 (2026-10-26),
+    so the digest lists no BUY - and no "1 lot exceeds" problem - for one."""
     sym = str(a.get("symbol") or "").upper()
-    return sym.endswith("-USD") or str(a.get("market") or "").upper() == "CRYPTO"
+    return (sym.endswith("-USD") or str(a.get("market") or "").upper() == "CRYPTO"
+            or sym in ("3042.HK", "3046.HK"))
 
 
 def entry_rank(a):
@@ -499,7 +517,96 @@ V19_BOOK_URL = os.environ.get(
 V19_MAX_AGE_DAYS = 6
 
 
-def v19_section(held_syms=None, problems=None):
+def v19_block(bs):
+    """bot_state.json's "v19" block - the plan the last trading run worked out
+    (mode "plan": the D3E1-mode dry run; "live": V19 traded it) - or None."""
+    v = bs.get("v19") if isinstance(bs, dict) else None
+    return v if isinstance(v, dict) else None
+
+
+def _v19_status(block, sym, action):
+    """What the bot did with one V19 order (V19 mode), from block["results"]."""
+    for r in block.get("results") or []:
+        if isinstance(r, dict) and r.get("symbol") == sym and r.get("action") == action:
+            st = str(r.get("status") or "")
+            note = str(r.get("note") or "")
+            return st + (" - " + note if note and st == "skipped" else "")
+    return ""
+
+
+def _v19_order_rows(block):
+    """(sells, buys) as display rows from a V19 block's orders. Never raises."""
+    sells, buys = [], []
+    for o in (block or {}).get("orders") or []:
+        try:
+            if not isinstance(o, dict):
+                continue
+            act = str(o.get("action") or "").upper()
+            row = {"ysym": str(o.get("symbol") or "?"), "qty": float(o.get("qty") or 0),
+                   "kind": str(o.get("kind") or ""), "reason": str(o.get("reason") or ""),
+                   "hkd": float(o.get("est_hkd") or 0), "px": float(o.get("px_local") or 0),
+                   "status": _v19_status(block, o.get("symbol"), act)}
+            (sells if act == "SELL" else buys if act == "BUY" else []).append(row)
+        except Exception:
+            continue
+    return sells, buys
+
+
+def v19_dry_run_section(block, problems=None):
+    """D3E1 mode: the "V19 dry run - not traded" section - the plan the last
+    trading run worked out and did NOT send. [] when the dry run is off.
+    Never raises."""
+    try:
+        L = ["", "<b>\U0001F9EA V19 dry run - not traded</b>"]
+        if not block:
+            L.append("• No V19 plan published yet (the next trading run makes one).")
+            return L
+        if block.get("mode") == "off":
+            return []
+        if block.get("mode") == "live" and problems is not None:
+            problems.append("bot_state.json's V19 block says TRADED while its config "
+                            "says D3E1 - check LIVE_MODEL in ib_bot.py and the last run")
+        L.append("• Run %s · book %s · settled US close %s%s"
+                 % (esc(block.get("at")), esc(block.get("book_as_of")),
+                    esc(block.get("settled_close")),
+                    " · <b>STALE</b> (no buys, stops only)" if block.get("stale") else ""))
+        if block.get("refused"):
+            L.append("• <b>Refused</b>: %s" % esc(block.get("refused")))
+            return L
+        nav = block.get("trading_nav_hkd")
+        if isinstance(nav, (int, float)):
+            L.append("• Trading NAV HK$%s (managed holdings + free cash)" % money(nav))
+        sells, buys = _v19_order_rows(block)
+        if not sells and not buys:
+            L.append("• No orders: the managed book already matches V19.")
+        for r in sells:
+            L.append("<code>SELL %s %g @ MKT</code>  %s: %s"
+                     % (esc(r["ysym"]), r["qty"], esc(r["kind"]), esc(r["reason"])))
+        for r in buys:
+            L.append("<code>BUY %s %g</code>  %s · ~HK$%s"
+                     % (esc(r["ysym"]), r["qty"], esc(r["kind"]), money(r["hkd"])))
+        for w in (block.get("whatif") or [])[:6]:
+            if not isinstance(w, dict):
+                continue
+            if w.get("skipped"):
+                L.append("• IB preview: %s" % esc(w.get("skipped")))
+                break
+            L.append("• IB preview %s: %s"
+                     % (esc(w.get("symbol")),
+                        esc(w.get("error")) if w.get("error") else
+                        "ok, commission %s" % esc(w.get("commission") or "?")))
+        sk = block.get("skips") or []
+        if sk:
+            L.append("• %d skipped, e.g. %s" % (len(sk), esc(str(sk[0])[:120])))
+        L.append("<i>What V19 would send if it were the live model. Nothing above "
+                 "was sent.</i>")
+        return L
+    except Exception as e:
+        log("v19 dry-run section skipped: %s" % str(e)[:80])
+        return []
+
+
+def v19_section(held_syms=None, problems=None, model="D3E1"):
     """Advisory V19 lines, or [] if there is nothing trustworthy to say.
 
     Never raises and never blocks the digest: V19 is a shadow, and a shadow must not be
@@ -507,6 +614,8 @@ def v19_section(held_syms=None, problems=None):
     """
     if os.environ.get("V19_DIGEST", "1") == "0":
         return []
+    if model == "V19":
+        return []           # V19 is the live model: its orders are the lists above
     try:
         b = get_json(V19_BOOK_URL)
     except Exception as e:
@@ -778,6 +887,8 @@ def build_report(on_demand=False):
     free = TARGET_POSITIONS - len(stock_positions)
     if killed:
         free = 0
+    if live_model(bs) == "V19":
+        free = 0            # no D3+E1 entry replay: V19's own buys are listed below
     # The bot's sizing since 2026-10-26: FREE CASH / FREE SLOTS, once. An
     # estimate here - this module sees no working orders, so their claimed cash
     # is not netted and their slots are not counted, and the bot also clamps
@@ -875,6 +986,27 @@ def build_report(on_demand=False):
     except Exception as e:
         problems.append("actions: %s" % e)
 
+    # V19 the live model (LIVE_MODEL): the SELL and BUY lists are V19's orders as
+    # the last trading run published them, with what the bot did with each. The
+    # D3+E1 replay above is not what the bot sends, so none of it is listed.
+    v19 = v19_block(bs)
+    v19_live = live_model(bs) == "V19"
+    v19_sells = v19_buys = []
+    if v19_live:
+        for r in exits:
+            r["reason"] = None
+        holds, exits, buys, sizing_line, after_close = holds + exits, [], [], None, []
+        if not v19 or v19.get("mode") != "live":
+            problems.append("V19 is the live model but the last trading run published "
+                            "no traded V19 plan (bot_state.json \"v19\")")
+        else:
+            if v19.get("refused"):
+                problems.append("V19 plan refused: %s" % str(v19.get("refused"))[:120])
+            elif v19.get("stale"):
+                problems.append("V19 book is stale (as of %s) - no buys, stops only"
+                                % v19.get("book_as_of"))
+            v19_sells, v19_buys = _v19_order_rows(v19)
+
     prev = {}
     try:
         prev = json.load(open(PREV, encoding="utf-8"))
@@ -916,8 +1048,15 @@ def build_report(on_demand=False):
         L.append("<i>marks as of %s UTC</i>" % stamp.strftime("%d %b %H:%M"))
     L.append("")
 
-    L.append("<b>\U0001F534 SELL</b>")
-    if exits:
+    L.append("<b>\U0001F534 SELL</b>" + (" <i>(V19)</i>" if v19_live else ""))
+    if v19_live:
+        for r in v19_sells:
+            L.append("<code>SELL %s %g @ MKT</code>" % (esc(r["ysym"]), r["qty"]))
+            L.append("   V19 %s: %s%s" % (esc(r["kind"]), esc(r["reason"]),
+                                          (" · " + esc(r["status"])) if r["status"] else ""))
+        if not v19_sells:
+            L.append("   none")
+    elif exits:
         for e in exits:
             L.append("<code>SELL %s %g @ MKT</code>" % (esc(e["ysym"]), e["qty"]))
             L.append("   %s" % esc(e["reason"]))
@@ -925,8 +1064,16 @@ def build_report(on_demand=False):
         L.append("   none")
     L.append("")
 
-    L.append("<b>\U0001F7E2 BUY</b>")
-    if buys:
+    L.append("<b>\U0001F7E2 BUY</b>" + (" <i>(V19)</i>" if v19_live else ""))
+    if v19_live:
+        for r in v19_buys:
+            L.append("<code>BUY %s %g @ LMT %s</code>"
+                     % (esc(r["ysym"]), r["qty"], esc(round(r["px"] * (1 + LIMIT_BUFFER), 2))))
+            L.append("   V19 %s · ~HK$%s%s" % (esc(r["kind"]), money(r["hkd"]),
+                                              (" · " + esc(r["status"])) if r["status"] else ""))
+        if not v19_buys:
+            L.append("   none")
+    elif buys:
         for b in buys:
             L.append("<code>BUY %s %d @ LMT %s</code>"
                      % (esc(b["ysym"]), b["shares"], esc(b["limit"])))
@@ -1008,7 +1155,9 @@ def build_report(on_demand=False):
         L.append("• Cash is operator-supplied, not read from IB — NetLiq is an estimate.")
     try:
         _syms = [h.get("ysym") for h in (holds + exits + parked) if h.get("ysym")]
-        L.extend(v19_section(_syms, problems))
+        L.extend(v19_section(_syms, problems, model=live_model(bs)))
+        if not v19_live:
+            L.extend(v19_dry_run_section(v19, problems))
     except Exception as e:                      # a shadow must never break the live digest
         log("v19 section skipped: %s" % str(e)[:80])
 

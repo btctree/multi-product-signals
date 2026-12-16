@@ -30,7 +30,12 @@ def currency_of(sym: str) -> str:
 
 def to_ib(sym: str):
     """Return an unqualified IB contract for a tradeable symbol, or None if this
-    class shouldn't be auto-traded (indices, futures, FX pairs, ETFs, etc.)."""
+    class shouldn't be auto-traded (indices, futures, FX pairs, etc.).
+
+    Exchange-traded funds map exactly like stocks (IB lists them as STK): a
+    plain US ticker such as TBF or USDU, and an SEHK code such as 3042.HK (V19's
+    book, ib_bot.LIVE_MODEL). 3042.HK/3046.HK are crypto ETFs: ib_bot blocks
+    them everywhere but in V19 mode."""
     # Always SMART-route with the venue as primaryExchange: direct-routed API
     # orders are rejected on this account (Error 10311, seen live on SBF).
     if sym.endswith(".HK"):

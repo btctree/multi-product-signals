@@ -1,17 +1,17 @@
 # V19 runtime (vendored from Antigravity, 2026-12-14)
 
-Runs V19-Cap30-Live every US weekday night and publishes three **advisory** files:
+Runs V19-Cap30-Live after every US weekday close and publishes three files:
 
 | File | What |
 |---|---|
-| `data/v19_target_book.json` | what the model would hold now (schema `v19_target_book/1`) |
+| `data/v19_target_book.json` | what the model holds at the close, what it queued there for the next open, and what it holds after that open (schema `v19_target_book/1`); **one book per close** |
 | `data/v19_curve.json` | the model's daily equity from its first bar at HK$200,000 (schema `model_curve/1`), re-simulated in full each night |
 | `data/v19_forward_log.json` | add-only: one frozen day-return per trading date from 2026-12-16 (schema `forward_log/1`); created by the first run that reaches that date |
 
-**Nothing here trades.** The live bot still runs D3+E1 and places every order itself.
-`execution/daily_signal.py` reads the book for the Telegram digest and
-`execution/v19_adapter.py` can plan from it, but nothing places orders from it. Replacing
-the live model is a separate, board-reviewed change.
+**Nothing here trades.** The bot plans from the book with `execution/v19_adapter.plan_v19`
+(its module docstring is the interface) and sends V19 orders only when `ib_bot.LIVE_MODEL`
+is `"V19"`; by default it runs D3+E1 and the V19 plan is a logged dry run.
+`execution/daily_signal.py` reads the book for the Telegram digest.
 
 ## Why it runs in CI and not on the trading VM
 
@@ -24,7 +24,32 @@ the live model is a separate, board-reviewed change.
 Nearly all of it is at *import* — unpickling the caches and building the 3023x878 panel.
 `.github/workflows/v19-target-book.yml` runs it on a GitHub runner instead.
 
-## The nightly job (Tue-Sat 02:00 UTC)
+## When it runs: one book per close
+
+- **22:40 UTC Mon-Fri, after the US close** - the VM's post-close request
+  (`execution/post_close_build.py` commits `data/post_close_build.json` to main without
+  `[skip ci]`) starts this workflow (`on: push`, that path only). The build itself measured
+  ~3.5 min on the desktop (the next-open run adds ~2-3 s); with the install and the ~400 MB
+  cache restore on a GitHub runner expect roughly 10-15 min (not yet measured in CI), so the
+  book for that day's close should be on main well before the 23:35 UTC trading run, which
+  then trades V19's next-open decisions at the very next open - the sim's own timing. If it
+  is late, the 23:35 run finds a stale book and buys nothing (stop sells only).
+- **02:00 UTC Tue-Sat - backup only.** The first step (`book_checks.py --gate`, standard
+  library, before anything is installed) skips the whole run when the committed book
+  already covers the last settled close. It builds only if the 22:40 run failed or never
+  came.
+- **One book per close.** Once a book for a close is on main the bot may have traded it, so
+  no later run replaces it: `build_target_book.py` writes nothing when git HEAD already has
+  a book for the same close (`--replace-same-close` exists for a deliberate desktop rebuild,
+  never in CI), and the commit job re-checks against the newest main
+  (`book_checks.py --close-status`: only a book for a LATER close is committed). The curve
+  and forward log are committed only with a new book, so the add-only log is unaffected.
+  The rule protects only books the bot can trade: a committed book WITHOUT
+  `target_after_next_open` (the older advisory format) never locks its close - the gate
+  builds and the commit job replaces it with the same close's new-format book.
+- A run by hand (`workflow_dispatch`) always builds and is held to the same rule.
+
+## The build job
 
 1. **Offline tests** (`python -m unittest -v test_pipeline`).
 2. **Restore the cache** (`actions/cache/restore`): pickles, FRED CSVs, last night's ETF CSVs.
@@ -51,7 +76,8 @@ Nearly all of it is at *import* — unpickling the caches and building the 3023x
    - `audit_parity.py` (separate process) re-runs V19 to 2026-12-11 on tonight's cache with
      the frozen audited ETF files and records the gap to the audited run in the book
      (`audit_parity`). It never fails the build on the gap.
-   - V19 itself runs once, exactly as the audit pack calls it (`v19_run.run_canonical`).
+   - V19 itself runs exactly as the audit pack calls it (`v19_run.run_canonical_full`),
+     then once more one session further for the next open (`next_open.py`, below).
    - The forward log gets one row per new trading date from 2026-12-16 (see below).
      All three files are checked by `book_checks.py` before anything is written.
 4. **Check the files** again (`book_checks.py`, adds "last bar at most 6 days old" and
@@ -104,6 +130,7 @@ rewritten silently. The forward view comes from this log instead:
 | `validate_v4_frontier.py`, `macro_indicators_study.py` | country gate, macro shields |
 | `v19_run.py` | the canonical V19-Cap30-Live call, shared by the book and the parity run |
 | `build_target_book.py` | runs V19, writes the book and the curve |
+| `next_open.py` | V19's holdings after the next open, from its own engine run one session further |
 | `audit_parity.py` | V19 to 2026-12-11 on this cache vs the audited figures |
 | `update_live_cache.py` | incremental refresh (yfinance + public FRED, **no credentials**) |
 | `cold_build_cache.py` | builds both pickles from nothing |
@@ -187,7 +214,7 @@ The cache defaults to `./cache` (~400 MB, never committed).
 
 ## The outputs
 
-`data/v19_target_book.json` — `advisory_only: true`, the holdings, weights, stops, cash by
+`data/v19_target_book.json` — `advisory_only: true` (no order comes from CI), the holdings at the close, weights, stops, cash by
 currency (`cash_by_ccy` is **settled** cash only; `cash_hkd_equiv` also counts unsettled
 sale proceeds), the engine's guard values, the number of closed trades, `inputs` (cache
 provenance, tonight's refresh coverage, the last date of each ETF/FX file) and
@@ -219,10 +246,59 @@ sensitivity to tiny price differences (the audit pack's ±HK$100 jitter study sh
 spread: end NAV HK$2.10M-6.23M, CAGR 22.5-34.5%). **Expect the book and the past of the
 curve to move from night to night whenever Yahoo re-adjusts a ticker.**
 
+## Next open (step 2): `target_after_next_open`, `next_open`, `decided_on_close`
+
+V19 decides at a close and trades at the next open: every trade in `v19_live_engine.py`
+happens in steps 1-5 of a bar, at its OPEN (queued stop and max-hold exits, break-even and
+pyramids, shield trims, re-expansions, queued buys, the ETF sleeve rebalance); step 6 at the
+close only marks prices and queues - and on the very last bar it does not even queue entries
+(`if i + 1 < T`). So `stocks`/`etfs` (the state at the close) still list a stock whose stop
+was hit at that close and lack a name V19 decided to buy there.
+
+`next_open.project()` therefore runs the **unchanged engine** on copies of tonight's inputs
+with one more session appended and reads its holdings after that session's open:
+
+- the added session opens and closes at each instrument's last close, FX unchanged, and
+  every listing that traded in the last 5 sessions trades in it;
+- the macro/regime flags are rebuilt by the engine's own functions on the extended calendar
+  (each is shifted one bar by its builder, so the next session's value is fully known at
+  the close), from price series cut at tonight's close (no later bar can leak in);
+- it then checks the extended run IS tonight's run: every flag and every panel row up to the
+  close equal tonight's, and the equity curve equal on every bar up to the close. Otherwise
+  `ProjectionError` and nothing is written.
+
+Book fields (additive; schema stays `v19_target_book/1`):
+
+| Field | What |
+|---|---|
+| `decided_on_close` | the bar the decisions use (= `as_of_bar`) |
+| `next_open` | `[{ticker, kind, action: SELL/TRIM/ADD/BUY, reason}]`, the trades queued for the next open, SELLs first; V19's stock entries also carry `priority` (1 = first), the engine's own score order, which the planner follows when cash is short |
+| `target_after_next_open` | `[{ticker, market, kind: stock/etf, weight_pct, stop, last, ccy, shares, lot}]` after those trades; `stop` is the stop in force for the next session (break-even move applied; a new entry's is its open - 4 ATR), null for ETFs |
+| `target_cash_pct` | cash after the open; weights + this = 100 |
+| `next_open_projection` | `next_bar`, the sim NAV before/after the open, `history_identical: true`, the method and its assumptions |
+
+**Proof** (15 Dec 2026, Antigravity's audited cache, frozen ETF files; scripts kept outside
+the repo). 342 consecutive closes d -> d' (3 May-29 Nov 2022, 25 Dec 2025-7 Apr 2026,
+26 Jun-11 Dec 2026), with 385 queued actions among them (101 SELL, 130 TRIM, 46 ADD, 108 BUY):
+
+- fed the REAL next session, the projection equals the engine's own run one bar later on
+  **342 of 342** closes - same holdings, same equity on every bar, same trade list. The
+  machinery is the engine itself;
+- with the production assumption (open = last close), the holdings are identical on 283;
+  51 differ by open-price effects (a few ETF shares the engine sells at the real open to fund
+  stock buys, or a buy cut by cash at the real open; median 0.1% of NAV, largest 0.93%);
+  8 fall on a market holiday. On a holiday the engine defers exits, trims and re-expansions
+  to that market's next session - which is when the bot's order fills anyway - but it DROPS
+  a queued entry. That happened 4 times (NUE 30 May 2022, ON 5 Sep 2022, 7270.T 19 Sep 2022,
+  GM 19 Jan 2026): the book lists the entry, the bot buys it at the next session, and the
+  next book (without it) sells it unless it is signalled again. No market calendar is used
+  (the owner's choice), so this stays.
+
 ## Still open before V19 could actually trade
 
-1. The book lags the model by one bar (entries decided at a close appear in the next
-   night's book) and carries no pending exits; `execution/v19_adapter.py` re-targets
-   weights rather than sizing like V19. See the step-1 review.
-2. **Board review**, per `CLAUDE.md` — swapping D3+E1 for V19 is a wholesale change of
+1. **Board review**, per `CLAUDE.md` — swapping D3+E1 for V19 is a wholesale change of
    trading logic.
+2. On the eve of a market holiday the engine drops entries queued for the closed market;
+   the book (no calendar) still lists them, so the bot buys them and the next book sells
+   them unless re-signalled (4 times in the 342 closes above). Fixing it needs a holiday
+   table for the US, Tokyo and Hong Kong - an owner decision.

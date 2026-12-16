@@ -1,4 +1,4 @@
-name: V19 target book (advisory)
+name: V19 target book
 
 # Re-runs V19-Cap30-Live from 2015 on fresh prices every US weekday night and commits
 #   data/v19_target_book.json   what the model would hold now
@@ -6,16 +6,24 @@ name: V19 target book (advisory)
 #   data/v19_forward_log.json   add-only: one frozen day-return per new trading date from
 #                               2026-12-16 (forward_log/1); logged rows never change
 #
-# This does NOT trade and does NOT change what the bot does. The live bot still runs
-# D3+E1 and places every order itself. Replacing the live model is a separate,
-# board-reviewed change.
+# This job places no order. The bot plans from the book (execution/v19_adapter.plan_v19)
+# and sends V19 orders only when its LIVE_MODEL is "V19"; by default it runs D3+E1 and the
+# V19 plan is a logged dry run.
 #
 # It runs here rather than on the VM because one V19 run peaks at ~2 GB RSS and the VM
 # has 946 MB with ~491 MB free and no pandas. See engine/v19_runtime/README.md.
 #
-# 02:00 UTC deliberately: clear of the VM's 22:40 post-close build, 23:35 bot run and
-# 23:40 daily signal, and late enough that Yahoo has settled the prior US session. A
-# manual run at any other hour books only up to the last settled close.
+# WHEN. One book per US close, built right after it:
+#   * push  - the VM's 22:40 UTC post-close build request (execution/post_close_build.py
+#             commits data/post_close_build.json to main, Mon-Fri, without [skip ci]).
+#             The book for that day's close lands before the 23:35 UTC trading run.
+#   * 02:00 UTC Tue-Sat - BACKUP only: its first step skips everything when the last
+#             settled close already has a committed book (the 22:40 run made it).
+#   * by hand (workflow_dispatch) - always builds; still never replaces a committed book.
+# ONE BOOK PER CLOSE: once a book for a close is on main the bot may have traded it, so
+# no later run replaces it (build_target_book.py writes nothing for a booked close, and
+# the commit job re-checks against the newest main: book_checks.py --close-status).
+# A manual run at any hour books only up to the last settled close.
 #
 # Two jobs so the write token never meets third-party code:
 #   build   read-only token; installs the hash-pinned libraries, downloads prices, runs the
@@ -26,8 +34,11 @@ name: V19 target book (advisory)
 # Both jobs run only for main.
 
 on:
+  push:
+    branches: [main]
+    paths: [data/post_close_build.json]   # the VM's 22:40 UTC post-close request
   schedule:
-    - cron: "0 2 * * 2-6"      # Tue-Sat 02:00 UTC = after each US weekday close
+    - cron: "0 2 * * 2-6"      # Tue-Sat 02:00 UTC: backup, builds only an unbooked close
   workflow_dispatch:
     inputs:
       cold_build:
@@ -49,6 +60,9 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+    outputs:
+      gate: ${{ steps.gate.outputs.gate }}
+      wrote: ${{ steps.book.outputs.wrote }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,11 +73,26 @@ jobs:
         with:
           python-version: "3.11"
 
+      # Standard library only, before anything is installed. "skip" when the committed
+      # book already covers the last settled close (the 02:00 backup after a good 22:40
+      # run); a run by hand always builds.
+      - name: Is the last settled close already booked?
+        id: gate
+        run: |
+          set -euo pipefail
+          v=$(python3 engine/v19_runtime/book_checks.py --gate data/v19_target_book.json)
+          echo "$v"
+          g="${v%% *}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then g=build; fi
+          echo "gate=$g" >> "$GITHUB_OUTPUT"
+
       - name: Install pinned libraries (exact versions + hashes)
+        if: steps.gate.outputs.gate == 'build'
         run: |
           pip install --quiet --require-hashes --only-binary=:all: -r engine/v19_runtime/requirements-v19.txt
 
       - name: Offline tests
+        if: steps.gate.outputs.gate == 'build'
         working-directory: engine/v19_runtime
         run: python -m unittest -v test_pipeline
 
@@ -71,6 +100,7 @@ jobs:
       # saved copy; saved again only after tonight's files pass every check, so a bad
       # night never becomes tomorrow's starting point. "v2": not the old workflow's caches.
       - name: Restore price cache
+        if: steps.gate.outputs.gate == 'build'
         id: cache
         uses: actions/cache/restore@v4
         with:
@@ -80,7 +110,7 @@ jobs:
             v19-cache-v2-
 
       - name: Cold-build cache (first run, or on request)
-        if: steps.cache.outputs.cache-matched-key == '' || inputs.cold_build
+        if: steps.gate.outputs.gate == 'build' && (steps.cache.outputs.cache-matched-key == '' || inputs.cold_build)
         working-directory: engine/v19_runtime
         run: |
           rm -rf cache && mkdir cache
@@ -92,22 +122,28 @@ jobs:
       # cannot be downloaded or ends more than 3 weekdays before the newest stock bar, or
       # any check in book_checks.py fails. --parity re-runs V19 to 2026-12-11 on this
       # cache and records the gap to the audited run in the book (never fails on it).
+      # writes nothing (wrote=false) when main already has a book for this close
       - name: Refresh prices, build the book + curve, append the forward log
+        if: steps.gate.outputs.gate == 'build'
+        id: book
         working-directory: engine/v19_runtime
         run: python build_target_book.py --refresh --parity
 
       - name: Check the files
+        if: steps.gate.outputs.gate == 'build' && steps.book.outputs.wrote == 'true'
         run: >-
           python engine/v19_runtime/book_checks.py data/v19_target_book.json data/v19_curve.json
           --log data/v19_forward_log.json --max-age-days 6
 
       - name: Save price cache
+        if: steps.gate.outputs.gate == 'build'
         uses: actions/cache/save@v4
         with:
           path: engine/v19_runtime/cache
           key: v19-cache-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
       - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.gate == 'build' && steps.book.outputs.wrote == 'true'
         with:
           name: v19-book
           path: |
@@ -119,7 +155,7 @@ jobs:
 
   commit:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.gate == 'build' && needs.build.outputs.wrote == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -145,6 +181,10 @@ jobs:
           for i in 1 2 3; do
             git fetch --depth=1 origin main
             git reset --hard origin/main
+            # one book per close: never replace a book main already has for that close
+            st=$(python3 engine/v19_runtime/book_checks.py --close-status data/v19_target_book.json "$A/v19_target_book.json")
+            echo "$st"
+            if [ "${st%% *}" != "new" ]; then echo "nothing to commit"; exit 0; fi
             cp "$A/v19_target_book.json" data/v19_target_book.json
             cp "$A/v19_curve.json" data/v19_curve.json
             if [ -f "$A/v19_forward_log.json" ]; then cp "$A/v19_forward_log.json" data/v19_forward_log.json; fi
@@ -156,7 +196,7 @@ jobs:
               echo "no change"; exit 0
             fi
             as_of=$(python3 -c "import json;print(json.load(open('data/v19_target_book.json'))['as_of_bar'])")
-            git commit -q -m "v19: advisory target book + curve + forward log ${as_of} [skip ci]"
+            git commit -q -m "v19: target book + curve + forward log for the ${as_of} close [skip ci]"
             for f in $(git diff --name-only HEAD~1 HEAD); do
               case "$f" in
                 data/v19_target_book.json|data/v19_curve.json|data/v19_forward_log.json) ;;

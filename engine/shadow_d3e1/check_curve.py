@@ -4,6 +4,11 @@ commit job can run it with the runner's own python3 and nothing installed. From 
 
     python3 -I engine/shadow_d3e1/check_curve.py data/d3e1_shadow_curve.json --report report.json --max-age-days 6 \
         --log d3e1_forward_log.json --log-git-path data/d3e1_forward_log.json
+    python3 -I engine/shadow_d3e1/check_curve.py data/d3e1_mf_shadow_curve.json --variant mf --report report_mf.json \
+        --max-age-days 6 --log d3e1_mf_forward_log.json --log-git-path data/d3e1_mf_forward_log.json
+
+--variant picks the model the files must carry: d3e1 (the original model, the default) or mf (the original model with the
+100-day market filter); for mf the report must also say the filter ran on fresh index bars.
 
 --log-git-path compares the log with the copy committed at git HEAD: every row there must still be there, unchanged and in the
 same place (add-only). A log absent from HEAD is the first one. A --log file that does not exist is skipped (no row yet).
@@ -22,6 +27,8 @@ import sys
 SCHEMA = "model_curve/1"
 KEYS = ("schema", "model", "engine", "stock_list", "start_date", "start_capital_hkd", "generated_utc", "as_of_bar", "series")
 CANONICAL_MODEL = "D3+E1 with tie-break A (original model)"
+MF_MODEL = "D3+E1 with tie-break A and the 100-day market filter (original model with market filter)"
+MODEL_OF = {"d3e1": CANONICAL_MODEL, "mf": MF_MODEL}       # the variant -> the model its curve and log must carry
 START = "2015-05-04"          # the first trading day on or after this is the start (contract: same as V19)
 START_LATEST = "2015-05-08"   # ... which must fall in that first week
 CAPITAL = 200000
@@ -37,6 +44,9 @@ LOG_METHOD = ("each night appends the day return that night's full run reports f
               "date; a logged row is never changed")
 LOG_KEYS = ("schema", "model", "forward_start", "method", "rows")
 ROW_KEYS = ("date", "ret", "nav_run", "history_moved_pct", "logged_utc", "run")
+# review L4: a row a night appends for an earlier date than its newest (nights missed, or the filter log's first run after it
+# ships late) carries "backfilled": true; a row logged the night after its own close has no such key
+OPTIONAL_ROW_KEYS = ("backfilled",)
 MAX_LOG_RET = 0.5
 
 
@@ -122,11 +132,20 @@ def check_doc(doc, today=None, max_age_days=None, model=CANONICAL_MODEL, capital
     return p
 
 
-def check_report(rep):
-    """[problems] for the run report: the curve may be published only if E1 ran on every US name it had to judge."""
+def check_report(rep, variant="d3e1"):
+    """[problems] for the run report: the curve may be published only if E1 ran on every US name it had to judge; for the
+    market-filter variant, only if the report is that run's and the filter ran on fresh bars of all four indices."""
     p = []
     if not isinstance(rep, dict):
         return ["the report is not a JSON object"]
+    if variant not in MODEL_OF:
+        return ["unknown variant %r" % variant]
+    if rep.get("variant", "d3e1") != variant:
+        p.append("the report is the %r run's, not the %r run's" % (rep.get("variant", "d3e1"), variant))
+    if variant == "mf":
+        mf = rep.get("market_filter") if isinstance(rep.get("market_filter"), dict) else {}
+        if mf.get("ran") != "yes":
+            p.append("the market filter did not run on fresh bars of all four indices (ran=%r)" % mf.get("ran"))
     if rep.get("refused"):
         p.append("the run refused: %s" % rep.get("refused"))
     e = rep.get("e1") or {}
@@ -170,9 +189,19 @@ def check_log(log, head_log=None, model=CANONICAL_MODEL, forward_start=FORWARD_S
     fs = _date(forward_start)
     prev = None
     for k, r in enumerate(rows):
-        if not isinstance(r, dict) or set(r) != set(ROW_KEYS):
-            p.append("log row %d does not have exactly the keys %s" % (k, list(ROW_KEYS)))
+        if not isinstance(r, dict) or not set(ROW_KEYS) <= set(r) <= set(ROW_KEYS + OPTIONAL_ROW_KEYS):
+            p.append("log row %d does not have exactly the keys %s (and optionally %s)" % (k, list(ROW_KEYS), list(OPTIONAL_ROW_KEYS)))
             continue
+        # backfilled: true exactly when the next row was logged in the same run (same logged_utc and run) - never false, never
+        # on a row logged alone or last in its run
+        nxt = rows[k + 1] if k + 1 < len(rows) and isinstance(rows[k + 1], dict) else {}
+        batched = (nxt.get("logged_utc"), nxt.get("run")) == (r.get("logged_utc"), r.get("run"))
+        if "backfilled" in r and r["backfilled"] is not True:
+            p.append("log row %d (%s): backfilled is %r; it is true or absent" % (k, r.get("date"), r["backfilled"]))
+        elif batched and "backfilled" not in r:
+            p.append("log row %d (%s) was logged in the same run as a later date but is not marked backfilled" % (k, r.get("date")))
+        elif not batched and "backfilled" in r:
+            p.append("log row %d (%s) is marked backfilled but no later date was logged in its run" % (k, r.get("date")))
         d = _date(r["date"])
         if d is None:
             p.append("log row %d has a bad date %r" % (k, r["date"]))
@@ -239,6 +268,8 @@ def main(argv=None):
     ap.add_argument("--report", help="the run report; required for the D3+E1 curve (E1 must have run)")
     ap.add_argument("--max-age-days", type=int, default=None, help="refuse when as_of_bar is older than this many days")
     ap.add_argument("--today", help="YYYY-MM-DD (default: today, UTC)")
+    ap.add_argument("--variant", choices=sorted(MODEL_OF), default="d3e1",
+                    help="d3e1: the original model (default); mf: the original model with the 100-day market filter")
     ap.add_argument("--any-model", action="store_true", help="do not require the canonical model name")
     ap.add_argument("--log", help="the forward log to check; skipped when the file does not exist (no row yet)")
     ap.add_argument("--log-git-path", help="repo path of the committed log: the log must keep every row of the copy at git HEAD")
@@ -250,10 +281,11 @@ def main(argv=None):
     except Exception as e:
         print("PROBLEM cannot read %s: %s" % (a.curve, e))
         return 1
-    probs = check_doc(doc, today=today, max_age_days=a.max_age_days, model=None if a.any_model else CANONICAL_MODEL)
+    model = None if a.any_model else MODEL_OF[a.variant]
+    probs = check_doc(doc, today=today, max_age_days=a.max_age_days, model=model)
     if a.report:
         try:
-            probs += check_report(load_strict(a.report))
+            probs += check_report(load_strict(a.report), variant=a.variant)
         except Exception as e:
             probs.append("cannot read the report %s: %s" % (a.report, e))
     log_note = ""
@@ -264,7 +296,7 @@ def main(argv=None):
             try:
                 log = load_strict(a.log)
                 head = load_strict(a.log_head) if a.log_head else committed_copy(a.log_git_path) if a.log_git_path else None
-                probs += check_log(log, head_log=head, model=None if a.any_model else CANONICAL_MODEL)
+                probs += check_log(log, head_log=head, model=model)
                 rows = log.get("rows") or []
                 if rows and not probs:
                     log_note = "; log %d rows to %s (%d new)" % (len(rows), rows[-1]["date"], len(rows) - len((head or {}).get("rows") or []))

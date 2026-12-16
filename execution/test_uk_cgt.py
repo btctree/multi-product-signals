@@ -255,6 +255,180 @@ def t15_unvalued_and_unknown_cost():
     print("t15 unvalued + unknown cost counted once OK")
 
 
+def sec_row(execId, d, side, qty, price, sym, ccy, cid, rate, src="api"):
+    r = row(execId, d, side, qty, price, rate=rate, ccy=ccy, src=src, sym=sym)
+    r["con_id"] = cid
+    return r
+
+
+def t16_one_ib_symbol_two_securities():
+    # 1928 is Sands China on SEHK (HKD) AND Sekisui House on TSE (JPY), both in
+    # the universe. Matched by IB symbol alone, the 1928.T purchase on the day of
+    # the 1928.HK sale was taken as its same-day match and the TSE sale fell to
+    # the pool. Per security: each sale matches its own purchases only.
+    hk, jp = 70001928, 80001928
+    rows = [sec_row("h1", "2026-03-02", "BOT", 400, 20.0, "1928", "HKD", hk, 0.10),
+            sec_row("h2", "2026-08-03", "SLD", 400, 22.0, "1928", "HKD", hk, 0.10),
+            sec_row("j1", "2026-08-03", "BOT", 100, 3000.0, "1928", "JPY", jp, 0.005),
+            sec_row("j2", "2026-08-20", "SLD", 100, 3200.0, "1928", "JPY", jp, 0.005)]
+    r = run(rows)
+    ds = {(d["ccy"], d["date"]): d for d in r["disposals"]}
+    assert len(r["disposals"]) == 2, r["disposals"]
+    h = ds[("HKD", "2026-08-03")]
+    assert h["rules"] == ["s104_pool"] and h["qty"] == 400, h          # its own March lot
+    # proceeds 400*22*.1 = 880, cost 400*20*.1 + 0.1 = 800.10, sell fee 0.10
+    assert abs(h["gain_gbp"] - 79.80) < 0.01, h["gain_gbp"]
+    j = ds[("JPY", "2026-08-20")]
+    assert j["rules"] == ["s104_pool"] and abs(j["gain_gbp"] - (1600 - 1500.005 - 0.005)) < 0.01, j
+    assert h["security"] == "1928 HKD" and j["security"] == "1928 JPY", (h, j)
+    assert "_sec" not in h and r["open_positions"] == [], r["open_positions"]
+    # By symbol alone (the old key) the HK sale would have taken the TSE buy as
+    # its same-day match - a different company's shares.
+    one = [dict(x, ccy="HKD", con_id=hk) for x in rows]
+    bad = {d["date"]: d for d in run(one)["disposals"]}
+    assert "same_day" in bad["2026-08-03"]["rules"], "control: the clash must bite"
+    # Same symbol and currency, two listings (SAN: Santander BM, Sanofi SBF):
+    # the contract id keeps them apart; a seed row with con_id 0 joins the one
+    # contract its symbol has in that currency.
+    rows = [sec_row("s1", "2026-01-05", "BOT", 10, 5.0, "SAN", "EUR", 111, 0.85),
+            sec_row("s2", "2026-02-05", "BOT", 2, 90.0, "SAN", "EUR", 222, 0.85),
+            sec_row("s3", "2026-02-05", "SLD", 10, 6.0, "SAN", "EUR", 111, 0.85)]
+    rep = run(rows)
+    d = rep["disposals"][0]
+    assert d["rules"] == ["s104_pool"] and d["qty"] == 10, d     # not Sanofi's same-day buy
+    assert d["security"] == "SAN EUR conid 111", d
+    assert any("SAN EUR: 2 IB contract ids (111, 222) - held at the same time" in w
+               for w in rep["warnings"]), rep.get("warnings")
+    rows = [sec_row("u1", "2026-01-05", "BOT", 5, 100.0, "URI", "USD", 0, 0.75, src="estimate"),
+            sec_row("u2", "2026-02-05", "SLD", 5, 110.0, "URI", "USD", 3629755, 0.75)]
+    rows[0]["ccy"] = ""                    # a venue with no currency mapping
+    keys = uk_cgt.security_keys(rows)
+    assert keys[id(rows[0])] == keys[id(rows[1])], keys
+    rep = run(rows)
+    d = rep["disposals"][0]
+    assert d["rules"] == ["s104_pool"] and "security" not in d and "warnings" not in rep, rep
+    print("t16 one IB symbol, two securities (1928 HKD/JPY, SAN EUR x2) matched apart; "
+          "seed rows join their one security OK")
+
+
+def j_row(e, d, side, q, px, ccy, cid, rate, flags=(), src="api"):
+    """A 7832.T fill as fills_capture writes one."""
+    r = sec_row(e, d, side, q, px, "7832", ccy, cid, rate, src=src)
+    r["commission"], r["flags"] = 80.0, list(flags)
+    r["commission_ccy"] = ccy if rate else ""
+    return r
+
+
+def _old_compute(rows, today):
+    """The symbol-only matching of the pre-V19 uk_cgt (commit d5a8e301), or None
+    without git - the reference these cases must reproduce."""
+    import subprocess
+    import types
+    import os
+    try:
+        src = subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)), "show",
+                              "d5a8e301:execution/uk_cgt.py"], capture_output=True, timeout=60)
+    except Exception:
+        return None
+    if src.returncode != 0:
+        return None
+    m = types.ModuleType("uk_cgt_old")
+    m.__file__ = uk_cgt.__file__
+    exec(compile(src.stdout.decode("utf-8"), "uk_cgt_old.py", "exec"), m.__dict__)
+    return m.compute([dict(x) for x in rows], today=today, div_rows=[])
+
+
+def _same_as_old(rows, today):
+    import json
+    new = run([dict(x) for x in rows], today=today)
+    old = _old_compute(rows, today)
+    new.pop("generated")
+    warn = new.pop("warnings", None)
+    if old is not None:
+        old.pop("generated")
+        new.pop("dividends"), old.pop("dividends")
+        assert json.dumps(new, sort_keys=True) == json.dumps(old, sort_keys=True), (new, old)
+    return new, warn
+
+
+def t18_one_holding_is_never_split():
+    # Review R4/M3: split a symbol only where the ledger PROVES two securities.
+    # Each case below is one holding and must match exactly as the old
+    # symbol-only code did.
+    today = date(2027, 6, 1)
+    # (a) IB changes the holding's contract id between the buy and the sale:
+    # one holding - the sale is matched to the pool, no unmatched sale and no
+    # phantom open lot - and the two ids are put in the warnings
+    a = [j_row("1", "2027-01-05", "BOT", 100, 7000, "JPY", 555, 0.0052),
+         j_row("2", "2027-03-10", "SLD", 100, 7300, "JPY", 556, 0.0053)]
+    rep, warn = _same_as_old(a, today)
+    d = rep["disposals"][0]
+    assert d["rules"] == ["s104_pool"] and not d["cost_unknown"] and rep["open_positions"] == []
+    assert abs(d["gain_gbp"] - (100 * 7300 * 0.0053 - 80 * 0.0053
+                                - (100 * 7000 * 0.0052 + 80 * 0.0052))) < 0.01, d
+    assert "security" not in d, d
+    assert warn and "7832 JPY: 2 IB contract ids (555, 556) - never held at the same time" \
+        in warn[0], warn
+    # (b) a re-buy inside 30 days whose currency fills_capture GUESSED (USD,
+    # no rate): no evidence of a second security - it stays the 30-day match
+    # (cost unknown), not a confident pool gain beside a phantom "7832 USD" lot
+    b = [j_row("1", "2027-01-05", "BOT", 100, 7000, "JPY", 555, 0.0052),
+         j_row("2", "2027-01-10", "SLD", 100, 7300, "JPY", 555, 0.0053),
+         j_row("3", "2027-01-20", "BOT", 100, 7100, "USD", 555, None,
+               flags=("rate_missing", "ccy_guessed"))]
+    rep, warn = _same_as_old(b, today)
+    d = rep["disposals"][0]
+    assert d["rules"] == ["30_day"] and d["cost_unknown"] and d["gain_gbp"] is None, d
+    # one 7832 lot left (the January buy; the re-buy went to the 30-day match),
+    # not a phantom "7832 USD" holding beside it
+    assert [(o["symbol"], o["qty"], o.get("security")) for o in rep["open_positions"]] == \
+        [("7832", 100.0, None)] and warn is None, (rep["open_positions"], warn)
+    # (c) a seed row (con_id 0) when the symbol shows two contract ids in its
+    # currency, never held together: one holding, the seed joins, the sale of
+    # 200 is matched in full
+    c = [j_row("s", "2026-01-05", "BOT", 100, 7000, "JPY", 0, 0.0052, src="estimate"),
+         j_row("1", "2027-01-05", "BOT", 100, 7000, "JPY", 555, 0.0052),
+         j_row("2", "2027-03-10", "SLD", 200, 7300, "JPY", 556, 0.0053)]
+    rep, warn = _same_as_old(c, today)
+    d = rep["disposals"][0]
+    assert d["rules"] == ["s104_pool"] and "unmatched" not in d["rules"], d
+    assert d["qty"] == 200 and rep["open_positions"] == [], (d, rep["open_positions"])
+    assert warn and "(555, 556)" in warn[0], warn
+    # ...while a real second currency still splits (t16), and a guessed
+    # currency on a symbol that DOES trade in two joins by its contract id
+    g = [sec_row("h1", "2026-03-02", "BOT", 400, 20.0, "1928", "HKD", 7001, 0.10),
+         sec_row("j1", "2026-03-02", "BOT", 100, 3000.0, "1928", "JPY", 8001, 0.005),
+         sec_row("h2", "2026-08-03", "SLD", 400, 22.0, "1928", "USD", 7001, None)]
+    g[2]["flags"] = ["rate_missing", "ccy_guessed"]
+    keys = uk_cgt.security_keys(g)
+    assert keys[id(g[2])] == keys[id(g[0])] != keys[id(g[1])], keys
+    print("t18 one holding is never split: a contract id change, a guessed currency, "
+          "seed rows beside two ids - all matched as before, ids warned OK")
+
+
+def t17_the_real_ledger_is_unchanged():
+    # Every figure the old symbol-only key gave on the real ledger: the key
+    # sees one security per symbol there, so the report is the same object.
+    import json
+    import os
+    rows = uk_cgt._load_ledger()
+    if not rows:
+        print("t17 no ledger here - skipped")
+        return
+    stocks = [x for x in rows if x.get("sec_type") != "CASH"]
+    keys = uk_cgt.security_keys(stocks)
+    per_sym = {}
+    for x in stocks:
+        per_sym.setdefault(x.get("symbol"), set()).add(keys[id(x)])
+    assert all(len(v) == 1 for v in per_sym.values()), {k: v for k, v in per_sym.items()
+                                                       if len(v) > 1}
+    rep = run(rows, today=date(2026, 12, 15))
+    assert "security" not in json.dumps(rep), "a label on a ledger with no clash"
+    assert "warnings" not in rep, rep.get("warnings")
+    print("t17 real ledger: %d symbols, one security each - no figure can move OK"
+          % len(per_sym))
+
+
 if __name__ == "__main__":
     t1_same_day(); t2_thirty_day(); t3_s104_average()
     t4_estimate_excluded(); t5_reentry_and_provisional(); t6_partial_multi_rule()
@@ -263,4 +437,6 @@ if __name__ == "__main__":
     t11_unknown_cost_not_a_gain(); t12_merged_unvalued_has_no_rate()
     t13_missing_commission_rate_falls_back()
     t14_pool_resets_after_full_exit(); t15_unvalued_and_unknown_cost()
+    t16_one_ib_symbol_two_securities(); t17_the_real_ledger_is_unchanged()
+    t18_one_holding_is_never_split()
     print("ALL GOLDEN TESTS PASS")

@@ -46,6 +46,7 @@ sys.path.insert(0, str(HERE))
 
 import v19_paths  # noqa: E402,F401  (resolves ROOT/SCRATCH for the vendored modules)
 import book_checks as BC  # noqa: E402
+import next_open as NO  # noqa: E402
 import real_etfs as RE  # noqa: E402
 
 REFRESHED_ETF_DIR = v19_paths.SCRATCH / "real_etfs"
@@ -78,7 +79,13 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
     etf_files = RE.check_fresh(etf_dir, CAL[-1].date())
     n_cached = len(DATA)          # before run_canonical adds the five real-CSV series
 
-    r, m, _ = R.run_canonical(CAL, P, DATA, COUNTRY_IDX)
+    full = R.run_canonical_full(CAL, P, DATA, COUNTRY_IDX)
+    r, m = full["r"], full["m"]
+    # what V19 holds after the trades it queued at this close for the next open: the same
+    # engine run one session further (next_open.py); raises if it is not the same run
+    proj = NO.project(full, CAL, P, DATA, COUNTRY_IDX)
+    nxt = NO.book_fields(full, proj, str(CAL[-1].date()))
+    del full, proj
 
     nav = float(r["eq"].iloc[-1])
     stocks = [
@@ -104,8 +111,11 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
     book = {
         "schema": "v19_target_book/1",
         "advisory_only": True,
-        "note": ("What V19-Cap30-Live would hold. The live bot runs D3+E1 and does not "
-                 "trade from this file. Not an instruction to trade."),
+        "note": ("What V19-Cap30-Live holds at this close (stocks, etfs) and after the trades "
+                 "it queued here for the next open (target_after_next_open, next_open). The "
+                 "bot plans from it (execution/v19_adapter.plan_v19) but sends V19 orders only "
+                 "when its LIVE_MODEL is \"V19\"; by default it runs D3+E1 and the V19 plan is "
+                 "a dry run. One book per close: a later build never replaces it."),
         "model": "V19-Cap30-Live",
         "generated_utc": generated,
         "as_of_bar": as_of,
@@ -125,6 +135,7 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
         "etfs": etfs,
         "cash_by_ccy": cash,
         "cash_hkd_equiv": cash_hkd_equiv,
+        **nxt,
         "guards": {"max_gross": r["max_gross"],
                    "min_cash_ccy": r["min_cash_ccy"],
                    "max_non_cash_etf_realized_wt": r["max_non_cash_etf_realized_wt"],
@@ -167,6 +178,27 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
     return book, curve
 
 
+def _committed_book(out: Path):
+    """The book already published at `out`: git HEAD's copy inside a work tree (what the bot
+    pulls), else the file on disk, else None."""
+    try:
+        in_git, head = BC.git_head_json(out)
+    except Exception:
+        in_git, head = False, None
+    if in_git:
+        return head
+    return _read_json(out) if out.exists() else None
+
+
+def _step_output(wrote: bool) -> None:
+    """In GitHub Actions, tell the workflow whether new files were written (later steps and
+    the commit job run only then). Outside Actions: nothing."""
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"wrote={'true' if wrote else 'false'}\n")
+
+
 def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -198,6 +230,9 @@ def main() -> int:
     ap.add_argument("--curve-out", default=str(REPO / "data" / "v19_curve.json"))
     ap.add_argument("--etf-dir", default=None)
     ap.add_argument("--log-out", default=None)
+    ap.add_argument("--replace-same-close", action="store_true",
+                    help="desktop only: rewrite the committed book of the same close (e.g. a "
+                         "schema addition before V19 trades); CI never passes it")
     a = ap.parse_args()
 
     refresh_report = None
@@ -253,6 +288,14 @@ def main() -> int:
             print(f"[v19] CHECK FAILED: {p}", file=sys.stderr)
         print("[v19] nothing written", file=sys.stderr)
         return 6
+    # One book per close: once a book for a close is committed the bot may have traded it,
+    # so a later build for the same close (the 02:00 backup after the 22:40 run) writes
+    # nothing. The commit job enforces the same rule against main.
+    status, why = BC.close_status(_committed_book(Path(a.out)), book)
+    if status != "new" and not a.replace_same_close:
+        print(f"[v19] {why}: nothing written", flush=True)
+        _step_output(wrote=False)
+        return 0
     _write_atomic(Path(a.out), json.dumps(book, indent=1) + "\n")
     _write_atomic(Path(a.curve_out), BC.dump_curve(curve))
     if new_log is not None and log_added > 0:
@@ -273,6 +316,7 @@ def main() -> int:
         last = new_log["rows"][-1]
         print(f"       forward log: +{log_added} row(s), {len(new_log['rows'])} in all, last {last['date']} "
               f"ret {last['ret']:+.4%} history moved {last['history_moved_pct']:+.2f}% -> {log_path}")
+    _step_output(wrote=True)
     return 0
 
 

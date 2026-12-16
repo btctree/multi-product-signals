@@ -86,6 +86,14 @@ def load_market(cal_end: str | None = None):
 
 def run_canonical(CAL, P, DATA, COUNTRY_IDX):
     """V19-Cap30-Live from CAL[0] to CAL[-1]. Returns (r, metrics, real_etfs)."""
+    full = run_canonical_full(CAL, P, DATA, COUNTRY_IDX)
+    return full["r"], full["m"], full["real_etfs"]
+
+
+def run_canonical_full(CAL, P, DATA, COUNTRY_IDX) -> dict:
+    """run_canonical, also returning the engine's inputs (IND, ctry_mt, v16_reg, the strict
+    panel) so next_open.py can run the same engine one session further on copies of them.
+    The call sequence is the audit pack's, unchanged."""
     import v14_clean_engine as V14
     import v16_clean_engine as V16
     import v19_live_engine as V19
@@ -108,4 +116,5 @@ def run_canonical(CAL, P, DATA, COUNTRY_IDX):
         start_hkd=V19.START_CAPITAL_HKD_V19, max_single_etf_wt=MAX_SINGLE_ETF_WT,
     )
     m = V14.compute_v14_honest_metrics(r["eq"], DATA["SHY"]["Close"])
-    return r, m, real_etfs
+    return {"r": r, "m": m, "real_etfs": real_etfs, "IND": IND, "ctry_mt": ctry_mt,
+            "v16_reg": v16_reg, "pan": pan}

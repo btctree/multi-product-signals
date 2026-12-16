@@ -26,6 +26,10 @@ Deliberately preserved from ib_bot.py's publish_state():
     carried over untouched the same way
   - the bot's "kill_switch_shadow" object (the timed kill switch's shadow
     view from its last trading run), carried over untouched the same way
+  - the bot's "v19" object (the V19 plan of its last trading run - the dry
+    run's in D3E1 mode, the traded one in V19 mode), carried over untouched
+  - each position's stop and "model" as ib_bot.publish_state shows them: V19's
+    stop ("v19_stop") when the last trading run ran V19, else the D3+E1 stop
 
 Run:  python3 publish_web.py            publish
       python3 publish_web.py --dry      print, write nothing
@@ -76,7 +80,10 @@ def log(*a):
     print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), *a)
 
 
-def build(state):
+def build(state, live_model="D3E1"):
+    """live_model: the model the last trading run ran ("config"."live_model" of
+    the file being replaced). In V19 mode a holding the V19 book carries a stop
+    for shows that stop, as ib_bot.publish_state does; else the D3+E1 stop."""
     snap = ib_web.snapshot()
     smap = state.get("map", {})
     spos = state.get("pos", {})
@@ -87,9 +94,14 @@ def build(state):
         ib_sym = str(p["ib_symbol"])
         ysym = smap.get(ib_sym, ib_sym)
         st = spos.get(ysym, {})
-        poss.append({"symbol": ysym, "ib_symbol": ib_sym, "qty": p["qty"],
-                     "avg_cost": round(float(p["avg_cost"]), 4) if p["avg_cost"] else None,
-                     "ccy": p["ccy"], "entry": st.get("entry"), "stop": st.get("stop")})
+        stop = (st.get("v19_stop") if live_model == "V19" and st.get("v19_stop") is not None
+                else st.get("stop"))
+        row = {"symbol": ysym, "ib_symbol": ib_sym, "qty": p["qty"],
+               "avg_cost": round(float(p["avg_cost"]), 4) if p["avg_cost"] else None,
+               "ccy": p["ccy"], "entry": st.get("entry"), "stop": stop}
+        if st.get("model"):
+            row["model"] = st.get("model")    # "V19": bought by a V19 run
+        poss.append(row)
     cash = {k: round(v) for k, v in (snap["cash"] or {}).items() if abs(v) >= 1}
     return snap, poss, cash
 
@@ -99,7 +111,16 @@ def main():
     do_backfill = "--backfill" in sys.argv
 
     state = json.loads(STATE.read_text(encoding="utf-8"))
-    snap, poss, cash = build(state)
+    out = DATA / "bot_state.json"
+    prev = {}
+    if out.exists():
+        try:
+            prev = json.loads(out.read_text(encoding="utf-8"))
+        except Exception:
+            prev = {}
+    cfg = prev.get("config") if isinstance(prev.get("config"), dict) else {}
+    snap, poss, cash = build(state, live_model="V19" if cfg.get("live_model") == "V19"
+                             else "D3E1")
     nl = float(snap["netliq"])
     # Earmarked cash is not trading capital. execution/earmark.py is the one shared
     # rule, used identically by ib_bot, this publisher and the digest; this file
@@ -116,14 +137,6 @@ def main():
         log("excluding %s HKD earmarked cash (NetLiq %s -> %s)"
             % (f"{exc:,.0f}", f"{nl:,.0f}", f"{nl - exc:,.0f}"))
         nl -= exc
-
-    out = DATA / "bot_state.json"
-    prev = {}
-    if out.exists():
-        try:
-            prev = json.loads(out.read_text(encoding="utf-8"))
-        except Exception:
-            prev = {}
 
     # Scrubbed on every publish: rows already in the public file carry the live
     # account number (failed-order errors from 2026-09-01..03), and this hourly
@@ -169,6 +182,11 @@ def main():
     # the NetLiq it judges and knows what it sent.
     if isinstance(prev.get("kill_switch_shadow"), dict):
         snapshot["kill_switch_shadow"] = prev["kill_switch_shadow"]
+    # The V19 plan of the last trading run (ib_bot LIVE_MODEL / V19_PLAN,
+    # 2026-12-15): the dry run's or the traded one. Carried over as it is - only
+    # a trading run reads the book, the account and the working orders together.
+    if isinstance(prev.get("v19"), dict):
+        snapshot["v19"] = prev["v19"]
 
     log("netliq %s | %d positions | cash %s | %d activity rows"
         % (round(nl), len(poss), cash, len(snapshot["activity"])))

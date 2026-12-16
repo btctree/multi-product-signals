@@ -1,9 +1,9 @@
 {
  "schema": "v19_target_book/1",
  "advisory_only": true,
- "note": "What V19-Cap30-Live would hold. The live bot runs D3+E1 and does not trade from this file. Not an instruction to trade.",
+ "note": "What V19-Cap30-Live holds at this close (stocks, etfs) and after the trades it queued here for the next open (target_after_next_open, next_open). The bot plans from it (execution/v19_adapter.plan_v19) but sends V19 orders only when its LIVE_MODEL is \"V19\"; by default it runs D3+E1 and the V19 plan is a dry run. One book per close: a later build never replaces it.",
  "model": "V19-Cap30-Live",
- "generated_utc": "2026-12-15T20:57:00Z",
+ "generated_utc": "2026-12-15T22:21:20Z",
  "as_of_bar": "2026-12-11",
  "bars": 3023,
  "start_capital_hkd": 200000.0,
@@ -133,6 +133,118 @@
   "JPY": 19470.37
  },
  "cash_hkd_equiv": 823560.9,
+ "decided_on_close": "2026-12-11",
+ "next_open": [],
+ "target_after_next_open": [
+  {
+   "ticker": "COP",
+   "market": "US",
+   "kind": "stock",
+   "weight_pct": 4.9282,
+   "stop": 128.085,
+   "last": 128.37,
+   "ccy": "USD",
+   "shares": 173,
+   "lot": 1
+  },
+  {
+   "ticker": "BDX",
+   "market": "US",
+   "kind": "stock",
+   "weight_pct": 4.7937,
+   "stop": 200.264,
+   "last": 209.73,
+   "ccy": "USD",
+   "shares": 103,
+   "lot": 1
+  },
+  {
+   "ticker": "7832.T",
+   "market": "JP",
+   "kind": "stock",
+   "weight_pct": 3.8943,
+   "stop": 6854.955,
+   "last": 7088.0,
+   "ccy": "JPY",
+   "shares": 400,
+   "lot": 100
+  },
+  {
+   "ticker": "TMO",
+   "market": "US",
+   "kind": "stock",
+   "weight_pct": 2.2347,
+   "stop": 640.524,
+   "last": 671.34,
+   "ccy": "USD",
+   "shares": 15,
+   "lot": 1
+  },
+  {
+   "ticker": "BBY",
+   "market": "US",
+   "kind": "stock",
+   "weight_pct": 2.013,
+   "stop": 91.955,
+   "last": 97.54,
+   "ccy": "USD",
+   "shares": 93,
+   "lot": 1
+  },
+  {
+   "ticker": "PANW",
+   "market": "US",
+   "kind": "stock",
+   "weight_pct": 1.3664,
+   "stop": 370.889,
+   "last": 439.82,
+   "ccy": "USD",
+   "shares": 14,
+   "lot": 1
+  },
+  {
+   "ticker": "CRWD",
+   "market": "US",
+   "kind": "stock",
+   "weight_pct": 0.0514,
+   "stop": 206.264,
+   "last": 231.4,
+   "ccy": "USD",
+   "shares": 1,
+   "lot": 1
+  },
+  {
+   "ticker": "TBF",
+   "market": "US",
+   "kind": "etf",
+   "weight_pct": 26.3,
+   "stop": null,
+   "last": 25.46,
+   "ccy": "USD",
+   "shares": 4655,
+   "lot": 1
+  },
+  {
+   "ticker": "USDU",
+   "market": "US",
+   "kind": "etf",
+   "weight_pct": 31.0868,
+   "stop": null,
+   "last": 28.13,
+   "ccy": "USD",
+   "shares": 4980,
+   "lot": 1
+  }
+ ],
+ "target_cash_pct": 23.3315,
+ "next_open_projection": {
+  "next_bar": "2026-12-14",
+  "sim_nav_at_close_hkd": 3529807.55,
+  "sim_nav_after_open_hkd": 3529807.55,
+  "history_identical": true,
+  "method": "V19's own engine run one session further on a copy of tonight's inputs: the added session opens at each instrument's last close with FX unchanged; the run is checked identical to tonight's on every bar up to the close",
+  "assumes": "next open = last close for every instrument; FX unchanged; every listing that traded in the last 5 sessions trades at its next open"
+ },
  "guards": {
   "max_gross": 0.999988,
   "min_cash_ccy": 0.0,
@@ -145,7 +257,7 @@
  "inputs": {
   "first_bar": "2015-05-04",
   "settled_close_cut": {
-   "last_settled_close": "2026-12-14",
+   "last_settled_close": "2026-12-15",
    "bars_dropped": []
   },
   "price_cache": {
@@ -241,6 +353,6 @@
    "same_open_tickers": true,
    "same_calendar": true
   },
-  "seconds": 18.9
+  "seconds": 23.2
  }
 }

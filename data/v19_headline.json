@@ -1,0 +1,21 @@
+{
+ "schema": "v19_headline/1",
+ "model": "V19-Cap30-Live",
+ "basis": "backtest on today's stock list",
+ "universe_names": 990,
+ "window": [
+  "2015-05-04",
+  "2026-12-11"
+ ],
+ "start_hkd": 200000.0,
+ "end_hkd": 3529807.55,
+ "cagr_pct": 28.06,
+ "max_dd_pct": -13.91,
+ "win_pct": 42.5,
+ "trades": 579,
+ "wins": 246,
+ "win_definition": "The share of V19's closed stock trades, 4 May 2015 to 11 Dec 2026, whose net return was above zero: everything a trade brought back (sale proceeds after fees, partial trims included) less everything it cost (purchases with fees, later adds included), in HKD. 246 of 579 trades, rounded to one decimal. The ETF and cash sleeves are not trades and are not counted; the 7 stock positions still open on 11 Dec are not counted.",
+ "source": "V19-Cap30-Live audit pack of 14 Dec 2026, exact HK$200,000 run to 11 Dec 2026. Growth a year (28.06%) and worst fall (-13.91%) are the pack's verified results. The win rate is that run's trade statistic, computed the way Antigravity's live models report computes it (its script is in the pack: closed trades with a return above zero, over all closed trades), recounted from that run's trade ledger: 246 wins in 579 closed trades. docs/v19_models.json, built from the same run on 14 Dec, carries the same 42.5%. The report's 15 Dec refresh reads 42.4% over 580 trades because it adds a stop on 15 Dec, after the audited run.",
+ "universe_note": "990 names: the price cache of the audited run, chosen in 2026 with today's winners in it, so the backtest is inflated by hindsight.",
+ "computed": "2026-12-15"
+}

@@ -12,7 +12,12 @@ What must stay true:
   * a warm night (35-day overlap fetch) gives the same curve as a cold build, across a split and a dividend;
   * the SEC cache asks again only when it must, and falls back to its copy, said out loud, when SEC cannot be asked;
   * the workflow keeps its shape: schedule, pins, cache, least privilege, one file committed with [skip ci], rebase before push;
-  * nothing under execution/ reads any of it; no machine path, address or chat-app link in what this adds.
+  * nothing under execution/ reads any of it; no machine path, address or chat-app link in what this adds;
+  * the market-filter variant: the rule is market_trend's (same indices, close < 100-day mean including the bar, bar for bar);
+    no new buy in a market judged below on its decision bar, not a bar early or late; exits never gated; a skipped candidate
+    leaves its slot to the next one; with every index above, the same curve; the original model's curve is the same with or
+    without it; a missing, stale or not-fresh index refuses the run; its files carry their own model; its log is add-only and is
+    written together with the original's, or neither is.
 
 Offline: urllib's opener fails the test; prices and filings are synthetic; every file goes to a temp dir.
 """
@@ -49,6 +54,7 @@ from forward import live_sim as LS               # noqa: E402
 from forward import rules as RU                  # noqa: E402
 from shadow_d3e1 import cache as C               # noqa: E402
 from shadow_d3e1 import check_curve as CK        # noqa: E402
+from shadow_d3e1 import market_filter as MF      # noqa: E402
 from shadow_d3e1 import run_shadow_curve as R    # noqa: E402
 
 UTC = dt.timezone.utc
@@ -493,7 +499,7 @@ def t10_forward_log_first_row():
         r = log["rows"][0]
         assert r == {"date": "2026-12-16", "ret": round(v["2026-12-16"] / v["2026-12-15"] - 1, 10), "nav_run": v["2026-12-16"],
                      "history_moved_pct": 0.0, "logged_utc": "2026-12-16T23:00:00Z", "run": "test-run"}, r
-        assert rep["forward_log"] == {"added": ["2026-12-16"], "rows": 1, "history_moved_pct": 0.0}
+        assert rep["forward_log"] == {"added": ["2026-12-16"], "rows": 1, "backfilled": [], "history_moved_pct": 0.0}
         assert CK.check_log(log) == [] and CK.check_log(log, head_log=None) == []
         before = (Path(d) / "log.json").read_bytes()
         R.write_log(log, Path(d) / "log2.json")
@@ -523,6 +529,10 @@ def t11_forward_log_appends_missed_dates_and_measures_history():
         assert log["rows"][3]["ret"] == round(v["2026-12-21"] / v["2026-12-18"] - 1, 10)      # Monday over Friday
         assert log["rows"][1]["ret"] == round(v["2026-12-17"] / v["2026-12-16"] - 1, 10)      # tonight's own 16 Dec value
         assert rep["forward_log"]["added"] == ["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22"]
+        # the missed nights' rows say so; tonight's own close (the newest) does not, nor the row logged on its own night
+        assert [r.get("backfilled") for r in log["rows"]] == [None, True, True, True, None]
+        assert rep["forward_log"]["backfilled"] == ["2026-12-17", "2026-12-18", "2026-12-21"]
+        assert '"run": "102", "backfilled": true}' in (Path(d) / "log.json").read_text(encoding="utf-8")
         assert CK.check_log(log, head_log={**log, "rows": [first]}) == []
         # the same night again: nothing new, the file is left as it is
         before = (Path(d) / "log.json").read_bytes()
@@ -570,6 +580,15 @@ def t12_forward_log_refuses_edits_and_duplicates():
     bad(lambda x: x["rows"].append(dict(x["rows"][-1], date="2026-12-19")), "weekend", against=None)
     bad(lambda x: x["rows"].insert(0, dict(x["rows"][0], date="2026-12-15")), "before forward_start", against=None)
     bad(lambda x: x["rows"][0].pop("run"), "exactly the keys", against=None)
+    bad(lambda x: x["rows"][0].__setitem__("note", "x"), "exactly the keys", against=None)
+    # backfilled (review L4): true exactly on the rows a run logged together with a later date; never dropped or added later
+    assert [r.get("backfilled") for r in head["rows"]] == [None, True, None]
+    bad(lambda x: x["rows"][1].pop("backfilled"), "not marked backfilled", against=None)
+    bad(lambda x: x["rows"][1].pop("backfilled"), "differs from the committed copy")
+    bad(lambda x: x["rows"][1].__setitem__("backfilled", False), "it is true or absent", against=None)
+    bad(lambda x: x["rows"][1].__setitem__("backfilled", 1), "it is true or absent", against=None)
+    bad(lambda x: x["rows"][0].__setitem__("backfilled", True), "no later date was logged in its run", against=None)
+    bad(lambda x: x["rows"][2].__setitem__("backfilled", True), "no later date was logged in its run", against=None)
     # the commit check reads the committed copy from git HEAD
     with tempfile.TemporaryDirectory(prefix="d3e1-git-") as g:
         git = lambda *a: __import__("subprocess").run(["git", "-c", "user.name=t", "-c", "user.email=", "-c", "core.autocrlf=false", *a],
@@ -592,7 +611,8 @@ def t12_forward_log_refuses_edits_and_duplicates():
             git("add", "data/log.json")
             git("commit", "-q", "-m", "log")
             longer = copy.deepcopy(head)
-            longer["rows"].append(dict(head["rows"][-1], date="2026-12-21", ret=0.001, nav_run=212000.0))
+            longer["rows"].append(dict(head["rows"][-1], date="2026-12-21", ret=0.001, nav_run=212000.0,
+                                       logged_utc="2026-12-21T23:00:00Z", run="next-night"))
             R.write_log(longer, logp)
             with contextlib.redirect_stdout(io.StringIO()):
                 assert CK.main(args) == 0                                 # one row added: fine
@@ -647,7 +667,7 @@ def t13_no_log_row_from_an_e1_off_run():
 
 
 def t8_offline_isolated_and_clean():
-    pat = re.compile(r"shadow_d3e1|d3e1_shadow_curve|d3e1_forward_log|d3e1-shadow", re.I)
+    pat = re.compile(r"shadow_d3e1|d3e1_shadow_curve|d3e1_forward_log|d3e1_mf_|d3e1-shadow", re.I)
     hits = []
     for root, _, files in os.walk(REPO / "execution"):
         for f in files:
@@ -695,15 +715,43 @@ def t9_the_workflow_keeps_its_shape():
     assert build_job.count("key: d3e1-shadow-${{ github.run_id }}-${{ github.run_attempt }}") == 2       # restore and save
     assert "--log \"$RUNNER_TEMP/out/d3e1_forward_log.json\" --log-from data/d3e1_forward_log.json" in build_job
     assert build_job.count("--log-git-path data/d3e1_forward_log.json") == 1 and "outputs:" not in build_job
-    # M1: main only, from main; a push race starts again from origin/main; only the two data files
-    assert "if: github.ref == 'refs/heads/main'" in commit_job and "ref: main" in commit_job
+    # M1: main only, from main; a push race starts again from origin/main; only the four data files
+    # L4: the commit job runs after a failed build job too (it re-checks everything itself), never when the run was cancelled
+    assert "if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}" in commit_job and "ref: main" in commit_job
     assert "git pull" not in commit_job and "rebase" not in commit_job.replace("rather than rebasing", "")
     loop = commit_job.split("for i in 1 2 3; do", 1)[1]
     assert loop.index("git fetch") < loop.index("git reset --quiet --hard origin/main") < loop.index("check_curve.py") < loop.index("git commit")
     assert "git push origin HEAD:refs/heads/main" in loop and "other files staged" in loop
     adds = re.findall(r"git add (.+)", w)
-    assert adds == ["data/d3e1_shadow_curve.json", "data/d3e1_forward_log.json"], adds
-    assert commit_job.count("--log-git-path data/d3e1_forward_log.json") == 2
+    assert adds == ["data/d3e1_shadow_curve.json", "data/d3e1_forward_log.json", "data/d3e1_mf_shadow_curve.json",
+                    "data/d3e1_mf_forward_log.json"], adds
+    assert commit_job.count("--log-git-path data/d3e1_forward_log.json") == 1
+    # the market-filter pair: the same run, its own checks with --variant mf
+    assert "--mf on --mf-out \"$RUNNER_TEMP/out/d3e1_mf_shadow_curve.json\"" in build_job
+    assert "--mf-log \"$RUNNER_TEMP/out/d3e1_mf_forward_log.json\" --mf-log-from data/d3e1_mf_forward_log.json" in build_job
+    assert "--mf-report \"$RUNNER_TEMP/out/report_mf.json\"" in build_job and build_job.count("run_shadow_curve.py") == 1
+    assert build_job.count("--variant mf") == 1 and commit_job.count("--variant mf") == 1
+    assert build_job.count("--log-git-path data/d3e1_mf_forward_log.json") == 1
+    assert commit_job.count("--log-git-path data/d3e1_mf_forward_log.json") == 1
+    assert commit_job.count("--report \"$RUNNER_TEMP/in/report_mf.json\"") == 1
+    # L4: each line is checked and copied on its own; a line that fails is left out and named, and the job then fails loudly
+    assert loop.count("check_curve.py") == 2 and "-e data/d3e1_mf_shadow_curve.json -e data/d3e1_mf_forward_log.json" in loop
+    b_chk, m_chk = loop.index("check_curve.py"), loop.rindex("check_curve.py")
+    b_cp, m_cp = loop.index("cp \"$RUNNER_TEMP/in/d3e1_shadow_curve.json\""), loop.index("cp \"$RUNNER_TEMP/in/d3e1_mf_shadow_curve.json\"")
+    assert b_chk < b_cp < loop.index('refused="$refused original-model"') < m_chk < m_cp < loop.index('refused="$refused market-filter"')
+    assert "--variant mf" in loop[m_chk - 200:m_cp] and "--variant mf" not in loop[b_chk - 200:b_cp]
+    assert "assert len(v)==1" in loop and loop.count("git commit") == 1 and " $ok)" in loop
+    tail = commit_job.rsplit("\n          done\n", 1)[1]
+    assert 'if [ -n "$refused" ]' in tail and "::error::not committed tonight:$refused" in tail and tail.rstrip().endswith("fi")
+    assert 'if [ -z "$pushed" ]' in tail
+    # L4: in the build job a refusal fails the run step (loud), and the check, summary and hand-over still run after it
+    run_step = build_job.split("id: run", 1)[1].split("- name:", 1)[0]
+    assert "continue-on-error" not in w and "|| true" not in run_step
+    for name in ("Check the curves, the reports and the forward logs", "Summary"):
+        assert "if: ${{ !cancelled() }}" in build_job.split("name: " + name, 1)[1].split("run:", 1)[0], name
+    assert "if: ${{ !cancelled() }}" in build_job.split("actions/upload-artifact@", 1)[1].split("path:", 1)[0]
+    check_step = build_job.split("name: Check the curves", 1)[1].split("- name:", 1)[0]
+    assert check_step.count("|| bad=1") == 2 and check_step.count("::error::") == 2 and "exit $bad" in check_step
     # M2: nothing the build job sets reaches the commit job's shell; as_of is read from the checked file
     assert "${{ needs." not in commit_job and "steps.run.outputs" not in w
     assert "as_of=$(python3 -I -c" in loop and loop.index("as_of=") < loop.index("git commit")
@@ -711,7 +759,513 @@ def t9_the_workflow_keeps_its_shape():
     assert 'git config user.name "signals-bot"' in commit_job
     assert re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", w) == ["actions" + "@" + "users.noreply.github.com"]
     assert "[skip ci]" in commit_job and "persist-credentials: false" in build_job
-    print("t9 workflow: Tue-Sat 02:30 UTC, pinned, cached per attempt, read-only build, main-only commit of the two data files OK")
+    print("t9 workflow: Tue-Sat 02:30 UTC, pinned, cached per attempt, read-only build, main-only commit of the four data files OK")
+
+
+# ------------------------------------------------------------------ the market-filter variant (mf)
+INDICES = ["^GSPC", "^HSI", "^N225", "^STOXX50E"]
+
+
+def index_bars(close):
+    """Index bars as Yahoo sends them: no dividends, no splits."""
+    c = np.asarray(close, dtype=float)
+    return pd.DataFrame({"Open": c, "High": c * 1.003, "Low": c * 0.997, "Close": c, "Dividends": 0.0, "Splits": 0.0,
+                         "AdjStep": 1.0}, index=DAYS[:len(c)])
+
+
+def rising(k=0):
+    """A steady uptrend with a small wiggle: always above its 100-day average once it has one."""
+    x = np.arange(len(DAYS))
+    return 1000.0 * (1 + 0.1 * k) * np.exp(0.0012 * x + 0.004 * np.sin(x / 7.0 + k))
+
+
+def dropping(on, k=0):
+    """rising(k) to the bar before `on`, then 20% lower on `on` and sliding: below its 100-day average from `on` to the end."""
+    c = rising(k).copy()
+    j = DAYS.get_loc(pd.Timestamp(on))
+    c[j:] = c[j - 1] * 0.8 * np.exp(-0.002 * np.arange(len(DAYS) - j))
+    return c
+
+
+def with_indices(over=None):
+    """The test prices plus the four indices, rising unless `over` gives a close array for a ticker."""
+    out = dict(PRICES)
+    for k, tk in enumerate(INDICES):
+        out[tk] = index_bars((over or {}).get(tk, rising(k)))
+    return out
+
+
+def build_mf(tmp, prices=None, variants=("d3e1", "mf"), fz=None, **kw):
+    kw.setdefault("bars_fn", fake_bars(prices if prices is not None else with_indices()))
+    kw.setdefault("sec_request", fake_sec())
+    kw.setdefault("agent", AGENT)
+    kw.setdefault("e1", "on")
+    kw.setdefault("workers", 2)
+    kw.setdefault("min_interval", 0.0)
+    kw.setdefault("log", lambda *a: None)
+    return R.build_all(fz or make_fz(), kw.pop("now", NOW), Path(tmp) / "cache", variants=variants,
+                       v19_path=Path(tmp) / "none.json", **kw)
+
+
+def sim_pair(tmp, prices, slots=None):
+    """(base result, mf result, index table): both simulations of one built run, with every trade, for the tests to read."""
+    fz = make_fz()
+    if slots is not None:
+        fz.settings["sim"]["slots"] = slots
+    build_mf(tmp, prices, fz=fz)                          # installs the data and E1, as the run does
+    s = fz.settings
+    cfg = dict(s["sim"], capital=200000.0, start="2015-05-04", end="2015-09-01", **s["arms"]["LIVE"])
+    table = MF.index_table(C.load_bars(Path(tmp) / "cache", INDICES))
+    return R._simulate("d3e1", cfg, None), R._simulate("mf", cfg, table), table
+
+
+def buys(res):
+    """Every filled buy: (ticker, market, signal day number, order run, fill day)."""
+    rows = pd.concat([res["trades"], res["open"]]).to_dict("records") if len(res["open"]) else res["trades"].to_dict("records")
+    return [(r_["ticker"], r_["market"], LS.dnum(r_["signal_date"]), r_["order_run"], r_["fill_date"]) for r_ in rows]
+
+
+def t14_the_rule_is_the_live_one():
+    import ast
+    src = (ENGINE / "market_trend.py").read_text(encoding="utf-8")
+    consts = {}
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                consts[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    assert {m: v[0] for m, v in consts["MARKETS"].items()} == MF.INDEX_OF
+    assert consts["SMA_DAYS"] == MF.SMA_DAYS == 100 and consts["MAX_BAR_AGE_WEEKDAYS"] == MF.MAX_BAR_AGE_WEEKDAYS
+    # below = close < the mean of the last 100 closes including itself; nothing before the 100th close
+    rng = np.random.default_rng(7)
+    c = pd.Series(1000 * np.exp(np.cumsum(rng.normal(0, 0.012, 400))), index=DAYS[:400])
+    f = MF.below_flags(c)
+    assert not f[:99].any() and f.dtype == bool
+    want = [bool(c.iloc[k] < c.iloc[k - 99:k + 1].mean()) for k in range(99, 400)]
+    assert list(f[99:]) == want and 0 < sum(want) < len(want)
+    # ... exactly what the live code computes for the shadow filter (engine/market_trend.trend_row), bar by bar
+    if "yfinance" not in sys.modules:
+        import types
+        sys.modules["yfinance"] = types.ModuleType("yfinance")     # data_fetch imports it; nothing here calls it
+    import market_trend as MT
+    for k in range(99, 400, 7):
+        day = DAYS[k]
+        started = dt.datetime(day.year, day.month, day.day, 23, 30, tzinfo=UTC)
+        row = MT.trend_row("US", c.iloc[:k + 1], started)
+        assert row["bar"] == day.date().isoformat() and row["below"] == bool(f[k]), (k, row, f[k])
+    # cleaning as market_trend._closes: NaN, zero and repeated days dropped, sorted
+    dirty = pd.DataFrame({"Close": [3.0, float("nan"), 0.0, 2.0, 2.5]},
+                         index=pd.to_datetime(["2015-01-05", "2015-01-02", "2015-01-06", "2015-01-07", "2015-01-07"]))
+    s = MF.index_closes(dirty)
+    assert list(s.index.strftime("%Y-%m-%d")) == ["2015-01-05", "2015-01-07"] and list(s) == [3.0, 2.5]
+    # the table the frozen lookup reads: the last index bar on or before the cutoff; nothing before the first bar, or no market
+    tab = MF.index_table({tk: index_bars(rising(k)) for k, tk in enumerate(INDICES)})
+    assert set(tab) == {"US", "HK", "JP", "EU"} and tab["US"][0].dtype == np.int64
+    tab["US"] = (tab["US"][0], np.zeros(len(tab["US"][0]), dtype=bool))
+    mon = LS.dnum("2015-06-15")
+    k = int(np.searchsorted(tab["US"][0], mon))
+    tab["US"][1][k - 1] = True                                    # Friday 12 June below, Monday 15 June not
+    assert LS.index_below(tab, "US", mon - 1) and LS.index_below(tab, "US", mon - 2)      # Sunday and Saturday read Friday
+    assert not LS.index_below(tab, "US", mon) and not LS.index_below(tab, "US", LS.dnum("2013-01-01"))
+    assert not LS.index_below(tab, "CRYPTO", mon)
+    print("t14 the filter is market_trend's rule: the same four indices, close < 100-day mean incl. the bar, bar for bar OK")
+
+
+def t15_no_new_buy_when_below_on_the_decision_bar():
+    drop = "2015-06-15"
+    prices = with_indices({"^GSPC": dropping(drop)})
+    seen = []
+    real_sim, real_below = R.ForwardSim, LS.index_below
+    now = {}
+
+    class Spy(real_sim):
+        def run(self, day, run):
+            now["at"] = (day, run)
+            return super().run(day, run)
+
+    def spy_below(idx, m, cutoff):
+        out = real_below(idx, m, cutoff)
+        seen.append((now.get("at"), m, cutoff, out))
+        return out
+
+    R.ForwardSim, LS.index_below = Spy, spy_below
+    try:
+        with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+            base, mf, table = sim_pair(d, prices)
+    finally:
+        R.ForwardSim, LS.index_below = real_sim, real_below
+    X = LS.dnum(drop)
+    # the right bar: the 23:35 run judges each market on that day's bar, the 09:00 run judges the US on the previous close
+    assert seen and all(c == (d_ - 1 if r == "0900" and m in ("US", "EU") else d_) for (d_, r), m, c, _ in seen)
+    assert {(r, m) for (_, r), m, _, _ in seen if r == "0900"} <= {("0900", "US"), ("0900", "HK")}
+    assert any(r == "2335" and c == X and m == "US" and out for (_, r), m, c, out in seen)       # the drop's own close is read
+    assert not any(m == "US" and out for (d_, r), m, c, out in seen if c < X)
+    # no new US buy decided on or after the drop's close; the original model does make some
+    b_us = [x for x in buys(base) if x[1] == "US" and x[2] >= X]
+    m_us = [x for x in buys(mf) if x[1] == "US" and x[2] >= X]
+    assert b_us and not m_us, (len(b_us), m_us)
+    assert all(not LS.index_below(table, x[1], x[2]) for x in buys(mf))
+    # not a bar early: up to and including the 09:00 run on the drop day (cutoff = the Friday before) the runs are the same
+    early = lambda res: sorted(x for x in buys(res) if x[2] < X)
+    assert early(base) == early(mf) and early(base)
+    skipped = sum(y.get(MF.SKIP_REASON, 0) for y in mf["skips"].values())
+    assert skipped > 0 and not any(MF.SKIP_REASON in y for y in base["skips"].values())
+    # other markets are not gated by the US index
+    assert [x for x in buys(mf) if x[1] != "US" and x[2] >= X]
+    print("t15 no new buy in a market judged below on its decision bar (23:35 same day, 09:00 US the previous close) OK")
+
+
+def t16_exits_are_never_gated():
+    drop = "2015-06-15"
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        base, mf, _ = sim_pair(d, with_indices({"^GSPC": dropping(drop)}))
+    X = LS.dnum(drop)
+    key = ["ticker", "fill_date"]
+    exits = ["exit_date", "reason", "exit_px", "exit_shares"]
+
+    def held_at_drop(res):
+        t = res["trades"]
+        t = t[t["fill_date"] < pd.Timestamp(drop)]
+        return t.sort_values(key).reset_index(drop=True)
+    hb, hm = held_at_drop(base), held_at_drop(mf)
+    assert len(hb) and hb[key + exits].equals(hm[key + exits])
+    sold_below = hm[(hm["market"] == "US") & (hm["exit_date"] > pd.Timestamp(drop))]
+    assert len(sold_below), "a US position bought before the drop must be sold while the index is below"
+    # nothing US is still held at the end by the filter run unless it was bought before the drop
+    if len(mf["open"]):
+        assert all(LS.dnum(x) < X for x in mf["open"][mf["open"]["market"] == "US"]["signal_date"])
+    print("t16 exits are never gated: positions held at the drop sell on the same day, reason and price as without the filter OK")
+
+
+def t17_a_skipped_candidate_frees_the_slot():
+    # one 23:35 run, one free slot, the list [US dip, US dip, JP dip], the US index below: the JP dip gets the slot
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        fz = make_fz()
+        build_mf(d, fz=fz)
+        s = fz.settings
+        cfg = dict(s["sim"], capital=200000.0, start="2015-05-04", end="2015-09-01", slots=1, **s["arms"]["LIVE"])
+        day = LS.dnum("2015-06-17")
+        at = lambda t: int(np.searchsorted(LS.DATA["tickers"][t]["dn"], day))
+        cards = [("E", "AAA", at("AAA")), ("E", "BBB", at("BBB")), ("E", "1111.T", at("1111.T"))]
+        assert all(LS.DATA["tickers"][t]["dn"][i] == day for _, t, i in cards)
+        all_days = np.arange(LS.dnum("2014-01-01"), LS.dnum("2016-01-01"), dtype=np.int64)
+        table = {"US": (all_days, np.ones(len(all_days), dtype=bool))}
+        for m in ("HK", "JP", "EU"):
+            table[m] = (all_days, np.zeros(len(all_days), dtype=bool))
+
+        def one_run(filtered):
+            with MF.installed(table):
+                sim = R.ForwardSim(MF.config(cfg, table) if filtered else cfg, fp=True)
+                sim.card_list = lambda d_, r_: list(cards)
+                sim.run(day, "2335")
+            return sim, {k: v for y in sim.skips.values() for k, v in y.items()}
+        base, sk_b = one_run(False)
+        mf, sk_m = one_run(True)
+    assert set(base.pend) == {"AAA"} and sk_b == {"no free slot": 2}
+    assert set(mf.pend) == {"1111.T"} and sk_m == {MF.SKIP_REASON: 2}, (set(mf.pend), sk_m)
+    assert not mf.pos and mf.slots == 1 and MF.SMA_DAYS not in LS._IDXS
+    # over a whole run with two slots and the US index below throughout: no US buy, and more buys elsewhere than without it
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        base_r, mf_r, _ = sim_pair(d, with_indices({"^GSPC": dropping("2015-03-02")}), slots=2)
+    bb, bm = buys(base_r), buys(mf_r)
+    assert [x for x in bb if x[1] == "US"] and not [x for x in bm if x[1] == "US"]
+    assert len([x for x in bm if x[1] != "US"]) > len([x for x in bb if x[1] != "US"])
+    print("t17 a skipped candidate takes no slot: the next candidate on the list gets it; over a run, more buys elsewhere OK")
+
+
+def t18_same_run_same_days_and_nothing_else_changes():
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        out = build_mf(d)                                          # every index above its average: the filter never fires
+        (doc, rep), (mdoc, mrep) = out["d3e1"], out["mf"]
+        assert mdoc["series"] == doc["series"] and mrep["market_filter"]["candidates_skipped"] == 0
+        alone, rep_alone = R.build(make_fz(), NOW, Path(d) / "cache", bars_fn=fake_bars(with_indices()), sec_request=fake_sec(),
+                                   agent=AGENT, e1="on", workers=2, min_interval=0.0, log=lambda *a: None, v19_path=Path(d) / "none.json")
+        assert alone == doc                                         # the original model's curve does not depend on the filter run
+        assert "market_filter" not in rep_alone and "variant" not in rep_alone and rep_alone["settings"]["kill"] == "off"
+        assert MF.SMA_DAYS not in LS._IDXS                         # the table is taken back after the run
+        assert FZ.verify() == FZ.MANIFEST_SHA256
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        out = build_mf(d, with_indices({"^HSI": dropping("2015-06-15", 1), "^N225": dropping("2015-07-01", 2)}))
+        (doc, rep), (mdoc, mrep) = out["d3e1"], out["mf"]
+        assert [x for x, _ in mdoc["series"]] == [x for x, _ in doc["series"]] and mdoc["series"] != doc["series"]
+        assert mdoc["as_of_bar"] == doc["as_of_bar"] and mdoc["start_date"] == doc["start_date"]
+        assert mrep["settings"] == dict(rep["settings"], kill="mkt100+off", market_filter=mrep["settings"]["market_filter"])
+        assert mrep["e1"] == rep["e1"] and mrep["data"] == rep["data"] and mrep["start_date"] == rep["start_date"]
+        mfi = mrep["market_filter"]
+        assert mfi["ran"] == "yes" and mfi["kill"] == "mkt100+off" and mfi["candidates_skipped"] > 0
+        assert {m: x["index"] for m, x in mfi["indices"].items()} == MF.INDEX_OF
+        assert mfi["indices"]["HK"]["below"] and mfi["indices"]["JP"]["below"] and not mfi["indices"]["US"]["below"]
+        assert mrep["result"]["buys_filled"] < rep["result"]["buys_filled"]
+        assert mrep["result"]["skips"][MF.SKIP_REASON] == mfi["candidates_skipped"]
+    print("t18 one run, the same days; all indices above -> the same curve; the original model's curve is the same with or without it OK")
+
+
+def mf_only_refused(out, alone_doc=None):
+    """The filter's refusal from build_all's result, after checking the original model's line was built anyway (review L4)."""
+    (doc, rep), (mdoc, mrep) = out["d3e1"], out["mf"]
+    assert doc is not None and rep["refused"] is None and CK.check_report(rep) == []
+    assert alone_doc is None or doc == alone_doc
+    assert mdoc is None and mrep["variant"] == "mf" and mrep["refused"].startswith("the original model with the market filter: ")
+    assert CK.check_report(mrep, variant="mf")                      # its report can never pass the commit check
+    return mrep["refused"]
+
+
+def t19_index_data_gates():
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        p = with_indices()
+        del p["^N225"]
+        calls = []
+        alone, _ = R.build(make_fz(), NOW, Path(d) / "cache2", bars_fn=fake_bars(p, calls=calls), sec_request=fake_sec(), agent=AGENT,
+                           e1="on", workers=2, min_interval=0.0, log=lambda *a: None, v19_path=Path(d) / "none.json")
+        assert not set(INDICES) & {t for t, _ in calls}            # the original model alone never asks for an index
+        out = build_mf(d, p)
+        why = mf_only_refused(out, alone)                          # a missing index refuses the filter's line, never the other
+        assert "market filter cannot run: no bars for the JP index ^N225" in why, why
+        assert out["mf"][1]["market_filter"]["ran"] == "no" and "result" not in out["mf"][1]
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        why = mf_only_refused(build_mf(d, bars_fn=fake_bars(with_indices(), end_early=(["^STOXX50E"], "2015-08-20"))))
+        assert "stale index: the newest ^STOXX50E bar (2015-08-20) is 8 weekdays before 2015-09-01" in why, why
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        late = with_indices()
+        late["^HSI"] = late["^HSI"][late["^HSI"].index >= pd.Timestamp("2015-01-05")]
+        why = mf_only_refused(build_mf(d, late))
+        assert re.search(r"\^HSI has 86 bars on or before 2015-05-04, 100 needed", why), why
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        build_mf(d, now=when(2015, 8, 14))                         # a first night caches the indices
+        why = mf_only_refused(build_mf(d, bars_fn=fake_bars(with_indices(), gone=("^GSPC",))))
+        assert "no fresh bars for the US index ^GSPC" in why, why
+        # a failed index download is the filter's own problem: it does not count against the original model's download gate
+        out = build_mf(d, bars_fn=fake_bars(with_indices(), broken=("^GSPC",)))
+        why = mf_only_refused(out)
+        assert "no fresh bars for the US index ^GSPC (fetch failed: HTTP 500)" in why, why
+        assert "^GSPC" in out["d3e1"][1]["data"]["download_failures"]
+        # a problem both share still refuses both: a failed download of a listed name
+        why = refused(lambda: build_mf(d, bars_fn=fake_bars(with_indices(), broken=("AAA",))))
+        assert "downloads failed" in why, why
+        out = build_mf(d, bars_fn=fake_bars(with_indices(), broken=tuple(NAMES + INDICES)), offline=True, now=when(2015, 8, 14))
+        assert out["mf"][1]["market_filter"]["ran"] == "yes"       # offline reads the cached indices
+    # the filter's simulation or curve failing refuses that line only; the original model's still stands
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        real = R._simulate
+
+        def broken_mf(v, cfg, table):
+            if v == "mf":
+                raise R.Refused("the simulator did not take the filter as set (test)")
+            return real(v, cfg, table)
+        R._simulate = broken_mf
+        try:
+            why = mf_only_refused(build_mf(d))
+        finally:
+            R._simulate = real
+        assert "did not take the filter as set (test)" in why
+    print("t19 a missing, stale, late-starting or not-fresh index, or a failed filter run, refuses the filter's line only OK")
+
+
+def t20_mf_files_schema_and_publish_rules():
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        out = build_mf(d)
+        doc, rep = out["d3e1"]
+        mdoc, mrep = out["mf"]
+        assert tuple(mdoc) == CK.KEYS and mdoc["schema"] == "model_curve/1"
+        assert mdoc["model"] == CK.MF_MODEL == "D3+E1 with tie-break A and the 100-day market filter (original model with market filter)"
+        assert "100-day market filter" in mdoc["engine"] and mdoc["engine"].startswith(R.ENGINE_TEXT)
+        assert CK.check_doc(mdoc, model=CK.MF_MODEL) == [] and any("model is" in q for q in CK.check_doc(mdoc))
+        assert CK.check_report(mrep, variant="mf") == [] and CK.check_report(rep) == []
+        assert any("'mf' run's, not the 'd3e1'" in q for q in CK.check_report(mrep))
+        assert any("'d3e1' run's, not the 'mf'" in q for q in CK.check_report(rep, variant="mf"))
+        assert any("market filter did not run" in q for q in CK.check_report(dict(mrep, market_filter={"ran": None}), variant="mf"))
+        # the checker's command line takes --variant mf
+        t = Path(d)
+        R.write_doc(mdoc, t / "mf.json")
+        R.write_json(mrep, t / "mf_rep.json")
+        R.write_json(rep, t / "rep.json")
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            assert CK.main([str(t / "mf.json"), "--variant", "mf", "--report", str(t / "mf_rep.json"), "--today", "2015-09-02"]) == 0
+            assert CK.main([str(t / "mf.json"), "--report", str(t / "mf_rep.json"), "--today", "2015-09-02"]) == 1
+            assert CK.main([str(t / "mf.json"), "--variant", "mf", "--report", str(t / "rep.json"), "--today", "2015-09-02"]) == 1
+        assert o.getvalue().count("PROBLEM") >= 3
+        # E1 off: labelled, kept from the data file
+        off = build_mf(d, e1="off")
+        odoc, orep = off["mf"]
+        assert odoc["model"] == R.MF_E1_OFF_MODEL and "E1 switched off." in odoc["engine"]
+        assert any("model is" in q for q in R.publish_problems(odoc, orep, R.CANONICAL_MF_OUT, False, NOW, variant="mf"))
+        assert R.publish_problems(odoc, orep, t / "local_mf.json", False, NOW, variant="mf") == []
+        # a curve never goes to the other model's data file, published or not
+        for dd, rr, o_, v in ((doc, rep, R.CANONICAL_MF_OUT, "d3e1"), (mdoc, mrep, R.CANONICAL_OUT, "mf")):
+            assert any("another model's data file" in q for q in R.publish_problems(dd, rr, o_, False, NOW, variant=v))
+    # the command line: the filter's file beside the original's; an E1-off run refuses when either target is a data file
+    assert R.mf_twin(R.CANONICAL_OUT, R.CANONICAL_OUT, R.CANONICAL_MF_OUT) == R.CANONICAL_MF_OUT
+    assert R.mf_twin(R.FORWARD_LOG, R.FORWARD_LOG, R.MF_FORWARD_LOG) == R.MF_FORWARD_LOG
+    assert R.mf_twin(Path("x") / "d3e1_forward_log.json", R.FORWARD_LOG, R.MF_FORWARD_LOG) == Path("x") / "d3e1_mf_forward_log.json"
+    assert R.mf_twin(Path("x") / "report.json", R.CANONICAL_OUT, R.CANONICAL_MF_OUT) == Path("x") / "report_mf.json"
+    before = {p: (p.read_bytes() if p.exists() else None) for p in (R.CANONICAL_OUT, R.CANONICAL_MF_OUT, R.FORWARD_LOG, R.MF_FORWARD_LOG)}
+    saved = os.environ.pop("SEC_USER_AGENT", None)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            assert R.main(["--e1", "off", "--out", os.path.join(tempfile.gettempdir(), "x.json"),
+                           "--mf-out", str(R.CANONICAL_MF_OUT)]) == 2
+            assert R.main(["--e1", "off", "--mf", "on", "--publish", "--out", os.devnull]) == 2
+        assert o.getvalue().count("REFUSED") == 2
+    finally:
+        if saved is not None:
+            os.environ["SEC_USER_AGENT"] = saved
+    assert {p: (p.read_bytes() if p.exists() else None) for p in before} == before
+    print("t20 the filter's curve: model_curve/1 with its own model; checker --variant mf; E1 off labelled and refused OK")
+
+
+def mf_curve_doc(last, bump=None):
+    d = curve_doc(last, bump)
+    for pt in d["series"][1:]:
+        pt[1] = round(pt[1] * 0.97, 2)
+    return dict(d, model=CK.MF_MODEL, engine=R.ENGINE_TEXT + R.MF_ENGINE_TEXT)
+
+
+def mf_ok_report(end, ran="yes"):
+    return dict(ok_report(end, ran), variant="mf", market_filter={"ran": "yes"})
+
+
+def finish_both(tmp, docs, reps, publish=True, run="test-run"):
+    t = Path(tmp)
+    items = [{"variant": "d3e1", "doc": docs[0], "report": reps[0], "out": t / "curve.json", "report_path": t / "report.json",
+              "log_out": t / "log.json", "log_from": t / "log.json"},
+             {"variant": "mf", "doc": docs[1], "report": reps[1], "out": t / "curve_mf.json", "report_path": t / "report_mf.json",
+              "log_out": t / "log_mf.json", "log_from": t / "log_mf.json"}]
+    with contextlib.redirect_stdout(io.StringIO()):
+        return R.finish_all(items, publish, night(docs[0]["as_of_bar"]), run=run)
+
+
+def t21_mf_forward_log_is_add_only_and_written_with_the_other():
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        t = Path(d)
+        assert finish_both(d, (curve_doc("2026-12-16"), mf_curve_doc("2026-12-16")), (ok_report("2026-12-16"), mf_ok_report("2026-12-16"))) == 0
+        log, mlog = CK.load_strict(str(t / "log.json")), CK.load_strict(str(t / "log_mf.json"))
+        assert log["model"] == CK.CANONICAL_MODEL and mlog["model"] == CK.MF_MODEL and mlog["schema"] == "forward_log/1"
+        assert mlog["forward_start"] == "2026-12-16" and mlog["method"] == CK.LOG_METHOD and len(mlog["rows"]) == 1
+        v = dict(mf_curve_doc("2026-12-16")["series"])
+        assert mlog["rows"][0]["ret"] == round(v["2026-12-16"] / v["2026-12-15"] - 1, 10) and mlog["rows"][0] != log["rows"][0]
+        assert CK.check_log(mlog, model=CK.MF_MODEL) == [] and any("log model is" in q for q in CK.check_log(mlog))
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert CK.main([str(t / "curve_mf.json"), "--variant", "mf", "--log", str(t / "log_mf.json"), "--today", "2026-12-17"]) == 0
+            assert CK.main([str(t / "curve_mf.json"), "--log", str(t / "log_mf.json"), "--today", "2026-12-17", "--any-model"]) == 0
+        snap = {p.name: p.read_bytes() for p in t.iterdir()}
+        # review L4: the filter's line refused (its report lacks a fresh filter run) -> the original model's files are still
+        # written; the filter's are left as they were; the run reports the refusal (exit 2) and the filter's report says why
+        bad = dict(mf_ok_report("2026-12-18"), market_filter={"ran": None})
+        assert finish_both(d, (curve_doc("2026-12-18"), mf_curve_doc("2026-12-18")), (ok_report("2026-12-18"), bad)) == 2
+        for name in ("curve_mf.json", "log_mf.json"):
+            assert (t / name).read_bytes() == snap[name], name
+        assert (t / "curve.json").read_bytes() != snap["curve.json"]
+        assert [r["date"] for r in CK.load_strict(str(t / "log.json"))["rows"]] == ["2026-12-16", "2026-12-17", "2026-12-18"]
+        r_, rm_ = CK.load_strict(str(t / "report.json")), CK.load_strict(str(t / "report_mf.json"))
+        assert r_["refused"] is None and r_["forward_log"]["added"] == ["2026-12-17", "2026-12-18"]
+        assert rm_["refused"].startswith("the original model with the market filter: ") and "market filter did not run" in rm_["refused"]
+        # the next night both pass: the filter's log catches up the refused night's dates, marked back-filled
+        assert finish_both(d, (curve_doc("2026-12-21"), mf_curve_doc("2026-12-21")), (ok_report("2026-12-21"), mf_ok_report("2026-12-21"))) == 0
+        ml = CK.load_strict(str(t / "log_mf.json"))
+        assert [(r["date"], r.get("backfilled")) for r in ml["rows"]] == [("2026-12-16", None), ("2026-12-17", True),
+                                                                          ("2026-12-18", True), ("2026-12-21", None)]
+        bl = CK.load_strict(str(t / "log.json"))
+        assert [(r["date"], r.get("backfilled")) for r in bl["rows"]][-2:] == [("2026-12-18", None), ("2026-12-21", None)]
+        assert CK.check_log(ml, head_log=mlog, model=CK.MF_MODEL) == [] and CK.check_log(bl, head_log=log) == []
+        # and the other way round: the original model's line refused (a run at another capital), the filter's written
+        snap = {p.name: p.read_bytes() for p in t.iterdir()}
+        assert finish_both(d, (curve_doc("2026-12-22"), mf_curve_doc("2026-12-22")),
+                           (dict(ok_report("2026-12-22"), capital_hkd=222000), mf_ok_report("2026-12-22"))) == 2
+        assert (t / "curve.json").read_bytes() == snap["curve.json"] and (t / "log.json").read_bytes() == snap["log.json"]
+        assert CK.load_strict(str(t / "log_mf.json"))["rows"][-1]["date"] == "2026-12-22"
+        assert "only the 2015-05-04 start at HK$200,000" in CK.load_strict(str(t / "report.json"))["refused"]
+        # a line whose build was refused (doc None) gets only its report
+        assert finish_both(d, (curve_doc("2026-12-23"), None),
+                           (ok_report("2026-12-23"), dict(mf_ok_report("2026-12-23"), refused="the original model with the market filter: x"))) == 2
+        assert CK.load_strict(str(t / "log_mf.json"))["rows"][-1]["date"] == "2026-12-22"
+        assert CK.load_strict(str(t / "report_mf.json"))["refused"] == "the original model with the market filter: x"
+        assert [r["date"] for r in CK.load_strict(str(t / "log.json"))["rows"]][-2:] == ["2026-12-22", "2026-12-23"]
+        # an edited committed row: the runner extends whatever it reads; the add-only check against the committed copy (the
+        # commit job's) refuses it
+        edited = copy.deepcopy(ml)
+        edited["rows"][0]["ret"] += 1e-9
+        R.write_log(edited, t / "log_mf.json")
+        assert finish_both(d, (curve_doc("2026-12-24"), mf_curve_doc("2026-12-24")), (ok_report("2026-12-24"), mf_ok_report("2026-12-24"))) == 0
+        grown = CK.load_strict(str(t / "log_mf.json"))
+        assert any("differs from the committed copy" in q for q in CK.check_log(grown, head_log=ml, model=CK.MF_MODEL))
+        # the wrong model's report or curve never reaches a log, and no line writes the other's log
+        for dd, rr, v_ in ((mf_curve_doc("2026-12-17"), mf_ok_report("2026-12-17"), "d3e1"),
+                           (curve_doc("2026-12-17"), ok_report("2026-12-17"), "mf"),
+                           (mf_curve_doc("2026-12-17"), ok_report("2026-12-17"), "mf")):
+            try:
+                R.update_forward_log(None, dd, rr, night("2026-12-17"), "x", variant=v_)
+                raise AssertionError("must refuse")
+            except R.Refused:
+                pass
+        try:
+            R.update_forward_log(None, mf_curve_doc("2026-12-17"), mf_ok_report("2026-12-17", ran="off"), night("2026-12-17"), "x", variant="mf")
+            raise AssertionError("must refuse")
+        except R.Refused as e:
+            assert "E1 did not run" in str(e)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert R.finish(mf_curve_doc("2026-12-17"), mf_ok_report("2026-12-17"), t / "z.json", t / "zr.json", True,
+                            night("2026-12-17"), log_out=R.FORWARD_LOG, log_from=t / "log_mf.json", run="x", variant="mf") == 2
+    print("t21 the filter's forward log: its own model, add-only; each line written on its own checks, a refused one never blocks the other OK")
+
+
+def t22_backfilled_rows_on_the_filter_logs_first_run():
+    # the filter's line ships after 16 Dec: the original log already has its nightly rows; the filter's first run back-fills
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        t = Path(d)
+        for day in ("2026-12-16", "2026-12-17", "2026-12-18"):
+            assert finish(d, curve_doc(day), ok_report(day), run="n" + day[-2:]) == 0
+        assert finish_both(d, (curve_doc("2026-12-22"), mf_curve_doc("2026-12-22")),
+                           (ok_report("2026-12-22"), mf_ok_report("2026-12-22")), run="ship") == 0
+        ml = CK.load_strict(str(t / "log_mf.json"))
+        assert [r["date"] for r in ml["rows"]] == ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22"]
+        assert [r.get("backfilled") for r in ml["rows"]] == [True, True, True, True, None]
+        assert all(r["run"] == "ship" and r["history_moved_pct"] == 0.0 for r in ml["rows"])
+        bl = CK.load_strict(str(t / "log.json"))
+        assert [r.get("backfilled") for r in bl["rows"]] == [None, None, None, True, None]      # 21 Dec missed, then 22 Dec
+        assert CK.load_strict(str(t / "report_mf.json"))["forward_log"]["backfilled"] == ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21"]
+        assert CK.check_log(ml, model=CK.MF_MODEL) == [] and CK.check_log(bl) == []
+        # the flag is part of the row: the next night keeps it (add-only), and the commit check refuses dropping it
+        assert finish_both(d, (curve_doc("2026-12-23"), mf_curve_doc("2026-12-23")),
+                           (ok_report("2026-12-23"), mf_ok_report("2026-12-23")), run="next") == 0
+        ml2 = CK.load_strict(str(t / "log_mf.json"))
+        assert ml2["rows"][:5] == ml["rows"] and "backfilled" not in ml2["rows"][5]
+        assert CK.check_log(ml2, head_log=ml, model=CK.MF_MODEL) == []
+        dropped = copy.deepcopy(ml2)
+        dropped["rows"][2].pop("backfilled")
+        p = CK.check_log(dropped, head_log=ml, model=CK.MF_MODEL)
+        assert any("differs from the committed copy" in q for q in p) and any("not marked backfilled" in q for q in p)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert CK.main([str(t / "curve_mf.json"), "--variant", "mf", "--log", str(t / "log_mf.json"), "--today", "2026-12-24"]) == 0
+    print("t22 rows a night appends for earlier dates (the filter log's first run, missed nights) carry backfilled: true, kept add-only OK")
+
+
+def t23_the_command_line_writes_the_line_that_passed():
+    # main(): the filter's line refused by the build -> the original model's local files are written, the run exits 2
+    with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
+        t = Path(d)
+        doc, rep = build_mf(d, variants=("d3e1",), e1="off")["d3e1"]
+        mrep = dict(R._variant_report(rep, "mf"), refused="the original model with the market filter: the market filter cannot run: x")
+        real = R.build_all
+        R.build_all = lambda *a, **k: {"d3e1": (doc, rep), "mf": (None, mrep)}
+        saved = os.environ.pop("SEC_USER_AGENT", None)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as o:
+                code = R.main(["--e1", "off", "--cache-dir", str(t), "--out", str(t / "c.json"), "--report", str(t / "r.json"),
+                               "--log", str(t / "d3e1_forward_log.json")])
+        finally:
+            R.build_all = real
+            if saved is not None:
+                os.environ["SEC_USER_AGENT"] = saved
+        assert code == 2, o.getvalue()
+        assert (t / "c.json").exists() and not (t / "c_mf.json").exists()
+        assert CK.load_strict(str(t / "r.json"))["refused"] is None
+        assert "market filter cannot run: x" in CK.load_strict(str(t / "r_mf.json"))["refused"]
+        out = o.getvalue()
+        assert "WROTE %s" % (t / "c.json") in out and "REFUSED: the original model with the market filter" in out
+        assert "FAILED: the original model with the market filter refused" in out
+        assert not (t / "d3e1_forward_log.json").exists() and not (t / "d3e1_mf_forward_log.json").exists()
+    print("t23 the command line writes the line that passed and exits 2 for the one refused OK")
 
 
 if __name__ == "__main__":
@@ -729,4 +1283,14 @@ if __name__ == "__main__":
         t11_forward_log_appends_missed_dates_and_measures_history()
         t12_forward_log_refuses_edits_and_duplicates()
         t13_no_log_row_from_an_e1_off_run()
+        t14_the_rule_is_the_live_one()
+        t15_no_new_buy_when_below_on_the_decision_bar()
+        t16_exits_are_never_gated()
+        t17_a_skipped_candidate_frees_the_slot()
+        t18_same_run_same_days_and_nothing_else_changes()
+        t19_index_data_gates()
+        t20_mf_files_schema_and_publish_rules()
+        t21_mf_forward_log_is_add_only_and_written_with_the_other()
+        t22_backfilled_rows_on_the_filter_logs_first_run()
+        t23_the_command_line_writes_the_line_that_passed()
     print("ALL D3+E1 SHADOW CURVE TESTS PASS")

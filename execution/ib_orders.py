@@ -676,6 +676,75 @@ def place(conid, action, qty, order_type="MKT", limit_price=None, tif="DAY",
     return {"order_id": order_id, "coid": coid, "replies": replies, "raw": resp}
 
 
+# ------------------------------------------------------------- what-if ----
+# IB's order PREVIEW: POST iserver/account/<acct>/orders/whatif returns the
+# commission, the margin and equity effect and IB's own warning or refusal
+# ("not permitted to trade this product", a missing permission) for an order
+# WITHOUT submitting it. The V19 dry run asks it about each planned BUY, so the
+# owner sees IB's verdict on an ETF before V19 ever trades one.
+WHATIF_SUFFIX = "/orders/whatif"
+
+
+def whatif(conid, action, qty, order_type="LMT", limit_price=None, tif="DAY", acct=None):
+    """IB's what-if answer for ONE order, which is NOT placed.
+
+    It cannot place one by construction: the one request it makes is a POST to
+    .../orders/whatif (checked before sending), it never answers a reply
+    question (iserver/reply is what turns a question into an order), it sends
+    no cOID and writes nothing to the orders ledger - earmark's pocket reads
+    that ledger as orders IB accepted. Returns a small dict of IB's answer;
+    RAISES OrderError on a failed request, like every other call here."""
+    acct = acct or ib_web.account_id()
+    ib_web.remember_account(acct)
+    action = normalise_side(action)
+    if action not in ("BUY", "SELL"):
+        raise OrderError("bad side %r" % action)
+    if not qty or qty <= 0:
+        raise OrderError("bad quantity %r" % qty)
+    order = {"conid": int(conid), "orderType": order_type, "side": action,
+             "quantity": float(qty), "tif": tif}
+    if str(order_type).upper() in ("LMT", "LIMIT"):
+        if not limit_price:
+            raise OrderError("limit order without a price")
+        order["price"] = float(limit_price)
+    path = "iserver/account/%s%s" % (acct, WHATIF_SUFFIX)
+    if not path.endswith(WHATIF_SUFFIX) or "/reply" in path:
+        raise OrderError("what-if path %r is not the preview endpoint" % path)
+    return whatif_summary(_post(path, {"orders": [order]}))
+
+
+def whatif_summary(resp):
+    """The parts of a what-if answer worth publishing, redacted, as text.
+
+    IB's documented shape is {"amount": {"amount", "commission", "total"},
+    "equity"/"initial"/"maintenance": {"current", "change", "after"}, "warn",
+    "error"}. A list of question dicts (an order-reply prompt) is NOT answered:
+    it is reported as the error, and nothing else is sent."""
+    def s(v):
+        return ib_web.redact("" if v is None else str(v))[:200]
+    if isinstance(resp, list):
+        first = resp[0] if resp and isinstance(resp[0], dict) else {}
+        if first.get("id") and first.get("message") is not None:
+            return {"ok": False, "error": "IB asked a question instead of previewing: "
+                    + s("; ".join(str(m) for m in (first.get("message") or [])))}
+        resp = first
+    if not isinstance(resp, dict):
+        return {"ok": False, "error": "unexpected what-if answer: " + s(resp)}
+    amt = resp.get("amount") if isinstance(resp.get("amount"), dict) else {}
+    out = {"ok": not resp.get("error"),
+           "amount": s(amt.get("amount")), "commission": s(amt.get("commission")),
+           "total": s(amt.get("total"))}
+    for k in ("equity", "initial", "maintenance"):
+        v = resp.get(k)
+        if isinstance(v, dict):
+            out[k + "_after"] = s(v.get("after"))
+    if resp.get("warn"):
+        out["warn"] = s(resp.get("warn"))
+    if resp.get("error"):
+        out["error"] = s(resp.get("error"))
+    return out
+
+
 def _error_text(resp):
     """IB's refusal message from a submit or reply response, or ''."""
     if isinstance(resp, dict):

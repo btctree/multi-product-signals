@@ -337,6 +337,53 @@ line; both are live since 2026-11-17.
    `daily_signal.py` for the digest line). **A live mode is not built** -
    actually skipping orders needs the owner's approval after the shadow record
    has been read; any other value, `"live"` included, runs as shadow.
+
+   **The trading model - `LIVE_MODEL` (build of 2026-12-15, ships OFF)**. The
+   owner approved V19-Cap30-Live to replace D3+E1 (transition option A: the
+   first V19 run sells what V19 does not hold and buys its book). Code flags in
+   `ib_bot.py` - ONE switch: the digest reads the model the last trading run
+   published (`bot_state.json` `config.live_model`):
+   - `LIVE_MODEL = "D3E1"` (default): every D3+E1 rule exactly as above. With
+     `V19_PLAN = "shadow"` each run also works out, AFTER every D3+E1 order
+     of the run (so none of its reads can change an entry), from the positions,
+     working orders and cash claims as they stood before the exits and entries,
+     the V19 plan it WOULD send (`execution/v19_adapter.plan_v19`
+     on `data/v19_target_book.json`, from this run's own reads: bot-managed
+     holdings only, IB quotes, FX, trading NAV = managed holdings + the free
+     cash the entry sizing uses + working V19 buys, the working orders and the
+     market clock's settled US close), logs it (`V19 dry run (NOT traded ...)`),
+     and after the D3+E1 entries asks IB's what-if preview
+     (`iserver/account/<acct>/orders/whatif`, which places nothing) about every
+     V19 instrument, once a day each, publishes it as `bot_state.json`
+     `"v19"` (`mode: "plan"`) and **sends nothing for it**. The digest shows it
+     as "V19 dry run - not traded". `V19_PLAN = "off"` silences it.
+   - `LIVE_MODEL = "V19"` (a separate one-line commit, only on the owner's
+     go): no D3+E1 exit or entry. **V19 places orders at the 23:35 UTC run
+     only** (every DAY order then expires before the next evening run); the
+     10:00/12:00 London catch-ups in V19 mode check stops and sell only, then
+     publish. V19 manages only the bot's OWN shares (its stamped fills, or an
+     adopt.json holding) - never shares the owner bought by hand - and never
+     buys back a name sold from the phone until the book exits and re-enters
+     it. When the plan is refused or the book is stale it checks each
+     holding's stop (V19's, else the stored D3+E1 stop) on the settled close
+     and sells only. The plan goes through the order path above:
+     sells first, market at the next open; buys as DAY limits at the quote x
+     1.005 on lots and ticks, behind the 10% guard (IB's quote against the book's close) and the one-pass
+     funding clamp, under the stamped-HKD-pocket rule; the open-order guard
+     (a symbol with a working order is never ordered again, so two runs a day
+     never duplicate); no HK$50k cap, but no order above its planned value x
+     1.01. 3042.HK and 3046.HK may be bought (HKEX lot 100), every other crypto
+     never. SGOV parking off; the market-filter and timed kill-switch shadows
+     tag nothing. A stale book (decided before the settled US close) buys
+     nothing and sells only stocks at or below the last book's stop; a missing
+     book falls back to the last good book kept in `state.json` `_v19_book`.
+     A V19 buy is recorded `"model": "V19"` in `state.json` once it FILLS.
+     The dry run asks IB's what-if for every V19 instrument (TBF, USDU,
+     3042.HK, 3046.HK, the stocks) after the D3+E1 entries, once a day each.
+   - **Rollback**: `LIVE_MODEL = "D3E1"` again. With `V19_UNWIND_ON_ROLLBACK =
+     True` (default) the next run sells every holding a V19 run bought, market
+     at the next open, so D3+E1 restarts from a clean book. Any value of
+     `LIVE_MODEL` but exactly `"V19"` runs D3+E1 and sends no V19 order.
 5. Saves state; disconnects. A live run that dies on an exception still saves
    `state.json` before the error propagates (logged `!! run aborted`), so an
    order already sent keeps its map entry and stops; it publishes nothing.
@@ -496,6 +543,8 @@ rebuild the VM from it.
 | Own-HKD funding (2026-10-26) | code: `OWN_BASE_FUND = False` in `ib_bot.py` | HKD is never a funding source again |
 | SGOV shadow log (2026-10-26) | code: `PARK_MODE = "off"` | the log line stops; nothing else changes |
 | Market filter shadow log (live 2026-10-27) | code: `MARKET_FILTER = "off"` in `ib_bot.py` (and `daily_signal.py`) | no filter log lines, History tags or new record rows; the page hides the strip once a live run publishes `mode: "off"`. Orders were never affected, so nothing else changes |
+| V19 as the live model (switch commit, owner's go) | code: `LIVE_MODEL = "D3E1"` in `ib_bot.py` (the digest follows `config.live_model`) | D3+E1 trades again; with `V19_UNWIND_ON_ROLLBACK = True` the next run sells every V19-bought holding at the next open |
+| V19 dry run (2026-12-15) | code: `V19_PLAN = "off"` in `ib_bot.py` | no plan, no what-if, `"v19"` published as `mode: "off"`; D3+E1 orders were never affected |
 | Momentum tie-break (2026-10-27) | no code flag: revert `fe569d91` (bot + digest) and `9f7eb0e2` (engine) together on a branch, test, push | ties at the same tier and score fall back to the universe file's order. A `data.json` without `mom` already gives that order |
 | All trading | comment out both trading paths on the VM: the `35 23` UTC line and the `0 10` / `0 12` London `monday_catchup.sh` lines (there is no gateway to stop) | exits stop too — see the kill-switch caveat |
 | Kill-switch tripped by a deposit/withdrawal (only when switched on) | since 2026-10-23: enter it in `data/netliq_history.json` `flows`; the gate nets recorded flows out on its own (`kill_switch.py`). No `state.json` edit | entries resume at the next run (exits are never blocked) |

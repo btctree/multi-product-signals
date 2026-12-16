@@ -227,7 +227,126 @@ def validate_book(b: dict, today: dt.date | None = None, max_age_days: int | Non
                 bad.append(f"{stem}.csv ends {v['last']}, {lag} weekdays before the book's {as_of}")
     if "audit_parity" not in b:
         bad.append("audit_parity missing")
+    return bad + validate_next_open(b)
+
+
+NEXT_ACTIONS = ("BUY", "SELL", "TRIM", "ADD")
+TARGET_KEYS = ("ticker", "market", "kind", "weight_pct", "stop", "last", "ccy")
+MKT_CCY = {"US": "USD", "JP": "JPY", "HK": "HKD"}
+
+
+def validate_next_open(b: dict) -> list:
+    """The step-2 fields (schema still v19_target_book/1): decided_on_close, next_open,
+    target_after_next_open, target_cash_pct, next_open_projection. Every book the job
+    publishes must carry them - the bot plans from target_after_next_open."""
+    bad = []
+    if b.get("decided_on_close") != b.get("as_of_bar"):
+        bad.append(f"decided_on_close {b.get('decided_on_close')!r} != as_of_bar {b.get('as_of_bar')!r}")
+    rows = b.get("target_after_next_open")
+    if not isinstance(rows, list):
+        return bad + ["target_after_next_open missing or not a list"]
+    tot = 0.0
+    seen = set()
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict) or any(k not in r for k in TARGET_KEYS):
+            bad.append(f"target row {i} lacks one of {TARGET_KEYS}")
+            continue
+        tk, kind, mkt = r["ticker"], r["kind"], r["market"]
+        if (tk, kind) in seen:
+            bad.append(f"target {tk} ({kind}) listed twice")
+        seen.add((tk, kind))
+        w = r["weight_pct"]
+        if not isinstance(w, (int, float)) or isinstance(w, bool) or not math.isfinite(w) or w < 0:
+            bad.append(f"target {tk} weight {w!r}")
+            continue
+        tot += w
+        if kind not in ("stock", "etf"):
+            bad.append(f"target {tk} kind {kind!r}")
+        if MKT_CCY.get(mkt) != r["ccy"]:
+            bad.append(f"target {tk} market {mkt!r} with ccy {r['ccy']!r}")
+        if not (isinstance(r["last"], (int, float)) and r["last"] > 0):
+            bad.append(f"target {tk} last {r['last']!r}")
+        if kind == "stock" and not (isinstance(r["stop"], (int, float)) and r["stop"] > 0):
+            bad.append(f"target {tk} stop {r['stop']!r}")
+        if kind == "etf" and r["stop"] is not None:
+            bad.append(f"target ETF {tk} has a stop")
+        sh = r.get("shares")
+        if sh is not None and not (isinstance(sh, int) and sh > 0):
+            bad.append(f"target {tk} shares {sh!r}")
+        if mkt == "JP" and isinstance(sh, int) and sh % 100:
+            bad.append(f"target {tk} JP shares {sh} not a 100-lot")
+        if kind == "etf" and tk not in CASH_LIKE_ETFS and w > 100 * MAX_REALIZED_SINGLE_ETF:
+            bad.append(f"target ETF {tk} at {w}% over the {100*MAX_REALIZED_SINGLE_ETF:.0f}% cap")
+    cash = b.get("target_cash_pct")
+    if not isinstance(cash, (int, float)) or isinstance(cash, bool) or not math.isfinite(cash):
+        bad.append(f"target_cash_pct {cash!r}")
+    else:
+        if abs(tot + cash - 100.0) > 0.02:
+            bad.append(f"target weights {tot:.4f}% + cash {cash:.4f}% != 100%")
+        if cash < -0.05:
+            bad.append(f"target_cash_pct {cash} below zero - over 1.0x gross")
+    acts = b.get("next_open")
+    if not isinstance(acts, list):
+        return bad + ["next_open missing or not a list"]
+    close_sh = {(s.get("ticker"), "stock"): s.get("shares") for s in b.get("stocks") or []}
+    close_sh.update({(e.get("ticker"), "etf"): e.get("shares") for e in b.get("etfs") or []})
+    after_sh = {(r.get("ticker"), r.get("kind")): r.get("shares") for r in rows if isinstance(r, dict)}
+    for a in acts:
+        if not isinstance(a, dict) or a.get("action") not in NEXT_ACTIONS or not a.get("ticker") \
+                or not isinstance(a.get("reason"), str):
+            bad.append(f"next_open item {str(a)[:80]}")
+            continue
+        key = (a["ticker"], a.get("kind") or "stock")
+        was, now = close_sh.get(key), after_sh.get(key)
+        ok = {"SELL": was is not None and now is None, "BUY": was is None and now is not None,
+              "TRIM": was is not None and now is not None and now < was,
+              "ADD": was is not None and now is not None and now > was}[a["action"]]
+        if not ok:
+            bad.append(f"next_open {a['action']} {a['ticker']}: held {was} at the close, {now} after the open")
+    pr = b.get("next_open_projection") or {}
+    if pr.get("history_identical") is not True:
+        bad.append("next_open_projection.history_identical is not true")
+    if not str(pr.get("next_bar") or "") > str(b.get("as_of_bar") or ""):
+        bad.append(f"next_open_projection.next_bar {pr.get('next_bar')!r} is not after the close")
     return bad
+
+
+def close_status(committed, new) -> tuple:
+    """One book per close (the bot may already have traded a published book).
+    ("new", why)    new may be published: nothing committed, or it is for a later close;
+    ("booked", why) a book for the same close is already committed - keep that one;
+    ("older", why)  new is for an earlier close than the committed book."""
+    if not committed:
+        return "new", "no book committed yet"
+    a, b = str(committed.get("as_of_bar") or ""), str((new or {}).get("as_of_bar") or "")
+    if b > a:
+        return "new", f"book for the {b} close (the committed one is for {a})"
+    if b == a and not is_tradeable_format(committed):
+        return "new", (f"the committed {a} book is in the old format (no target_after_next_open); "
+                       f"the bot cannot trade it, so it may be replaced")
+    if b == a:
+        return "booked", (f"a book for the {b} close is already committed (generated "
+                          f"{committed.get('generated_utc')}); one book per close - not replacing it")
+    return "older", f"this book is for {b}, older than the committed {a}; not replacing it"
+
+
+def is_tradeable_format(book) -> bool:
+    """A book the bot can plan from (step 2 on). The one-book-per-close rule protects only
+    these: an older-format book (no target_after_next_open) was never tradeable."""
+    return isinstance(book, dict) and isinstance(book.get("target_after_next_open"), list)
+
+
+def gate(committed, now: dt.datetime) -> tuple:
+    """("skip", why) when the committed book already covers the last settled close, else
+    ("build", why). The workflow's first step: the 02:00 backup run builds only when the
+    22:40 post-close run did not book that close. An old-format book does not count."""
+    want = last_finished_close(now)
+    have = str((committed or {}).get("as_of_bar") or "")
+    if have >= want and is_tradeable_format(committed):
+        return "skip", f"the {want} close already has its book (as of {have})"
+    if have >= want:
+        return "build", f"the committed {have} book is in the old format (no target_after_next_open)"
+    return "build", f"last settled close {want}, newest committed book {have or 'none'}"
 
 
 # ------------------------------------------------------------------ forward log
@@ -373,8 +492,27 @@ def check_log_file(path, curve: dict | None = None, require_git: bool = True) ->
     return validate_forward_log(log, head, curve)
 
 
+def _load_or_none(path):
+    p = Path(path)
+    if not p.exists():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
 def main(argv=None) -> int:
     import argparse
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # The workflow's one-book-per-close steps. Each prints its verdict word first and exits 0.
+    #   --gate BOOK                 "skip" or "build" (is the last settled close booked?)
+    #   --close-status OLD NEW      "new", "booked" or "older" (may NEW replace OLD?)
+    if argv[:1] == ["--gate"] and len(argv) == 2:
+        word, why = gate(_load_or_none(argv[1]), dt.datetime.now(dt.timezone.utc))
+        print(f"{word} {why}")
+        return 0
+    if argv[:1] == ["--close-status"] and len(argv) == 3:
+        word, why = close_status(_load_or_none(argv[1]), _load_or_none(argv[2]))
+        print(f"{word} {why}")
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument("book")
     ap.add_argument("curve")

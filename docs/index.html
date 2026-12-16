@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="7d08deac6f8e">
+  <meta name="app-build" content="814c9a03a915">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -251,6 +251,8 @@
 const $=s=>document.querySelector(s);
 const safe=s=>s.replaceAll('^','_IDX_').replaceAll('=','_EQ_').replaceAll('.','_');
 let DATA=null, IDX=[], chart=null, BOT=null;
+// true once the first read of the live bot state is over, whatever its outcome (liveModel)
+let BOT_TRIED=false;
 // Live state of the automated IB bot (positions it holds + orders it placed),
 // published by the VM after every run. Fetched raw so it's fresh without waiting
 // for the hourly Pages rebuild.
@@ -260,6 +262,7 @@ async function loadBot(){
     const r=await fetch(BOT_STATE_URL+'?t='+Date.now());
     if(r.ok){
       BOT=await r.json();
+      BOT_TRIED=true;
       // The vs-S&P card joins this live NetLiq to the history file, whose
       // deposits/withdrawals list is entered by hand AFTER the event. Left as
       // it was when the page opened, a withdrawal made while the page is open
@@ -267,8 +270,17 @@ async function loadBot(){
       // for a refetch alongside every refresh of the live state.
       if(BENCH&&!BENCH.err) BENCH.stale=true;
       renderPositions(); renderHistory(); refreshFills();
+      // which model trades (config.live_model) and its V19 plan arrive with this
+      // file, so the header and the Actions tab are drawn again from it
+      if(DATA){ renderHeader(); renderActions(); }
     }
   }catch(e){}
+  // The first try is over either way. A header and Actions tab that waited on it (the
+  // build's copy says V19) are drawn now - from the build's copy if the live file did not come.
+  if(!BOT_TRIED){
+    BOT_TRIED=true;
+    if(DATA){ try{ renderHeader(); renderActions(); }catch(e){} }
+  }
 }
 // Full refresh: re-pull signal data AND live bot state, then re-render everything.
 let _refreshing=false;
@@ -280,7 +292,7 @@ async function forceRefresh(){
     const r=await fetch('data.json?t='+Date.now()); DATA=await r.json(); IDX=DATA.index||[];
     await loadBot();
     CAL=null;                                    // calendar refetches too
-    BENCH=null;                                  // and so does the vs-S&P card
+    BENCH=null;                                  // and so does the vs-S&P card (its forward logs too)
     // and the day breakdowns, swapped in only once they load (an open day
     // sheet keeps what it shows), then the cards' Total and Today redrawn
     PARTS_TRIED=null; refreshParts().then(ok=>{ if(ok) posRerender(); });
@@ -288,7 +300,8 @@ async function forceRefresh(){
     if(document.querySelector('#v-calendar.active')) loadCal();
     V19LOADED=false;                             // the model curves and book refetch too
     if(document.querySelector('#v-model.active')) loadModel();
-    renderActions&&renderActions(); renderAllProducts&&renderAllProducts();
+    ACT_BOOK=null;                               // and the Actions tab's V19 book
+    renderHeader(); renderActions&&renderActions(); renderAllProducts&&renderAllProducts();
     // If this device has the command token, ALSO ask the VM to capture a fresh
     // snapshot straight from IB. That request is a GitHub ISSUE, and it used to
     // be opened on EVERY refresh - so the live repo's last 100 owner issues were
@@ -375,15 +388,18 @@ function money(x){
   return ''+r;
 }
 
-function cardHTML(c, showScore){
+// shadow: the card of a model the bot does NOT trade (the original model, in V19
+// mode) - its verdict as a badge, never the "tap = bought" button.
+function cardHTML(c, showScore, shadow){
   const lv = (c.entry||c.target||c.stop) ? `<div class="levels">
       ${c.entry!=null?`<div class="lv"><span>Entry</span><b>${c.entry}</b></div>`:''}
       ${c.target!=null?`<div class="lv t"><span>Target</span><b>${c.target}</b></div>`:''}
       ${c.stop!=null?`<div class="lv s"><span>Cut-loss</span><b>${c.stop}</b></div>`:''}
     </div>`:'';
-  const isBuy=(c.action==='BUY'||c.action==='BUY/HOLD');
+  const isBuy=!shadow&&(c.action==='BUY'||c.action==='BUY/HOLD');
   // green BUY box IS the record button, same size as the score box
-  const buyBox = isBuy ?
+  const buyBox = shadow ? `<div style="text-align:center">${badge(String(c.action||''))}<div class="nm">shadow</div></div>`
+    : isBuy ?
     `<div style="text-align:center"><button class="score-badge" data-sym="${c.symbol||c.sym}"
        onclick="recordBuy(this.dataset.sym)">BUY</button><div class="nm">tap = bought</div></div>` : '';
   const scoreBox = (showScore && c.score!=null) ?
@@ -474,6 +490,8 @@ function delHist(id){
 
 function renderActions(){
   const el=$('#v-actions');
+  // V19 by the build's copy, the live file not read yet: wait, never flash D3+E1's cards
+  if(liveModel()==='loading'){ el.innerHTML='<div class="muted">Loading the bot’s live model…</div>'; return; }
   const a=DATA.actions||[];
   const counts={};
   (DATA.index||[]).forEach(o=>{counts[o.market]=(counts[o.market]||0)+1});
@@ -554,11 +572,31 @@ function renderActions(){
   // scores keep that file order - the tie-break included; sorting again keeps
   // the list right for an older data.json.
   const tierOf=c=>(+c.tier||0);
+  // Which model the bot trades is the bot's own published word, config.live_model
+  // (V19 trading mode, owner's decision 15 Dec 2026). D3+E1 - the default, and any
+  // value the bot would not run - is this tab exactly as before, plus a panel with
+  // the V19 plan the bot computed and did NOT send. V19 puts V19's signals first
+  // and the D3+E1 cards under "Original model (shadow)", where they are not traded.
+  const v19=liveModel()==='V19';
+  const cards=c=>a.slice().sort((x,y)=>(tierOf(x)-tierOf(y))||((y.score||0)-(x.score||0)))
+                 .map(x=>cardHTML(x,true,c)).join('');
+  if(v19){
+    el.innerHTML = v19ActionsHTML() +
+      `<div class="sec-h" style="margin-top:16px">Original model (shadow) — D3+E1, not traded</div>` +
+      `<div class="nm" style="margin:0 2px 10px">The bot trades V19 now. These are the original model's
+       signals (D3+E1 with tie-break A), ranked as before: E dips first, then D3 holds, each by score. They
+       are shown for comparison and <b>nothing here is bought</b>; the Growth card's “Original model
+       (shadow)” line follows them.</div>` +
+      (a.length? cards(true) :
+       `<div class="muted">No original-model signals today.</div>`) +
+      `<div class="card" style="padding:10px 14px">` + v19HeadlineNote() + remarkTail +
+      `<div class="sec-h" style="margin-top:16px">Monitoring coverage</div>` + chHtml;
+    return;
+  }
   el.innerHTML = `<div class="sec-h">Today's best actions — ${DATA.generated}</div>` +
-    (a.length? a.slice().sort((x,y)=>(tierOf(x)-tierOf(y))||((y.score||0)-(x.score||0)))
-                 .map(c=>cardHTML(c,true)).join('') :
+    (a.length? cards(false) :
      `<div class="muted">No new buy signals today. Standing aside is a position — the engine only acts when it has a measured edge.</div>`) +
-    remark + remarkTail +
+    remark + remarkTail + v19DryRunHTML() +
     `<div class="sec-h" style="margin-top:16px">Monitoring coverage</div>` + chHtml;
 }
 // P1: exit alerts — evaluate each held product's CURRENT engine state hourly
@@ -1310,6 +1348,30 @@ function renderHistory(){
   if(HISTMODE==='tax'){ renderTaxMode(modeChips); return; }
   renderActivityMode(modeChips);
 }
+// Is this disposal a fund's? A sale of an ETF is marked "fund - check UK
+// reporting-fund status" on the Tax tab (V19 trading, 15 Dec 2026: it trades US-listed
+// funds and HK ETFs); no figure changes. By the IB symbol AND the sale's currency,
+// because an HK code is a number another market can use too: the funds V19 and the
+// bot can hold (V19's ETF sleeves, its two HK crypto ETFs, the bot's SGOV park) and
+// the ETFs this account has already sold (ZROZ, SQQQ), plus any whose recorded name
+// says ETF.
+function isFund(sym, ccy, name){
+  const F={USD:['TBF','USDU','BIL','PDBC','GLD','SLV','TLT','QQQ','SMH','XLK','SHY','SGOV',
+                'GDX','XLE','ZROZ','SQQQ','TQQQ','SPY','DIA','IEF'],
+           HKD:['3042','3046']};
+  const s=String(sym||'').toUpperCase().replace(/\.HK$/,'').replace(/^0+(?=\d)/,'');
+  return (F[String(ccy||'').toUpperCase()]||[]).includes(s)||/\bETF\b/i.test(String(name||''));
+}
+// Where one ticker is two securities (1928 is Sands China in HKD and Sekisui House in JPY),
+// uk_cgt labels each disposal and open lot ("1928 JPY conid 1234"); the Tax tab then shows the
+// currency and market beside the ticker so the two never read as two identical rows. No label
+// (every other ticker): nothing is added.
+function secTag(x){
+  const s=String((x&&x.security)||''); if(!s) return '';
+  const c=(s.split(' ')[1]||String(x.ccy||'')).toUpperCase().replace(/[^A-Z?]/g,'');
+  const m=c?(CCY_MARKET[c]||''):'';
+  return ' <span class="pill" title="'+escH(s)+'">'+escH(c||'?')+(m?' · '+m:'')+'</span>';
+}
 function fmtGBP(v){ return v==null?'—':(v<0?'−£':'£')+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function renderTaxMode(modeChips){
   const el=$('#v-history');
@@ -1324,6 +1386,8 @@ function renderTaxMode(modeChips){
     border-radius:12px;padding:9px 12px;font-size:12.5px;margin-bottom:10px">${cov} Earlier trades are estimates
     from IB average cost — flagged below${y&&y.all_proceeds_gbp!=null?', and counted in the best-estimate totals because HMRC counts every disposal':' and excluded from totals until statement backfill'}.</div>`;
   let sum='';
+  // the year's fund disposals, for the line by the totals (M1): they are in the figures
+  const fundY=(TAX.disposals||[]).filter(d=>d.tax_year===TAXYEAR&&isFund(d.symbol,d.ccy,d.name)).length;
   if(y){
     // HMRC's SA108 triggers - disposals WORTH more than £50,000, or chargeable
     // gains BEFORE losses above the £3,000 annual exempt amount (SA108 notes
@@ -1363,6 +1427,8 @@ function renderTaxMode(modeChips){
       <div style="height:5px;background:rgba(255,255,255,.08);border-radius:4px;margin:6px 0 2px"><div style="height:100%;width:${gPct}%;background:var(--green);border-radius:4px"></div></div>
       <div class="nm">${gPct.toFixed(1)}% of the £3,000 annual exempt amount</div>
       <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px">${status}</div>
+      ${fundY?`<div class="nm" style="margin-top:6px;color:#7ea3f2">These totals include ${fundY} fund disposal${fundY===1?'':'s'}
+        (ETFs, marked below): check each fund's UK reporting-fund status before filing.</div>`:''}
       <button class="btn-sm" style="width:100%;margin-top:10px;padding:11px;background:var(--green);color:#08110c;font-weight:700"
         onclick="exportTaxCSV()">⬇︎ Export for accountant (3 CSV files)</button></div>`;
   }
@@ -1375,7 +1441,8 @@ function renderTaxMode(modeChips){
     // Where those flags exist, ask the slices whether any cost really is estimated.
     const estCost=(d.cost_unknown||d.proceeds_unvalued)?(d.slices||[]).some(sl=>sl.estimated&&!sl.cost_unknown):est;
     const rules=d.rules.map(r=>pill(r.replace('_',' ').replace('s104 pool','S104 POOL').toUpperCase(),'background:rgba(61,111,224,.15);color:#7ea3f2')).join(' ');
-    const flags=(estCost?pill('ESTIMATED BASIS','background:rgba(255,107,107,.12);color:#ff9b8b'):'')+(d.proceeds_estimated?' '+pill('ESTIMATED PROCEEDS','background:rgba(255,107,107,.12);color:#ff9b8b'):'')+(d.proceeds_unvalued?' '+pill('NO GBP RATE — NOT IN TOTALS','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700'):'')+(d.cost_unknown?' '+pill('UNKNOWN COST — NOT IN GAINS','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700'):'')+
+    const flags=(isFund(d.symbol,d.ccy,d.name)?pill('fund - check UK reporting-fund status','background:rgba(126,163,242,.15);color:#7ea3f2')+' ':'')+
+      (estCost?pill('ESTIMATED BASIS','background:rgba(255,107,107,.12);color:#ff9b8b'):'')+(d.proceeds_estimated?' '+pill('ESTIMATED PROCEEDS','background:rgba(255,107,107,.12);color:#ff9b8b'):'')+(d.proceeds_unvalued?' '+pill('NO GBP RATE — NOT IN TOTALS','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700'):'')+(d.cost_unknown?' '+pill('UNKNOWN COST — NOT IN GAINS','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700'):'')+
       (d.provisional_until?' '+pill('PROVISIONAL until '+d.provisional_until,'background:rgba(255,193,77,.12);color:var(--amber)'):'');
     const details=`<div style="border-top:1px solid rgba(255,255,255,.08);margin-top:8px;padding-top:8px;font-size:13px">
       <div class="row"><span class="nm">Proceeds ${d.qty} × ${d.price_local} ${d.ccy}</span><span>${d.proceeds_local} ${d.ccy}</span></div>
@@ -1386,7 +1453,7 @@ function renderTaxMode(modeChips){
     // Tapping the row still opens the tax arithmetic; the chart is its own
     // button, so neither can be hit by accident (owner's request 2026-09-25).
     return `<div class="card"><div class="row" onclick="const x=document.getElementById('txd${i}');x.style.display=x.style.display==='none'?'block':'none'">
-      <b>${d.symbol} · sold ${d.qty}${d.fills>1?` <span class="nm">(${d.fills} fills, one disposal)</span>`:''}</b><b class="${d.gain_gbp==null?'nm':d.gain_gbp>=0?'pnl-pos':'pnl-neg'}">${fmtGBP(d.gain_gbp)}</b></div>
+      <b>${d.symbol}${secTag(d)} · sold ${d.qty}${d.fills>1?` <span class="nm">(${d.fills} fills, one disposal)</span>`:''}</b><b class="${d.gain_gbp==null?'nm':d.gain_gbp>=0?'pnl-pos':'pnl-neg'}">${fmtGBP(d.gain_gbp)}</b></div>
       <div class="row" style="padding:2px 0 0"><div class="nm">${d.date} · ${rules} ${flags}</div>
         <button class="btn-sm" style="flex:none" data-sym="${d.symbol}" data-d="${d.date}"
           data-g="${d.gain_gbp==null?'':d.gain_gbp}"
@@ -1402,7 +1469,7 @@ function renderTaxMode(modeChips){
   const excl=exN?`<div class="card"><div class="row"><span class="nm">${y.all_proceeds_gbp!=null?'Of which estimated cost basis':'Excluded — incomplete history'} (${exN} disposal${exN===1?'':'s'})</span>
     <span class="nm">est. ${fmtGBP(exAmt)}</span></div></div>`:'';
   const open=(TAX.open_positions||[]);
-  const oHtml=open.length?`<div class="card">`+open.map(o=>`<div class="row"><span>${o.symbol} · ${o.qty}</span>
+  const oHtml=open.length?`<div class="card">`+open.map(o=>`<div class="row"><span>${o.symbol}${secTag(o)} · ${o.qty}</span>
     <span>${fmtGBP(o.cost_gbp)}${o.estimated?' '+pill('est.','background:rgba(255,107,107,.10);color:#ff9b8b'):''}</span></div>`).join('')+
     `<div class="nm" style="margin-top:6px">Cost basis only — no taxable event until disposal. GBP cost at acquisition-date rates.</div></div>`:'';
   // ---- Dividends: UK dividend income (income tax, separate from CGT) ----
@@ -1428,7 +1495,11 @@ function renderTaxMode(modeChips){
       <div class="row"><span>Net received</span><b>${fmtGBP(dvy.net_gbp)}</b></div>
       ${dvy.excluded_estimated?`<div class="row"><span class="nm">Awaiting FX rate</span><span class="nm">${dvy.excluded_estimated} payment(s) excluded</span></div>`:''}
       <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px">${dvStatus}</div></div>`:'';
-    const dvRows=dvp.map(p=>`<div class="list-row"><div><b>${p.symbol}</b>
+    // A fund's payout carries the same mark as a fund's sale (M2): a bond fund's distribution
+    // can be interest for UK tax rather than a dividend. Marked only; no figure changes.
+    const dvFund=dvp.filter(p=>isFund(p.symbol,p.ccy,p.name)).length;
+    const dvRows=dvp.map(p=>`<div class="list-row"><div><b>${p.symbol}</b>${isFund(p.symbol,p.ccy,p.name)
+      ?` <span class="pill" style="background:rgba(126,163,242,.15);color:#7ea3f2">fund - check UK reporting-fund status</span>`:''}
       <span class="pill">gross ${p.gross_local} ${p.ccy}</span>${p.wht_local?` <span class="pill" style="background:rgba(255,193,77,.12);color:var(--amber)">withheld ${p.wht_pct}%</span>`:''}${(p.type==='pil'||p.type==='mixed')?` <span class="pill" style="background:rgba(126,163,242,.15);color:#7ea3f2">PIL — substitute payment</span>`:''}${p.type==='wht_adjustment'?` <span class="pill" style="background:rgba(255,193,77,.12);color:var(--amber)">withholding adjustment</span>`:''}${p.estimated?` <span class="pill" style="background:rgba(255,107,107,.12);color:#ff9b8b">no FX rate yet</span>`:''}
       <div class="nm">${p.date} · gross ${fmtGBP(p.gross_gbp)} − withheld ${fmtGBP(p.wht_gbp)} → net ${fmtGBP(p.net_gbp)}</div></div>
       <div style="font-weight:700">${fmtGBP(p.net_gbp)}</div></div>`).join('');
@@ -1446,7 +1517,10 @@ function renderTaxMode(modeChips){
       country of residence on your IB W-8BEN, and ask your accountant whether a US refund claim is worth making.</div>`:'';
     const pilNote=(dvy&&dvy.has_pil)?` One or more rows are payments-in-lieu (PIL) from stock lending — these are NOT treaty
       dividends (US may withhold 30%, not 15%) and follow the manufactured-payment rules; ask your accountant about those rows specifically.`:'';
-    dvHtml=dvSum+usWarn+`<div class="list-wrap">`+dvRows+`</div>
+    dvHtml=dvSum+usWarn+`<div class="list-wrap">`+dvRows+`</div>`+(dvFund?`<div class="nm" style="margin:8px 2px 0;font-size:12px">
+      ${dvFund} payment${dvFund===1?' is':'s are'} from a fund (an ETF), marked <i>fund - check UK reporting-fund
+      status</i>: a bond fund's distribution can be taxed in the UK as interest rather than as a dividend. The
+      figures are shown as received and are not changed here; ask your accountant.</div>`:'')+`
       <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px;font-size:12px">
       <b>UK taxes the GROSS dividend</b> (income tax — separate from capital gains, so none of this touches the £3,000 CGT allowance).
       Most foreign dividends were already taxed at source (the UK–US treaty rate is 15% where IB holds a W-8BEN claiming UK residence; without one the US takes 30%). That withholding does
@@ -1464,8 +1538,15 @@ function renderTaxMode(modeChips){
      foreign-currency gains on cash held by individuals are neither chargeable nor allowable (TCGA 1992 s.252).
      Currency movement while you hold a share is captured in that share's GBP figures above. Does not cover
      leveraged FX or CFDs. Confirm with your accountant.</div></div>`;
+  // Funds are marked, never re-figured: every number above is the share-matching
+  // one, the same as for a share (V19 trades US-listed funds and HK ETFs).
+  const fundN=disp.filter(d=>isFund(d.symbol,d.ccy,d.name)).length;
+  const fundNote=fundN?`<div class="nm" style="margin:-4px 2px 12px;font-size:12px">${fundN} disposal${fundN===1?' is':'s are'}
+    of a fund (an ETF), marked <i>fund - check UK reporting-fund status</i>. The figures are worked out like a
+    share's and are not changed here; ask your accountant whether each fund had UK reporting-fund status for
+    the period you held it, because that decides how its gain is taxed.</div>`:'';
   el.innerHTML=modeChips+yearChips+banner+sum+
-    `<div class="sec-h">Disposals — UK CGT basis</div>`+dHtml+excl+
+    `<div class="sec-h">Disposals — UK CGT basis</div>`+dHtml+fundNote+excl+
     `<div class="sec-h">Open positions — no taxable event yet</div>`+oHtml+
     `<div class="sec-h">Dividends — UK dividend income</div>`+dvHtml+
     `<div class="sec-h">Currency conversions — normally not taxable</div>`+fxHtml+
@@ -1475,34 +1556,56 @@ function renderTaxMode(modeChips){
 }
 function exportTaxCSV(){
   if(!TAX||!TAXYEAR){alert('Tax data not loaded yet.');return;}
-  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
   const today=new Date().toISOString().slice(0,10).replace(/-/g,'');
   const yr=TAXYEAR.replace('/','-');
+  const F=taxCSV(TAX, TAXYEAR, today);
+  const mk=(name,txt)=>{const b=new Blob([txt],{type:'text/csv'});const a=document.createElement('a');
+    a.href=URL.createObjectURL(b);a.download=name;a.click();};
+  mk(`uk_cgt_disposals_${yr}_${today}.csv`,F.f1); setTimeout(()=>mk(`raw_trades_${yr}_${today}.csv`,F.f2),400);
+  setTimeout(()=>mk(`uk_dividends_${yr}_${today}.csv`,F.f3),800);
+}
+// The three files' text, pure (so a test can read them). schema_version 2 (V19 trading, step
+// 2) adds two columns at the END of the disposals file - "security", uk_cgt's label where one
+// ticker is two securities (else empty), and "fund_check" - and the same two at the end of the
+// raw trades file and "fund_check" at the end of the dividends file. Every earlier column
+// keeps its place and its figures.
+function taxCSV(TAX, TAXYEAR, today){
+  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
+  const FC='fund - check UK reporting-fund status';
+  const fc=x=>isFund(x.symbol,x.ccy,x.name)?q(FC):'';
   const disp=(TAX.disposals||[]).filter(d=>d.tax_year===TAXYEAR);
   let rows=[["disposal_id","tax_year","ticker","security_name","ccy","disposal_date","qty","matching_rules",
-    "proceeds_local","fx_rate_disposal","proceeds_gbp","sell_fees_gbp","allowable_cost_gbp","gain_loss_gbp","basis_quality","provisional_until"]];
+    "proceeds_local","fx_rate_disposal","proceeds_gbp","sell_fees_gbp","allowable_cost_gbp","gain_loss_gbp","basis_quality","provisional_until",
+    "security","fund_check"]];
   disp.forEach((d,i)=>rows.push([`D${today}-${String(i+1).padStart(3,'0')}`,d.tax_year,q(d.symbol),q(d.name),d.ccy,d.date,
-    d.qty,d.rules.join('+'),d.proceeds_local,d.gbp_rate??'',d.proceeds_gbp??'',d.sell_fee_gbp??'',d.cost_gbp??'',d.gain_gbp??'',d.basis_quality,d.provisional_until??'']));
-  const f1='﻿# schema_version=1\n# coverage_start='+(TAX.coverage_start||'pending')+'\n'+
+    d.qty,d.rules.join('+'),d.proceeds_local,d.gbp_rate??'',d.proceeds_gbp??'',d.sell_fee_gbp??'',d.cost_gbp??'',d.gain_gbp??'',d.basis_quality,d.provisional_until??'',
+    d.security?q(d.security):'',fc(d)]));
+  const f1='﻿# schema_version=2\n# coverage_start='+(TAX.coverage_start||'pending')+'\n'+
+    '# schema 2 adds security (set only where one ticker is two securities) and fund_check (an ETF: check its UK reporting-fund status; figures unchanged)\n'+
     rows.map(r=>r.join(',')).join('\n');
-  let raw=[["date","symbol","side","qty","price","ccy","gbp_rate","cost_gbp","source"]];
-  (TAX.disposals||[]).forEach(d=>raw.push([d.date,q(d.symbol),"SELL",d.qty,d.price_local,d.ccy,d.gbp_rate??'','',d.basis_quality]));
-  (TAX.open_positions||[]).forEach(o=>raw.push(['(open)',q(o.symbol),'HOLD',o.qty,'','','',o.cost_gbp??'',o.estimated?'ESTIMATED':'captured']));
+  let raw=[["date","symbol","side","qty","price","ccy","gbp_rate","cost_gbp","source","security","fund_check"]];
+  (TAX.disposals||[]).forEach(d=>raw.push([d.date,q(d.symbol),"SELL",d.qty,d.price_local,d.ccy,d.gbp_rate??'','',d.basis_quality,
+    d.security?q(d.security):'',fc(d)]));
+  // An open lot carries no currency of its own; its label names one where it has a label.
+  // Without either, a ticker on the fund list in USD or HKD is marked (no JP or EU listing in
+  // either stock list uses one of those codes).
+  const openFund=o=>{ const c=o.ccy||String(o.security||'').split(' ')[1]||'';
+    return c?isFund(o.symbol,c,o.name):(isFund(o.symbol,'USD',o.name)||isFund(o.symbol,'HKD',o.name)); };
+  (TAX.open_positions||[]).forEach(o=>raw.push(['(open)',q(o.symbol),'HOLD',o.qty,'','','',o.cost_gbp??'',o.estimated?'ESTIMATED':'captured',
+    o.security?q(o.security):'',openFund(o)?q(FC):'']));
   const f2='﻿'+raw.map(r=>r.join(',')).join('\n');
   const dvp=((TAX.dividends||{}).payments||[]).filter(p=>p.tax_year===TAXYEAR);
   let dv=[["date","tax_year","ticker","type","ccy","gross_local","wht_local","net_local",
-    "fx_rate_payment_date","gross_gbp_uk_taxable","foreign_tax_withheld_gbp","net_received_gbp","status"]];
+    "fx_rate_payment_date","gross_gbp_uk_taxable","foreign_tax_withheld_gbp","net_received_gbp","status","fund_check"]];
   dvp.forEach(p=>dv.push([p.date,p.tax_year,q(p.symbol),p.type||'dividend',p.ccy,p.gross_local,p.wht_local,p.net_local,
-    p.gbp_rate??'',p.gross_gbp??'',p.wht_gbp??'',p.net_gbp??'',p.estimated?'AWAITING_FX_RATE':'captured']));
+    p.gbp_rate??'',p.gross_gbp??'',p.wht_gbp??'',p.net_gbp??'',p.estimated?'AWAITING_FX_RATE':'captured',fc(p)]));
   const f3='﻿# UK dividend income: the GROSS GBP figure is the taxable amount. Foreign withholding may be\n'+
     '# claimable as Foreign Tax Credit Relief, capped at the LOWER of the treaty rate (US 15%) and the UK\n'+
     '# tax due on the same dividend — allowance-covered dividends generate no credit. Rows typed "pil"\n'+
     '# are substitute payments (NOT treaty dividends; manufactured-payment rules). Allowance £500/yr.\n'+
+    '# fund_check marks a payout from a fund (an ETF): a bond fund\'s distribution can be interest for UK tax.\n'+
     dv.map(r=>r.join(',')).join('\n');
-  const mk=(name,txt)=>{const b=new Blob([txt],{type:'text/csv'});const a=document.createElement('a');
-    a.href=URL.createObjectURL(b);a.download=name;a.click();};
-  mk(`uk_cgt_disposals_${yr}_${today}.csv`,f1); setTimeout(()=>mk(`raw_trades_${yr}_${today}.csv`,f2),400);
-  setTimeout(()=>mk(`uk_dividends_${yr}_${today}.csv`,f3),800);
+  return {f1, f2, f3};
 }
 // ---- History: reconcile bot orders against the fills ledger ----
 // The activity log records what IB said at the moment of PLACING, and a DAY
@@ -2035,11 +2138,24 @@ const BENCH_OTHERS=[{sym:'DIA', name:'Dow Jones', color:'#ffc14d'},
 // engine/build_sim_lines.py, on the same origin as the cards. Nothing the bot
 // reads comes from this file.
 const BENCH_SIM_URL='sim_lines.json';
+// The original model as two SHADOW lines (owner's decision 15 Dec 2026, step 2 of
+// V19 trading): D3+E1 with tie-break A - the rules the bot trades until the switch -
+// and the same with the 100-day market filter. Each is read from its add-only
+// forward log (forward_log/1, the Model tab's format), raw like the Model tab's
+// files, and drawn from the forward start (16 Dec 2026) on the ACCOUNT's scale: it
+// branches off this account's line at the last chart day before its first logged
+// day, then moves by the log's daily returns, on the chart's own days. Optional
+// like every other extra line: no log yet is a calm "no data yet", never an error.
+const BENCH_FWD=[
+  {key:'fwd_d3e1', file:'d3e1_forward_log.json', name:'Original model (shadow)', color:'#a3e635', mf:false},
+  {key:'fwd_d3e1_mf', file:'d3e1_mf_forward_log.json', name:'Original model with market filter (shadow)',
+   color:'#f1f5f9', mf:true}];
 // Every line can be shown or hidden by tapping its row in the table, and the
 // table is the legend. Each line has a FIXED key - never one taken from the
 // data - so the key that goes into an onclick and into storage is always one
 // of these.
-const BENCH_KEYS=['acct','spy'].concat(BENCH_OTHERS.map(o=>o.sym),['sim_crypto','sim_m1','sim_filter','sim_ks']);
+const BENCH_KEYS=['acct','spy'].concat(BENCH_OTHERS.map(o=>o.sym),['sim_crypto','sim_m1','sim_filter','sim_ks'],
+                                       BENCH_FWD.map(m=>m.key));
 // The range buttons, [days, label]; 0 is the whole history. 90 and 30 are the
 // windows the card always had, so a phone that remembers one keeps it.
 const BENCH_WINS=[[0,'All'],[180,'6M'],[90,'3M'],[60,'2M'],[30,'1M']];
@@ -2102,7 +2218,7 @@ async function refreshBenchHist(){
       // every field but the history carried over, or the simulated lines
       // would vanish at the first five-minute refresh
       if(BENCH&&BENCH.bench){ CAL=h; BENCH={hist:h, bench:BENCH.bench, others:BENCH.others,
-                                            sims:BENCH.sims};
+                                            sims:BENCH.sims, fwd:BENCH.fwd};
                               renderBench(); posCalChanged(); }
     }
   }catch(e){}
@@ -2136,10 +2252,13 @@ async function loadBench(){
     // one, and the card simply has no Sim rows.
     const sims=fetch(BENCH_SIM_URL+'?t='+Date.now())
       .then(r=>r.ok?r.json():null).catch(()=>null);
-    const [h,b,ox,sx]=await Promise.all([hist,bench,others,sims]);
+    // the original model's two forward logs, the same way: each fails on its own
+    const fwds=Promise.all(BENCH_FWD.map(m=>fetchRaw(m.file)
+      .catch(()=>({kind:'unreachable',status:0})).then(f=>benchFwdLog(m,f))));
+    const [h,b,ox,sx,fx]=await Promise.all([hist,bench,others,sims,fwds]);
     CAL=h; BENCH={hist:h, bench:b,
                   others:BENCH_OTHERS.map((o,i)=>({...o, prices:((ox||[])[i]||{}).prices||null})),
-                  sims:(sx&&typeof sx==='object')?sx:null};
+                  sims:(sx&&typeof sx==='object')?sx:null, fwd:fx};
   }catch(e){ BENCH={err:true}; }
   BENCH_BUSY=false;
   renderBench();
@@ -2178,7 +2297,10 @@ function benchPaintRows(){
 }
 // Pure: (our daily NetLiq, cash flows, benchmark closes, window) -> both curves.
 // Kept free of the DOM so it can be checked on its own.
-function benchCompute(series, flows, closes, days, genAt, others, sims){
+// fwd: BENCH.fwd, the original model's forward logs (benchFwdLog); sw: the day the
+// bot switched to V19 (v19SwitchDay), which ends the two lines built from the bot's
+// own D3+E1 buys - null while it trades D3+E1.
+function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw){
   const spy=new Map(closes||[]), fl=(flows||[]).slice();
   const s=(series||[]).slice().sort((a,b)=>a.d<b.d?-1:(a.d>b.d?1:0));
   // Earmarked cash ("exc") takes NO part in this arithmetic (board review
@@ -2259,7 +2381,8 @@ function benchCompute(series, flows, closes, days, genAt, others, sims){
     const end=[...data].reverse().find(v=>v!=null);
     return {sym:o.sym, name:o.name, color:o.color, data:data, end:end, dd:dd};
   }).filter(Boolean);
-  out.sims=benchSims(out.labels, ra, sims, lv);
+  out.sims=benchSims(out.labels, ra, sims, lv, sw);
+  out.fwd=benchFwd(out.labels, out.you, fwd);
   // cash profit over the window: what the account gained once money in and
   // money out are removed (earmarked cash is already outside every nl)
   out.profit=Math.round(pts[pts.length-1].nl-pts[0].nl-out.flows);
@@ -2302,7 +2425,11 @@ function benchCompute(series, flows, closes, days, genAt, others, sims){
 //           unjudged:[{time, sym}]},
 //   killswitch:{series:[[d, c_hkd]], lots:[...], blocks:[...], trip, days,
 //               first_close}}.
-function benchSims(labels, ra, sims, lv){
+// sw: the day the bot switched to V19, or null. The market filter and kill switch
+// lines take out the bot's OWN D3+E1 buys, so from that day they would describe a
+// V19 account: each ends on the last chart day before it ("ended at the switch to
+// V19"). 'unknown' (V19 mode, no day published) ends them before the first day.
+function benchSims(labels, ra, sims, lv, sw){
   if(!sims||typeof sims!=='object') return [];
   const ct=typeof sims.complete_through==='string'?sims.complete_through:null;
   const W=sims.weights||{};
@@ -2339,25 +2466,27 @@ function benchSims(labels, ra, sims, lv){
         const base=(lv.nl[j]-c0)+f, now=lv.nl[i]-c1;
         if(!(now>0)) return null;                 // nothing left to measure: stop
         return base>0?now/base:1; };              // as the account: no step on base <= 0
+  const swEnd=sw?(sw==='unknown'?'0000-00-00':String(sw)):null;
   const F=lv?rowsOf(sims.filter):null;
   if(F){
-    defs.push({key:'sim_filter', color:'#e07b39', rows:F, ct:null, gaps:true,
+    defs.push({key:'sim_filter', color:'#e07b39', rows:F, ct:null, gaps:true, sw:swEnd,
       name:'Sim: you with market filter (shadow)', grow:levels}); }
   // The timed kill switch, log only (owner's approval 2026-11-05): c is the
   // value less cost of the bot buys ordered while it would have blocked.
   const K=lv?rowsOf(sims.killswitch):null;
   if(K){
-    defs.push({key:'sim_ks', color:'#22d3ee', rows:K, ct:null, gaps:true,
+    defs.push({key:'sim_ks', color:'#22d3ee', rows:K, ct:null, gaps:true, sw:swEnd,
       name:'Sim: you + kill switch (log only)', grow:levels}); }
   return defs.map(s=>{
     const at=new Map(s.rows.map((r,k)=>[r[0],k]));
     const inC=[0];                        // days the slot was in, cumulative
     s.rows.forEach((r,k)=>inC.push(inC[k]+(r[2]===1?1:0)));
-    if(!at.has(labels[0])||(s.ct&&labels[0]>s.ct)) return null;
-    let idx=1, pk=1, dd=0, last=0;
+    if(!at.has(labels[0])||(s.ct&&labels[0]>s.ct)||(s.sw&&labels[0]>=s.sw)) return null;
+    let idx=1, pk=1, dd=0, last=0, ended=false;
     const data=[0];
     for(let i=1;i<labels.length;i++){
       if(s.ct&&labels[i]>s.ct) break;
+      if(s.sw&&labels[i]>=s.sw){ ended=true; break; }
       const k0=at.get(labels[last]), k1=at.get(labels[i]);
       // a day the file lacks: the filter line steps across it (a gap on the
       // chart that day); every other line ends there
@@ -2372,8 +2501,87 @@ function benchSims(labels, ra, sims, lv){
     if(last<1) return null;
     while(data.length<labels.length) data.push(null);
     return {key:s.key, name:s.name, color:s.color, w:s.w, data:data, end:data[last], dd:dd,
-            last:last, to:labels[last], cut:last<labels.length-1};
+            last:last, to:labels[last], cut:last<labels.length-1, switched:ended};
   }).filter(Boolean);
+}
+// One forward log as the Growth card holds it: {..spec, state, rows, why}. state 'ok'
+// (rows may be empty: nothing logged yet), 'none' (404: not built yet - normal until
+// the first night after the forward start), 'error' (rate limit, offline: try again)
+// or 'malformed'. The Model tab's own checks (forwardLogProblem), plus which of the
+// two it is: the market-filter log must say so in its model name, the plain one must
+// not, so the two files can never be drawn under each other's names.
+function benchFwdLog(m, f){
+  const o=Object.assign({}, m, {rows:[]});
+  if(!f||f.kind==='notbuilt') return Object.assign(o, {state:'none'});
+  if(f.kind==='badjson') return Object.assign(o, {state:'malformed', why:'not valid JSON'});
+  if(f.kind!=='ok') return Object.assign(o, {state:'error', why:mFetchWhy(f)});
+  const bad=forwardLogProblem(f.j, 'D3+E1')
+    ||(/market filter|MF100/i.test(String(f.j.model||''))!==m.mf
+       ?(m.mf?'it does not name the market filter':'it names the market filter'):'');
+  if(bad) return Object.assign(o, {state:'malformed', why:bad});
+  return Object.assign(o, {state:'ok', rows:f.j.rows.slice()});
+}
+// The forward lines on the chart's own days (labels) and the account's scale (you,
+// % from labels[0]). Each starts at the account's value on its ANCHOR - the last
+// chart day before its first logged day, or the window's first day when the window
+// starts later - and from there compounds every logged return dated after the
+// previous chart day up to and including this one. It is drawn only to the last
+// chart day on or before its last logged day: a day the log has not reached is
+// never guessed. A log with nothing on the chart yet is listed, not drawn.
+function benchFwd(labels, you, fwd){
+  // not loaded (an older card state): both are simply not there yet
+  if(!Array.isArray(fwd)) fwd=BENCH_FWD.map(m=>Object.assign({}, m, {state:'none', rows:[]}));
+  return fwd.filter(l=>l&&typeof l==='object').map(l=>{
+    const base={key:l.key, name:l.name, color:l.color, state:l.state, why:l.why||''};
+    const rows=(l.state==='ok'&&Array.isArray(l.rows))?l.rows:[];
+    if(!rows.length||!labels.length) return Object.assign(base, {drawn:false});
+    const first=rows[0].date, lastLog=rows[rows.length-1].date;
+    let a=0;
+    for(let i=0;i<labels.length;i++){ if(labels[i]<first) a=i; else break; }
+    const data=labels.map(()=>null), bf=labels.map(()=>false), filled=[];
+    let v=1+(you[a]||0)/100, pk=v, dd=0, last=a, k=0;
+    data[a]=(v-1)*100;
+    while(k<rows.length&&rows[k].date<=labels[a]) k++;          // already inside the anchor
+    const k0=k;
+    for(let i=a+1;i<labels.length&&labels[i]<=lastLog;i++){
+      while(k<rows.length&&rows[k].date<=labels[i]){ v*=1+rows[k].ret;
+        // a day written in one go after a missed period: drawn lighter, and said
+        if(rows[k].backfilled===true){ bf[i]=true; filled.push(rows[k]); }
+        k++; }
+      pk=Math.max(pk,v); dd=Math.min(dd, v/pk-1);
+      data[i]=(v-1)*100; last=i;
+    }
+    if(last===a) return Object.assign(base, {drawn:false, waiting:true});
+    return Object.assign(base, {drawn:true, data:data, end:data[last], dd:dd, last:last, from:labels[a],
+                                to:labels[last], cut:last<labels.length-1, days:k-k0, bf:bf,
+                                filled:fwdFilled(filled)});
+  });
+}
+// Forward-log rows marked "backfilled": true (written in one go after a missed period, e.g.
+// the market-filter log's first run) as one fact: how many, from and to which day, and the
+// day(s) they were logged. null when there are none.
+function fwdFilled(rows){
+  const r=(rows||[]).filter(x=>x&&x.backfilled===true&&mIsDay(x.date));
+  if(!r.length) return null;
+  const logged=[...new Set(r.map(x=>String(x.logged_utc||'').slice(0,10)).filter(mIsDay))].sort();
+  return {n:r.length, from:r[0].date, to:r[r.length-1].date, logged:logged};
+}
+// The words for it: "3 days (14 Dec to 16 Dec) filled in on 17 Dec 2026".
+function fwdFilledText(f){
+  if(!f) return '';
+  const d=x=>mDay(x,false);
+  return f.n+' day'+(f.n===1?' ('+d(f.from)+')':'s ('+d(f.from)+' to '+d(f.to)+')')+' filled in'
+    +(f.logged.length?' on '+f.logged.map(x=>mDay(x)).join(', '):' later')+', in one go after a missed period';
+}
+// The day the bot switched to V19, for the lines that end there: the bot's own
+// published config.live_model_since (a "YYYY-MM-DD", the first trading run in V19
+// mode), or 'unknown' when it trades V19 and has not published one - then those
+// lines are not drawn past the window's start rather than run on as a V19 account.
+// null while the bot trades D3+E1.
+function v19SwitchDay(){
+  if(liveModel()!=='V19') return null;
+  const s=String(((BOT&&BOT.config)||{}).live_model_since||'').slice(0,10);
+  return mIsDay(s)?s:'unknown';
 }
 // ACCOUNT-ONLY figures, measured to NOW.
 // Everything else on the vs-S&P card waits for a day both sides have CLOSED,
@@ -2412,9 +2620,10 @@ function renderBench(){
   if(!BENCH){ el.innerHTML=''; return; }
   if(BENCH.err){ el.innerHTML=`<div class="card" style="padding:10px 14px;margin-bottom:10px">
     <div class="nm">vs S&P 500 — could not load the history.</div></div>`; return; }
+  const sw=v19SwitchDay();
   const r=benchCompute((BENCH.hist||{}).series, (BENCH.hist||{}).flows,
                        (BENCH.bench||{}).prices, BENCH_WIN, (BENCH.bench||{}).generated_at,
-                       BENCH.others, BENCH.sims);
+                       BENCH.others, BENCH.sims, BENCH.fwd, sw);
   if(!r){ el.innerHTML=`<div class="card" style="padding:10px 14px;margin-bottom:10px">
     <div class="nm">vs S&P 500 — not enough overlapping days yet.</div></div>`; return; }
   const gap=r.youEnd-r.benchEnd, sign=v=>(v>0?'+':'')+v.toFixed(1)+'%';
@@ -2448,8 +2657,12 @@ function renderBench(){
   // A Sim line that stops before r.to is compared with the account on ITS
   // last day, and says which day that is.
   const simLines=(r.sims||[]).map(s=>({key:s.key, name:s.name, color:s.color, end:s.end, dd:s.dd,
-    sim:true, youAt:r.you[s.last], to:s.cut?s.to:null}));
-  const allHidden=lines.concat(simLines).every(l=>BENCH_HIDE.has(l.key));
+    sim:true, youAt:r.you[s.last], to:s.cut?s.to:null, switched:!!s.switched}));
+  // The original model's shadow lines: drawn ones as rows like the Sim rows, each
+  // compared with the account on its own last day; the rest named in one calm line.
+  const fwdAll=r.fwd||[], fwdLines=fwdAll.filter(l=>l.drawn).map(l=>({key:l.key, name:l.name,
+    color:l.color, end:l.end, dd:l.dd, sim:true, youAt:r.you[l.last], to:l.cut?l.to:null, from:l.from}));
+  const allHidden=lines.concat(simLines,fwdLines).every(l=>BENCH_HIDE.has(l.key));
   // The explanations (the two caveat rows in the table, "Tap a row", the long
   // footnote) fold away behind one "+ Show notes / − Hide notes" button (owner's
   // request 2026-11-09). Hidden by default; the text stays in the page, only
@@ -2478,8 +2691,10 @@ function renderBench(){
           return `<tr data-bk="${l.key}" onclick="benchToggle('${l.key}')" style="cursor:pointer${hid?';opacity:.45':''}">
             <td style="padding:3px 0;line-height:1.25${l.sim?';font-size:12px':''}"><span class="bk-dot" style="color:${l.color}">${hid?'○':'●'}</span>
               ${l.you?'<b>'+l.name+'</b>':(l.name.includes(' ')?l.name
-                :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.to
-                ?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':''}</td>
+                :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.from
+                ?' <span class="nm" style="font-size:10px;white-space:nowrap">from '+dayS(l.from)+'</span>':''}${l.switched
+                ?' <span class="nm" style="font-size:10px">ended at the switch to V19, '+dayS(l.to)+'</span>'
+                :l.to?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':''}</td>
             <td ${cell}><b class="${l.end>=0?'pnl-pos':'pnl-neg'}"${l.you?' style="font-size:16px"':''}>${sign(l.end)}</b></td>
             <td ${cell}>${l.you?'<span class="nm">—</span>'
               :'<span class="'+(g>=0?'pnl-pos':'pnl-neg')+'">'+(g>=0?'ahead ':'behind ')
@@ -2502,6 +2717,15 @@ function renderBench(){
         // the kill switch line's caveat and the bot's own status line, under
         // the Sim rows (owner's approval 2026-11-05)
         +(simLines.length?benchKsRow(simLines.some(l=>l.key==='sim_ks'), BENCH.sims||{}):'')
+        // the D3+E1-based lines after the switch: said even where none is drawn
+        +benchSwitchRow(sw, simLines)
+        // the original model, from its forward logs: rows once there is data on
+        // the chart, and one calm line for whatever has none yet
+        +`<tr><td colspan="4" style="padding:8px 0 2px;font-size:10px;font-weight:700;
+            letter-spacing:.5px;text-transform:uppercase;color:#a3e635">Shadow — the original model, not traded</td></tr>`
+        +fwdLines.map(row).join('')
+        +benchFwdFillRow(fwdAll)
+        +benchFwdRow(fwdAll)
         +`</table>`;
     })()}
     <div class="nm bnote" style="font-size:11px;opacity:.75">Tap a row to show or hide its line.</div>
@@ -2553,6 +2777,7 @@ function renderBench(){
         +(r.others.some(o=>o.sym==='QQQ')?'; QQQ follows the Nasdaq-100, the 100 largest Nasdaq '
           +'companies, not the full Nasdaq Composite':'')+'.':''}
       ${benchSimNote(r.sims||[], BENCH.sims||{})}
+      ${benchFwdNote(fwdAll)}
       ${r.days} trading days is far too short to judge a strategy - this is a scoreboard, not a verdict.
   </div>`;
   drawBench(r);
@@ -2661,6 +2886,58 @@ function benchKsRow(drawn, sims){
     ?'Kill switch line: the bot buys ordered while the '+pc+'% / '+nd+'-weekday kill switch '
       +'would have blocked new buys are taken out and their money left idle. ':''}${st}</td></tr>`;
 }
+// Once the bot trades V19, the market filter and kill switch lines - built from the
+// bot's OWN D3+E1 buys - end at the switch. One visible row says so whether or not
+// either is drawn in this window (one that starts after the switch has neither),
+// with the day when the bot published it.
+function benchSwitchRow(sw, simLines){
+  if(!sw) return '';
+  const day=sw==='unknown'?'':' on '+new Date(Date.parse(sw+'T00:00:00Z'))
+    .toLocaleDateString('en-GB',{day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+  return `<tr><td colspan="4" class="nm" style="padding:2px 0 0;font-size:10.5px;line-height:1.35;white-space:normal">
+    Market filter and kill switch lines: ended at the switch to V19${day}. They take out the bot's own
+    D3+E1 buys, so after it they would describe a V19 account.${sw==='unknown'
+      ?' The bot has not published the day it switched, so they are not drawn.':''}</td></tr>`;
+}
+// A quiet line for a drawn shadow line with back-filled days (forward-log rows marked
+// "backfilled": true): which days, and when they were filled in. They are drawn lighter.
+function benchFwdFillRow(fwd){
+  return (fwd||[]).filter(l=>l.drawn&&l.filled).map(l=>`<tr data-fill="${l.key}"><td colspan="4" class="nm"
+      style="padding:1px 0 2px;font-size:10.5px;line-height:1.35;white-space:normal;opacity:.85">${l.name}: ${
+      fwdFilledText(l.filled)}; drawn lighter.</td></tr>`).join('');
+}
+// One calm line per shadow line that is not on the chart, saying why: no log yet
+// (normal until the first night after the forward start), its first logged day not
+// yet a chart day, a fetch that can be retried, or a file that is malformed.
+function benchFwdRow(fwd){
+  const start=new Date(Date.parse(FORWARD_START+'T00:00:00Z'))
+    .toLocaleDateString('en-GB',{day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+  return (fwd||[]).filter(l=>!l.drawn).map(l=>{
+    const why=l.state==='error'?'could not be fetched just now: it is tried again with the next refresh'
+      :l.state==='malformed'?'not drawn: its forward log is malformed ('+mEsc(String(l.why||'').slice(0,90))+')'
+      :l.waiting?'its first logged day is not on the chart yet: a day joins once both sides have closed'
+      :'no data yet: its line starts on '+start+', from the first night’s forward log';
+    return `<tr data-fwd="${l.key}"><td colspan="4" class="nm" style="padding:2px 0;font-size:11px;line-height:1.35;white-space:normal">
+      <span style="color:${l.color}">○</span> ${l.name} — ${why}.</td></tr>`;
+  }).join('');
+}
+// The shadow lines' part of the footnote: what they are, where they come from, and
+// how they are put on the account's scale.
+function benchFwdNote(fwd){
+  if(!(fwd||[]).length) return '';
+  return '<b style="color:#a3e635">Shadow lines</b> (long dashes) are the original model — D3+E1 with '
+    +'tie-break A, '+(liveModel()==='V19'?'the rules the bot traded until its switch to V19'
+      :'the rules the bot trades now')+' — and the same with the 100-day market filter '
+    +'(no new buy in a market whose home index closed below its 100-day average). Neither is real money, '
+    +'and neither was traded. Each is read from its add-only forward log: from '
+    +new Date(Date.parse(FORWARD_START+'T00:00:00Z')).toLocaleDateString('en-GB',
+      {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'})
+    +' every night adds that day’s return from the model’s full run on this repo’s live-faithful '
+    +'simulator, and a logged day is never rewritten. A line starts at your account’s value on the last '
+    +'chart day before its first logged day and moves by the logged returns on the chart’s own days, so the '
+    +'gap is what the model did differently from then on. The model runs at its own size (HK$200,000 in '
+    +'2015, millions now), where order caps and board lots act unlike at yours.<br>';
+}
 // The kill switch line's part of the footnote: the rule, the blocks the build
 // replayed from the day-end history, the buys it takes out (escaped, numbers
 // through Number) and what it does not guess.
@@ -2704,7 +2981,13 @@ async function drawBench(r){
   // name, and no spanGaps - a Sim line ends where its data ends, and the
   // filter line shows a gap on a day its file has no figure for.
    .concat((r.sims||[]).map(s=>({benchKey:s.key, label:s.name, data:s.data, borderColor:s.color,
-      borderWidth:1.2, borderDash:[6,3,1,3], pointRadius:0, tension:.15, spanGaps:false})));
+      borderWidth:1.2, borderDash:[6,3,1,3], pointRadius:0, tension:.15, spanGaps:false})))
+  // The original model's shadow lines: long dashes, their own colours, nothing
+  // before the day they branch off the account and nothing past their last log.
+   .concat((r.fwd||[]).filter(l=>l.drawn).map(l=>({benchKey:l.key, label:l.name, data:l.data,
+      borderColor:l.color, borderWidth:1.4, borderDash:[9,4], pointRadius:0, tension:.15, spanGaps:false,
+      // a segment ending on a back-filled day is drawn lighter (benchFwdFillRow says which)
+      segment:{borderColor:c=>(l.bf&&l.bf[c.p1DataIndex])?l.color+'59':undefined}})));
   ds.forEach(d=>{ d.hidden=BENCH_HIDE.has(d.benchKey); });
   benchChart=new Chart(cv,{type:'line',data:{labels:r.labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,interaction:{intersect:false,mode:'index'},
     // The table above is the legend, and each of its rows shows or hides its
@@ -4607,14 +4890,7 @@ async function boot(){
   try{
     const r=await fetch('data.json?t='+Date.now()); DATA=await r.json();
     IDX=DATA.index||[];
-    // the headline says which backtest it is: the bot's own exit rules, or the validated engine if that study is missing
-    // (the start-money growth stays out of this sticky line: with the longer
-    // D3+E1 product and basis it pushed the header to ~40% of a small phone)
-    const h=DATA.headline||{};
-    $('#prod').textContent=DATA.product+' · '+DATA.generated+(h.basis?' · backtest on '+h.basis:'');
-    $('#stats').innerHTML=[
-      ['Win rate',h.win],['CAGR',h.cagr],['Max DD',h.maxdd],['Universe',DATA.universe_count+' products']
-    ].map(([k,v])=>`<div class="stat">${k}<b>${v}</b></div>`).join('');
+    renderHeader();
     renderActions();renderPositions();renderHistory();renderAllProducts();
   }catch(e){ $('#prod').textContent='Could not load data.json'; }
   loadBot();                       // async: overlays live bot positions/orders
@@ -4736,6 +5012,8 @@ function forwardLogProblem(j,must){
     if(typeof r.ret!=='number'||!isFinite(r.ret)||Math.abs(r.ret)>0.5) return 'a bad return on '+r.date;
     if(typeof r.history_moved_pct!=='number'||!isFinite(r.history_moved_pct))
       return 'no history_moved_pct on '+r.date;
+    // optional: true on a row written in one go after a missed period (drawn lighter)
+    if(r.backfilled!==undefined&&typeof r.backfilled!=='boolean') return 'a bad backfilled flag on '+r.date;
     prev=r.date;
   }
   return '';
@@ -4876,11 +5154,12 @@ function modelForward(logs){
   if(!lines.length) return null;
   const dates=[...new Set([].concat(...lines.map(l=>l.rows.map(r=>r.date))))].sort();
   const sets=lines.map(l=>{
-    const at=new Map(); let v=100;
-    for(const r of l.rows){ v*=1+r.ret; at.set(r.date,v); }
-    let cur=100; const data=[100];
-    for(const d of dates){ if(at.has(d)) cur=at.get(d); data.push(d>l.last?null:cur); }
-    return {l,data,end:v,days:l.rows.length};
+    const at=new Map(), back=new Set(); let v=100;
+    for(const r of l.rows){ v*=1+r.ret; at.set(r.date,v); if(r.backfilled===true) back.add(r.date); }
+    let cur=100; const data=[100], bf=[false];
+    for(const d of dates){ if(at.has(d)) cur=at.get(d); data.push(d>l.last?null:cur); bf.push(back.has(d)); }
+    // bf: the point is a back-filled day (written in one go after a missed period) - lighter
+    return {l,data,end:v,days:l.rows.length,bf,filled:fwdFilled(l.rows)};
   });
   return {labels:['start'].concat(dates),sets,first:dates[0],last:dates[dates.length-1],
           most:Math.max(...lines.map(l=>l.rows.length))};
@@ -4923,7 +5202,14 @@ function modelView(v){ MODEL_VIEW=v==='fwd'?'fwd':'bt'; try{ renderModel(); }cat
 function renderModel(){
   const el=$('#v-model');
   const b=V19B, g=(b&&b.guards)||{}, curves=MCURVES||[], logs=MLOGS||[];
-  let h='<div class="card" style="border-left:3px solid var(--amber)">'+
+  // V19 trading mode (step 2): the words follow the bot's published config.live_model
+  const v19Live=liveModel()==='V19';
+  let h=v19Live?'<div class="card" style="border-left:3px solid var(--blue)">'+
+    '<b>V19 is the live model.</b><div class="muted">The bot trades V19-Cap30-Live’s book and places '+
+    'every order; its orders and the book are on the Actions tab. This tab shows V19 and the original '+
+    'model (D3+E1 with tie-break A, the rules the bot traded until the switch) side by side. Positions, '+
+    'History and Calendar show your real account.</div></div>'
+    :'<div class="card" style="border-left:3px solid var(--amber)">'+
     '<b>Not live — nothing here has been traded.</b><div class="muted">The bot runs '+
     '<b>D3+E1</b> with tie-break A and places every order. This tab shows what V19-Cap30-Live '+
     '<i>would</i> hold, and V19 and the original model, the rules the bot trades, side by side. '+
@@ -4976,8 +5262,11 @@ function renderModel(){
        '% · ETFs '+(sp.etfs||0).toFixed(1)+'% · cash '+(sp.cash||0).toFixed(1)+'%</div></div>';
 
     h+='<div class="sec-h">Where V19 differs from your account</div><div class="card">'+
-       '<div class="muted" style="margin-bottom:6px">A comparison, <b>not</b> an instruction. '+
-       'Nothing below will be bought or sold.</div>';
+       (v19Live?'<div class="muted" style="margin-bottom:6px">The book against what the account holds '+
+         'now. The bot’s own orders for the next open are on the Actions tab; your hand-bought '+
+         'holdings are not the bot’s to trade.</div>'
+       :'<div class="muted" style="margin-bottom:6px">A comparison, <b>not</b> an instruction. '+
+       'Nothing below will be bought or sold.</div>');
     if(!live.size) h+='<div class="muted">No live positions published yet.</div>';
     else h+='<div class="muted">V19 holds, you do not: <b>'+(onlyV19.join(', ')||'nothing')+
          '</b></div><div class="muted" style="margin-top:4px">You hold, V19 does not: <b>'+
@@ -4991,8 +5280,9 @@ function renderModel(){
        '<div class="list-row"><span>TLT/TBF overlap</span><span>'+(g.tlt_tbf_overlap_days??'—')+' days</span></div>'+
        '</div></div>';
   }
-  h+='<div class="card"><b>Before V19 can trade</b><div class="muted">An order adapter exists '+
-     'and is tested, but is not connected to the bot. Turning it on is a reviewed change. At '+
+  if(!v19Live) h+='<div class="card"><b>Before V19 can trade</b><div class="muted">The bot works out '+
+     'V19’s plan on every trading run and publishes it on the Actions tab (V19 dry run - not traded), '+
+     'sending nothing. Switching V19 on is a separate one-line change, made only on your go. At '+
      'your account size the book reaches only about 0.68x invested, because several names cost '+
      'more than one board lot.</div></div>';
   el.innerHTML=h;
@@ -5023,7 +5313,10 @@ function modelChartHTML(curves,logs){
     for(const x of (fwd?fwd.sets:[])){ const mv=mMoved(x.l);
       if(mv!=null&&Math.abs(mv)>HISTORY_MOVED_RED) h+='<div class="muted" style="margin-top:6px;color:var(--red)">'+
         '<b>'+mEsc(x.l.short)+'’s last run moved its own past by '+v19Pct(mv)+'</b> against what it had '+
-        'logged. The logged forward days stand; its backtest line moved.</div>'; }
+        'logged. The logged forward days stand; its backtest line moved.</div>';
+      // days written in one go after a missed period: said quietly, and drawn lighter
+      if(x.filled) h+='<div class="muted" style="margin-top:6px;font-size:12px">'+mEsc(x.l.short)+': '+
+        fwdFilledText(x.filled)+'; drawn lighter.</div>'; }
   } else {
     if(!drawn.length) h+='<div class="muted" style="margin-top:10px"><b style="color:var(--red)">'+
       'No backtest line to draw.</b> Neither curve file loaded (see above).</div>';
@@ -5094,7 +5387,9 @@ async function drawModelChart(){
       const end=F?o.last:o.end;
       return {label:o.short+(st?' — STALE, ends '+end:''), data:x.data,
         borderColor:st?o.color+'8c':o.color, borderWidth:2, borderDash:st?[5,4]:[],
-        pointRadius:F&&r.labels.length<12?2:0, pointHitRadius:8, tension:.1, spanGaps:true}; });
+        pointRadius:F&&r.labels.length<12?2:0, pointHitRadius:8, tension:.1, spanGaps:true,
+        // Forward: a segment ending on a back-filled day is lighter (the note under the chart says which)
+        segment:F&&x.bf?{borderColor:c=>x.bf[c.p1DataIndex]?o.color+'59':undefined}:undefined}; });
     // log axis: ticks on a 1-2-5 ladder (HK$200k, 500k, 1M, 2M...), every one labelled
     const ladder=ax=>{ const t=[];
       for(let e=Math.floor(Math.log10(ax.min));e<=Math.ceil(Math.log10(ax.max));e++)
@@ -5209,7 +5504,8 @@ function headToHeadHTML(curves,logs){
     h+='<div class="muted" style="margin-top:6px">Same dates for every line: <b>'+fw.from+'</b> (the day-end '+
       'before the first logged day) → <b>'+fw.to+'</b> ('+fw.n+' logged day'+(fw.n===1?'':'s')+').</div>'+
       '<div class="list-wrap">';
-    h+=row('','Your account · D3+E1, tie-break A','<span class="pill">real</span>',fw.real.pct,true);
+    h+=row('',liveModel()==='V19'?'Your account · D3+E1, then V19 from the switch'
+      :'Your account · D3+E1, tie-break A','<span class="pill">real</span>',fw.real.pct,true);
     for(const m of fw.models) h+=row(mSwatch(m.l),mEsc(m.l.label),'<span class="pill">forward log</span>',m.pct,false);
     h+=left(logs.filter(l=>l.state!=='none'),l=>l.state==='ok')+'</div>';
   }
@@ -5217,6 +5513,260 @@ function headToHeadHTML(curves,logs){
     'anything — at this account’s volatility it takes <b>6–10 years</b> to show a Sharpe above zero. '+
     'The model lines started from HK$200,000 in 2015 and are millions of HK$ in size by now, where order '+
     'caps and board lots act unlike at your size.</div></div>';
+}
+
+// ================= V19 trading mode (step 2): the header and the Actions tab =================
+// Which model the bot trades is the bot's own word: bot_state.json config.live_model, written by
+// every trading run. Exactly "V19" is V19; anything else - "D3E1", missing, unknown, an older
+// bot - is D3+E1, the way the bot itself falls back. The switch is one line in
+// execution/ib_bot.py, and this page follows the next publish with no rebuild.
+// Before the live file has arrived the page has only the build's copy (data.json "live_model",
+// from bot_state.json at the hourly build): if that says V19, the header and the Actions tab
+// wait - 'loading', a neutral state - rather than flash D3+E1 for a moment; once the first try
+// is over (BOT_TRIED) and the live file did not come, the build's copy stands. A build without
+// the field, or one that says D3E1, draws D3+E1 at once, exactly as before.
+function liveModel(){
+  if(BOT){
+    const c=BOT.config;
+    return (c&&typeof c==='object'&&!Array.isArray(c)&&c.live_model==='V19')?'V19':'D3E1';
+  }
+  if(!(DATA&&DATA.live_model==='V19')) return 'D3E1';
+  return BOT_TRIED?'V19':'loading';
+}
+// The sticky header. D3+E1: exactly as before - the build's headline (the start-money growth
+// stays out of this line: with the longer D3+E1 product and basis it pushed the header to ~40%
+// of a small phone). V19: V19's AUDITED backtest from the build's headline_v19
+// (data/v19_headline.json), named a backtest on today's stock list; a build without it shows
+// dashes, never figures typed in here.
+function renderHeader(){
+  if(!DATA) return;
+  const prod=$('#prod'), stats=$('#stats');
+  if(!prod||!stats) return;
+  if(liveModel()==='loading'){
+    prod.textContent='Loading the live model…';
+    stats.innerHTML='<div class="stat">Live model<b style="color:var(--dim)">…</b></div>';
+    return;
+  }
+  if(liveModel()==='V19'){
+    const v=DATA.headline_v19, h=(v&&typeof v==='object'&&!Array.isArray(v))?v:null;
+    const t=x=>mEsc(x==null?'—':String(x));
+    prod.textContent='V19-Cap30-Live · '+DATA.generated+' · '
+      +(h?String(h.basis||'backtest on today’s stock list'):'V19’s backtest figures are not in this build');
+    stats.innerHTML=[['Win rate',h&&h.win],['CAGR',h&&h.cagr],['Max DD',h&&h.maxdd],['Universe',h&&h.universe]]
+      .map(([k,x])=>`<div class="stat">${k}<b>${t(x)}</b></div>`).join('');
+    return;
+  }
+  const h=DATA.headline||{};
+  prod.textContent=DATA.product+' · '+DATA.generated+(h.basis?' · backtest on '+h.basis:'');
+  stats.innerHTML=[
+    ['Win rate',h.win],['CAGR',h.cagr],['Max DD',h.maxdd],['Universe',DATA.universe_count+' products']
+  ].map(([k,v])=>`<div class="stat">${k}<b>${v}</b></div>`).join('');
+}
+// V19's figures in words, under the original model's cards in V19 mode (the card the D3+E1
+// note fills in D3+E1 mode). Every value from the build goes through mEsc or Number.
+function v19HeadlineNote(){
+  const v=DATA&&DATA.headline_v19, h=(v&&typeof v==='object'&&!Array.isArray(v))?v:null;
+  const w=(h&&Array.isArray(h.window))?h.window:[];
+  return `<div class="nm"><b>V19-Cap30-Live</b> holds a stock book of up to 10 names beside ETF sleeves
+    capped at 30% each (US-listed bond, dollar and commodity funds, BIL as cash, and two HK crypto ETFs),
+    resized at each close and traded at the next open. `+(h?`Its audited backtest on <b>today’s stock
+    list</b> (${mEsc(h.universe)}, ${mEsc(w[0]||'')} to ${mEsc(w[1]||'')}, from HK$200,000): win rate
+    ${mEsc(h.win)} (${Number(h.wins)} of ${Number(h.trades)} closed stock trades with a net return above
+    zero), growth ${mEsc(h.cagr)} a year, worst fall ${mEsc(h.maxdd)}. The list was picked in 2026 with
+    today’s winners in it, so these figures are inflated by hindsight. Source: the V19-Cap30-Live audit
+    pack of 14 Dec 2026 (data/v19_headline.json says how each figure was taken).`
+    :'Its audited backtest figures are not in this build.')+`</div>`;
+}
+// The V19 plan the bot published with its last trading run (bot_state.json "v19"): in D3+E1
+// mode a dry run it did NOT send, in V19 mode the orders it sent. null before the first one.
+function v19Plan(){
+  const v=BOT&&BOT.v19;
+  return (v&&typeof v==='object'&&!Array.isArray(v))?v:null;
+}
+// D3+E1 mode: the panel under today's cards. Nothing until the bot state has loaded.
+function v19DryRunHTML(){
+  if(!BOT) return '';
+  return `<div class="sec-h" style="margin-top:16px">V19 dry run - not traded</div>`+
+    `<div class="card" style="border-left:3px solid var(--amber);padding:10px 14px"><div class="nm">
+      What V19-Cap30-Live <i>would</i> send if it were the live model. <b>Nothing here was sent</b>: the bot
+      trades D3+E1 (the cards above). Each trading run works this plan out from the same account and
+      publishes it, so V19's first orders are known before any switch.</div>`+v19PlanBody(v19Plan(), false)+`</div>`;
+}
+// V19 mode: V19's signals - the orders of the last run, then the book they come from.
+function v19ActionsHTML(){
+  if(!ACT_BOOK||Date.now()-ACT_BOOK_AT>30*60e3) loadActBook();
+  let h=`<div class="sec-h">V19 signals — the bot trades these · ${mEsc(DATA.generated)}</div>`+
+    `<div class="card" style="border-left:3px solid var(--blue);padding:10px 14px"><div class="nm">
+      <b>Live model: V19-Cap30-Live.</b> Each trading run sells what V19 no longer holds and buys its book
+      at the next open, in board lots, sized from V19's target weights on the bot's own trading money.
+      First the orders of the bot's last run, then the book they come from.</div>`+
+      v19PlanBody(v19Plan(), true)+`</div>`;
+  return h+v19BookHTML(actBook());
+}
+// Everything it says comes from files, so any of it may be one long unbroken word: it
+// wraps anywhere rather than push a 320px phone sideways.
+function v19PlanBody(p, live){
+  return '<div style="overflow-wrap:anywhere;min-width:0">'+v19PlanInner(p, live)+'</div>';
+}
+function v19PlanInner(p, live){
+  const E=mEsc;
+  if(!p&&live&&!BOT) return `<div class="muted" style="margin-top:8px;color:var(--amber)">The bot’s live
+    state could not be loaded, so its orders are not shown: pull down to refresh.</div>`;
+  if(!p) return `<div class="muted" style="margin-top:8px">No V19 plan published yet: the bot publishes
+    one with each trading run.</div>`;
+  if(p.mode==='off'&&!live) return `<div class="muted" style="margin-top:8px">The dry run is switched off
+    in the bot (V19_PLAN “off”)${p.at?', last run '+E(String(p.at).slice(0,20)):''}: no plan was worked out.</div>`;
+  const num=v=>{ const n=Number(v); return (v!==null&&v!==''&&Number.isFinite(n))?n:null; };
+  const facts=[];
+  if(p.at) facts.push('run '+E(String(p.at).slice(0,20)));
+  if(p.book_as_of) facts.push('book of the '+E(String(p.book_as_of).slice(0,10))+' close');
+  if(p.settled_close) facts.push('last settled close '+E(String(p.settled_close).slice(0,10)));
+  if(num(p.trading_nav_hkd)!=null) facts.push('trading money HK$'+Math.round(num(p.trading_nav_hkd)).toLocaleString('en-GB'));
+  let h=facts.length?`<div class="nm" style="margin-top:8px;overflow-wrap:anywhere">${facts.join(' · ')}</div>`:'';
+  if(p.mode&&p.mode!==(live?'live':'plan')) h+=`<div class="nm" style="margin-top:6px;color:var(--red)">The bot
+    published this plan in “${E(String(p.mode).slice(0,12))}” mode, not “${live?'live':'plan'}”.</div>`;
+  if(p.refused) h+=`<div class="nm" style="margin-top:6px;color:var(--red)"><b>Refused:</b>
+    ${E(String(p.refused).slice(0,240))} — ${live?'no V19 order was sent':'it would have sent nothing'}.</div>`;
+  if(p.stale===true) h+=`<div class="nm" style="margin-top:6px;color:var(--amber)"><b>Stale book</b>
+    (book ${E(String(p.book_as_of||'?').slice(0,10))}, last settled close ${E(String(p.settled_close||'?').slice(0,10))}):
+    no buys; only sells of stocks whose close is at or below their stop.</div>`;
+  const orders=(Array.isArray(p.orders)?p.orders:[]).filter(o=>o&&typeof o==='object');
+  // V19 mode: what became of each order is the bot's own per-order result (ib_bot _v19_execute,
+  // the block's "results": {symbol, action, qty, status, note}), joined by symbol and action,
+  // each result used once. Only what the bot says it sent is called sent: an HK or JP buy left
+  // at 23:35 reads "market not settled", a buy whose currency could not be funded says so.
+  let rs=null, have=Array.isArray(p.results);
+  if(live){
+    const pool=(have?p.results:[]).filter(r=>r&&typeof r==='object'), used=new Set();
+    const up=v=>String(v==null?'':v).toUpperCase();
+    rs=orders.map(o=>{ const k=pool.findIndex((r,j)=>!used.has(j)&&String(r.symbol)===String(o.symbol)
+                                                    &&up(r.action)===up(o.action));
+      if(k<0) return null; used.add(k); return pool[k]; });
+  }
+  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">${live?'Planned orders':'Orders it would send'}
+    (${orders.length})</div>`;
+  if(live&&orders.length){
+    if(!have) h+=`<div class="nm" style="color:var(--amber)">The bot published no result for each order
+      this run, so none of these is known to have been sent.</div>`;
+    else{ const n=f=>rs.filter(f).length, st=r=>v19OrderState(r).k;
+      h+=`<div class="nm">${[['sent',n(r=>st(r)==='sent')],['filled',n(r=>st(r)==='filled')],
+        ['not sent',n(r=>st(r)==='skip'||st(r)==='none'||st(r)==='dry')],['refused by IB',n(r=>st(r)==='rej')]]
+        .filter(x=>x[1]).map(x=>x[1]+' '+x[0]).join(' · ')||'none sent'}.</div>`; }
+  }
+  h+=orders.length
+    ?'<div class="list-wrap" style="margin-top:6px">'+orders.map((o,i)=>v19OrderRow(o, live?(rs[i]||null):undefined)).join('')+'</div>'
+    :'<div class="nm">None.</div>';
+  const skips=(Array.isArray(p.skips)?p.skips:[]).filter(s=>s!=null);
+  if(skips.length){
+    const one=s=>typeof s==='object'?E(String(s.symbol||s.ticker||''))+(s.reason||s.why?' — '+E(String(s.reason||s.why).slice(0,160)):'')
+                                     :E(String(s).slice(0,160));
+    h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">Skipped (${skips.length})</div>`+
+       `<div class="nm" style="overflow-wrap:anywhere">${skips.slice(0,12).map(one).join('<br>')}${skips.length>12
+         ?'<br>and '+(skips.length-12)+' more':''}</div>`;
+  }
+  // IB's what-if preview of each planned BUY (ib_orders.whatif): {symbol, qty, limit, ok,
+  // amount, commission, total, warn} or {.., error}; {symbol, skipped} where the client has none
+  const wi=(Array.isArray(p.whatif)?p.whatif:[]).filter(w=>w&&typeof w==='object');
+  if(wi.length){
+    const res=w=>{ const bad=w.ok===false||!!w.error, ok=!bad&&w.ok===true;
+      const msg=bad?(w.error||''):w.skipped?w.skipped
+        :[w.amount?'amount '+w.amount:'', w.commission?'commission '+w.commission:'', w.warn?'warning: '+w.warn:'']
+          .filter(Boolean).join(', ');
+      return E(String(w.symbol||w.ticker||''))+': '+(bad?'<span style="color:var(--red)">refused</span>'
+        :ok?'<span style="color:var(--green)">accepted</span>':w.skipped?'not checked':'no answer')
+        +(msg?' — '+E(String(msg).slice(0,160)):''); };
+    h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">IB's order check for the buys
+      (what-if, nothing placed)</div><div class="nm" style="overflow-wrap:anywhere">${wi.map(res).join('<br>')}</div>`;
+  }
+  return h;
+}
+// One per-order result as a state: k (sent, filled, rej, dry, skip, none) and its pill. The
+// bot's place() answers "sent" (IB has it, fill unknown), "filled", "REJECTED", "dry"; an order
+// it held back is "skipped" with a note, one with no answer "not sent".
+function v19OrderState(r){
+  if(!r) return {k:'none', pill:'<span class="pill" style="opacity:.6">no result recorded</span>'};
+  const s=String(r.status==null?'':r.status);
+  if(s==='filled') return {k:'filled', pill:'<span class="pill" style="background:rgba(46,204,113,.16);color:var(--green);font-weight:700">✓ FILLED</span>'};
+  if(s==='sent'||s==='pending'||s==='ok') return {k:'sent', pill:'<span class="pill" style="background:rgba(255,255,255,.07)">→ SENT</span>'};
+  if(s==='REJECTED') return {k:'rej', pill:'<span class="pill" style="background:rgba(255,107,107,.18);color:var(--red);font-weight:700">⚠️ REJECTED</span>'};
+  if(s==='dry') return {k:'dry', pill:'<span class="pill">dry run, not sent</span>'};
+  return {k:'skip', pill:'<span class="pill" style="background:rgba(255,193,7,.18);color:var(--amber);font-weight:700">NOT SENT</span>'};
+}
+// r: the bot's result for this order (V19 mode), null when it published none for it, or
+// undefined in the dry run, which sends nothing and has no results.
+function v19OrderRow(o, r){
+  const E=mEsc, act=String(o.action||'').toUpperCase(), buy=act==='BUY';
+  const n=v=>{ const x=Number(v); return (v!==null&&v!==''&&Number.isFinite(x))?x:null; };
+  const px=n(o.px_local), est=n(o.est_hkd), q=n(o.qty), lot=n(o.lot);
+  const S=r===undefined?null:v19OrderState(r), rq=r?n(r.qty):null;
+  const part=S&&(S.k==='sent'||S.k==='filled')&&rq!=null&&q!=null&&rq!==q?'sent '+rq.toLocaleString('en-GB')
+    +' of '+q.toLocaleString('en-GB'):'';
+  const note=r&&r.note?String(r.note).slice(0,200):'';
+  return `<div class="list-row" style="display:block;cursor:default"><div style="min-width:0">
+    <b class="${buy?'pnl-pos':'pnl-neg'}">${E(act)}</b> <b>${E(o.symbol)}</b>
+    <span class="pill">qty ${q==null?'—':q.toLocaleString('en-GB')}</span>${o.kind?` <span class="pill">${E(o.kind)}</span>`:''}${S?' '+S.pill:''}
+    <div class="nm" style="overflow-wrap:anywhere">${px==null?'':'@ '+E(money(px))+' '+E(o.ccy||'')+' · '}${est==null?''
+      :'≈ HK$'+Math.round(est).toLocaleString('en-GB')+' · '}${lot!=null&&lot>1?'lot '+lot+' · ':''}${E(o.reason||'')}${
+      part||note?`<br><span style="color:${S&&S.k==='rej'?'var(--red)':S&&S.k==='skip'?'var(--amber)':'inherit'}">${
+        E([part, note].filter(Boolean).join(' — '))}</span>`:''}</div></div></div>`;
+}
+// The V19 target book for the Actions tab (V19 mode only), read raw like the Model tab's copy,
+// at most every 30 minutes; a failed read is tried again a minute later.
+let ACT_BOOK=null, ACT_BOOK_AT=0, ACT_BOOK_BUSY=false;
+async function loadActBook(){
+  if(ACT_BOOK_BUSY) return;
+  ACT_BOOK_BUSY=true;
+  let f;
+  try{ f=await fetchRaw('v19_target_book.json'); }catch(e){ f={kind:'unreachable',status:0}; }
+  ACT_BOOK=f; ACT_BOOK_AT=f.kind==='ok'?Date.now():Date.now()-29*60e3; ACT_BOOK_BUSY=false;
+  if(DATA&&liveModel()==='V19') renderActions();
+}
+function actBook(){
+  const f=ACT_BOOK, j=(f&&f.kind==='ok')?f.j:null;
+  return (j&&typeof j==='object'&&!Array.isArray(j)&&j.schema==='v19_target_book/1')?j:null;
+}
+function v19BookHTML(b){
+  const E=mEsc, f=ACT_BOOK;
+  let h=`<div class="sec-h" style="margin-top:14px">V19's book</div>`;
+  if(!b){
+    if(!f) return h+'<div class="muted">Loading V19’s book…</div>';
+    return h+mCard(f.kind==='rate'||f.kind==='unreachable'?'amber':'red','V19’s target book could not be shown.',
+      E(f.kind==='ok'?'not a target book file':mFetchWhy(f))+'. The orders above are the bot’s own record '+
+      'and do not depend on this copy.',false);
+  }
+  const num=v=>{ const x=Number(v); return (v!==null&&v!==''&&Number.isFinite(x))?x:null; };
+  const pc=v=>num(v)==null?'—':num(v).toFixed(1)+'%';
+  const age=mAgeDays(b.as_of_bar,Date.now());
+  h+=`<div class="card" style="padding:10px 14px;overflow-wrap:anywhere"><div class="nm">Decided on the
+    ${E(String(b.decided_on_close||b.as_of_bar||'?').slice(0,10))} close${b.generated_utc?' · built '
+    +E(String(b.generated_utc).slice(0,16).replace('T',' '))+' UTC':''}.</div>`;
+  if(age>MODEL_OLD_DAYS) h+=`<div class="nm" style="margin-top:6px;color:var(--red)"><b>This book is ${
+    isFinite(age)?age+' days':'of unknown'} old</b>: the nightly build may have stopped.</div>`;
+  // the trades V19 queued at that close for the next open
+  const nx=Array.isArray(b.next_open)?b.next_open.filter(x=>x&&typeof x==='object'):null;
+  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">Queued for the next open</div>`;
+  if(!nx) h+='<div class="nm">This book carries no list of queued trades (it was built before they were published).</div>';
+  else if(!nx.length) h+='<div class="nm">Nothing queued: V19 keeps its book as it is.</div>';
+  else h+='<div class="list-wrap" style="margin-top:6px">'+nx.map(x=>{ const a=String(x.action||'').toUpperCase();
+      return `<div class="list-row" style="display:block;cursor:default"><b class="${a==='BUY'||a==='ADD'?'pnl-pos':'pnl-neg'}">${E(a)}</b>
+        <b>${E(x.ticker)}</b><div class="nm" style="overflow-wrap:anywhere">${E(x.reason||'')}</div></div>`; }).join('')+'</div>';
+  // what it holds once they are done (an older book: what it held at that close)
+  const tg=Array.isArray(b.target_after_next_open)?b.target_after_next_open.filter(x=>x&&typeof x==='object'):null;
+  const rows=tg||[...(b.stocks||[]).map(x=>Object.assign({kind:'stock'},x)),
+                  ...(b.etfs||[]).map(x=>Object.assign({kind:'etf',ccy:'USD'},x))];
+  const cash=tg?num(b.cash_pct):num((b.split_pct||{}).cash);
+  h+=`<div class="nm" style="margin-top:10px;font-weight:700;color:var(--txt)">${tg?'Holdings after the next open'
+    :'Holdings at that close'}</div><div class="v19-hdr" style="margin-top:4px"><span>Holding</span><span>Weight · cut-loss</span></div>`;
+  h+='<div class="list-wrap" style="margin-top:0">'+rows.slice().sort((x,y)=>(num(y.weight_pct)||0)-(num(x.weight_pct)||0))
+    .map(x=>`<div class="list-row" style="cursor:default"><span style="min-width:0"><b>${E(x.ticker)}</b>
+      <span class="pill">${E(x.kind==='etf'?'ETF':(x.market||'stock'))}</span></span><span style="white-space:nowrap">${pc(x.weight_pct)}${
+      num(x.stop)!=null?' · '+E(money(num(x.stop)))+(x.ccy?' '+E(x.ccy):''):''}</span></div>`).join('')+
+    `<div class="list-row" style="cursor:default"><span class="muted">Cash</span><span>${pc(cash)}</span></div></div>`;
+  const sum=rows.reduce((s,x)=>s+(num(x.weight_pct)||0),0)+(cash||0);
+  if(tg&&Math.abs(sum-100)>0.5) h+=`<div class="nm" style="margin-top:6px;color:var(--amber)">The weights and cash
+    add up to ${sum.toFixed(1)}%, not 100%.</div>`;
+  return h+`<div class="nm" style="margin-top:8px">Weights of the trading money, not share counts: the bot
+    sizes each order from them, rounded down to a board lot.</div></div>`;
 }
 
 </script>

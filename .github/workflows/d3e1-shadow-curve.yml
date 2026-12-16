@@ -6,11 +6,19 @@ name: D3+E1 shadow curve (original model)
 # dashboard's Model tab, plus data/d3e1_forward_log.json (forward_log/1): from 2026-12-16 on, each night's day returns for the
 # new dates, appended and never changed. See engine/shadow_d3e1/README.md.
 #
+# The same run also simulates the original model WITH the 100-day market filter (no new buy in a market whose home index closes
+# below its 100-day average; exits never gated; switched on in the frozen simulator from outside, engine/shadow_d3e1/
+# market_filter.py) and commits data/d3e1_mf_shadow_curve.json and data/d3e1_mf_forward_log.json the same way.
+#
+# The two lines stand alone (review L4): each is committed when its own files pass their own checks. A refused line fails the
+# run (red, with an ::error::), but never holds back the other: the commit job runs after a failed build job too, and checks
+# and commits each line separately.
+#
 # It does NOT trade and changes nothing the bot does: execution/ never reads these files. The past part of the line is a
 # backtest on today's list that no account could have achieved.
 #
 # Least privilege, as in daily.yml: the build job runs PyPI code and holds a read-only token; the small commit job (main only)
-# holds the write token, installs nothing, checks the hand-over with the standard library and commits those two files only.
+# holds the write token, installs nothing, checks the hand-over with the standard library and commits those four files only.
 #
 # 02:30 UTC Tue-Sat: after the V19 job (02:00) and after Yahoo has settled the previous US session.
 
@@ -50,7 +58,7 @@ jobs:
       - name: Install pinned packages
         run: python -m pip install --quiet --no-deps "numpy==2.4.6" "pandas==3.0.3" "python-dateutil==2.9.0.post0" "six==1.17.0" "tzdata==2026.2"
 
-      # As-traded bars from 2014 for ~890 names and the SEC facts E1 reads. The key rotates every run so each night saves
+      # As-traded bars from 2014 for ~890 names and the four home indices, and the SEC facts E1 reads. The key rotates every run so each night saves
       # the refreshed cache; restore-keys take the newest one. An empty cache is a cold build (works, just slower).
       - name: Restore the bar and SEC cache
         uses: actions/cache/restore@v4
@@ -60,9 +68,10 @@ jobs:
           restore-keys: |
             d3e1-shadow-
 
-      # Writes the curve and, from 2026-12-16 on, the add-only forward log (the committed log plus tonight's new dates; the run
-      # id in each new row comes from GITHUB_RUN_ID). No log file is handed over before there is a row.
-      - name: Run the original model through the frozen simulator
+      # Writes each curve and, from 2026-12-16 on, its add-only forward log (the committed log plus tonight's new dates; the run
+      # id in each new row comes from GITHUB_RUN_ID) when that line passes its own checks. Exit 2 when a line was refused: this
+      # step, and so the run, fails loudly, while the other line's files are still handed over. No log file before a row.
+      - name: Run the original model, without and with the market filter, through the frozen simulator
         id: run
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
@@ -73,9 +82,12 @@ jobs:
             --out "$RUNNER_TEMP/out/d3e1_shadow_curve.json" \
             --report "$RUNNER_TEMP/out/report.json" \
             --log "$RUNNER_TEMP/out/d3e1_forward_log.json" --log-from data/d3e1_forward_log.json \
+            --mf on --mf-out "$RUNNER_TEMP/out/d3e1_mf_shadow_curve.json" \
+            --mf-report "$RUNNER_TEMP/out/report_mf.json" \
+            --mf-log "$RUNNER_TEMP/out/d3e1_mf_forward_log.json" --mf-log-from data/d3e1_mf_forward_log.json \
             ${{ inputs.cold_build && '--cold' || '' }}
 
-      # Saved even when the curve was refused, so the next night starts warm. Every cache file is written atomically.
+      # Saved even when a curve was refused, so the next night starts warm. Every cache file is written atomically.
       - name: Save the cache
         if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
         uses: actions/cache/save@v4
@@ -83,28 +95,54 @@ jobs:
           path: ~/.cache/d3e1-shadow
           key: d3e1-shadow-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Check the curve, the report and the forward log
+      # Each line on its own: a curve that is there must pass; a missing one is named (its report says why).
+      - name: Check the curves, the reports and the forward logs
+        if: ${{ !cancelled() }}
         run: |
-          python engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/out/d3e1_shadow_curve.json" --report "$RUNNER_TEMP/out/report.json" \
-            --max-age-days 6 --log "$RUNNER_TEMP/out/d3e1_forward_log.json" --log-git-path data/d3e1_forward_log.json
+          bad=0
+          if [ -f "$RUNNER_TEMP/out/d3e1_shadow_curve.json" ]; then
+            python engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/out/d3e1_shadow_curve.json" --report "$RUNNER_TEMP/out/report.json" \
+              --max-age-days 6 --log "$RUNNER_TEMP/out/d3e1_forward_log.json" --log-git-path data/d3e1_forward_log.json || bad=1
+          else
+            echo "::error::the original model's curve was refused tonight (see report.json)"; bad=1
+          fi
+          if [ -f "$RUNNER_TEMP/out/d3e1_mf_shadow_curve.json" ]; then
+            python engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/out/d3e1_mf_shadow_curve.json" --variant mf \
+              --report "$RUNNER_TEMP/out/report_mf.json" --max-age-days 6 \
+              --log "$RUNNER_TEMP/out/d3e1_mf_forward_log.json" --log-git-path data/d3e1_mf_forward_log.json || bad=1
+          else
+            echo "::error::the market-filter curve was refused tonight (see report_mf.json)"; bad=1
+          fi
+          exit $bad
 
       - name: Summary
         if: ${{ !cancelled() }}
         run: |
-          python -I - "$RUNNER_TEMP/out/report.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          python -I - "$RUNNER_TEMP/out/report.json" "$RUNNER_TEMP/out/report_mf.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, sys
           try:
               r = json.load(open(sys.argv[1], encoding="utf-8"))
           except Exception as e:
               print("No report (%s)." % type(e).__name__)
               raise SystemExit(0)
+          try:
+              f = json.load(open(sys.argv[2], encoding="utf-8"))
+          except Exception:
+              f = {}
           e, d, m = r.get("e1") or {}, r.get("data") or {}, r.get("result") or {}
           print("### D3+E1 shadow curve, %s to %s" % (r.get("start_date"), r.get("end")))
-          if r.get("refused"):
-              print("**REFUSED:** %s" % r["refused"])
-          if m:
-              print("- end HK$%s, %s a year, worst fall %s, %s closed trades" % ("{:,.0f}".format(m["end_value"]),
-                    "%+.1f%%" % (100 * m["annual"]) if m.get("annual") is not None else "n/a", "%+.1f%%" % (100 * m["worst_fall"]), m.get("closed_trades")))
+          for name, x in (("original model", r), ("with market filter", f)):
+              if x.get("refused"):
+                  print("**REFUSED (%s):** %s" % (name, x["refused"]))
+          for name, x in (("original model", m), ("with market filter", f.get("result") or {})):
+              if x:
+                  print("- %s: end HK$%s, %s a year, worst fall %s, %s closed trades, %s buys filled" % (name, "{:,.0f}".format(x["end_value"]),
+                        "%+.1f%%" % (100 * x["annual"]) if x.get("annual") is not None else "n/a", "%+.1f%%" % (100 * x["worst_fall"]),
+                        x.get("closed_trades"), x.get("buys_filled")))
+          mf = f.get("market_filter") or {}
+          if mf.get("indices"):
+              print("- market filter: %s candidates skipped; last bar %s" % (mf.get("candidates_skipped"), ", ".join(
+                    "%s %s" % (k, "below" if v.get("below") else "above") for k, v in mf["indices"].items())))
           print("- E1: %s; %s US dips, %s blocked, %s unscored and kept, %d names failed, %d used an older SEC copy, %s SEC requests"
                 % (e.get("ran"), e.get("cards"), e.get("blocked"), e.get("unscored_kept"), len(e.get("names_failed") or []),
                    len(e.get("stale_fallback") or []), e.get("sec_requests")))
@@ -115,17 +153,20 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: d3e1-shadow-curve
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
           retention-days: 3
 
-  # Only on main, and only ever the two data files. On a push race it starts again from the new origin/main (fetch, reset,
-  # check the log against that HEAD, copy, commit) instead of rebasing a commit made on another base.
+  # Only on main, and only ever the four data files (two curves, two logs). It runs after a failed build job too (review L4):
+  # it trusts nothing the build job says, checks each line's files itself with the standard library, and commits each line that
+  # passes; a line that does not is left out and fails this job with an ::error::. On a push race it starts again from the new
+  # origin/main (fetch, reset, check each line against that HEAD, copy, commit) instead of rebasing a commit made on another base.
   commit:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -135,46 +176,73 @@ jobs:
         with:
           ref: main
 
-      # Downloaded OUTSIDE the checkout; only the two data files, and only after they pass the checks, reach the commit.
+      # Downloaded OUTSIDE the checkout; only the data files that pass their checks reach the commit.
       - uses: actions/download-artifact@v4
         with:
           name: d3e1-shadow-curve
           path: ${{ runner.temp }}/in
 
-      - name: Check the hand-over (standard library only)
+      - name: Check the hand-over for links (standard library only)
         run: |
-          for f in d3e1_shadow_curve.json d3e1_forward_log.json; do
-            if [ -L "$RUNNER_TEMP/in/$f" ]; then echo "$f is a link in the hand-over"; exit 1; fi
+          for f in d3e1_shadow_curve.json d3e1_forward_log.json d3e1_mf_shadow_curve.json d3e1_mf_forward_log.json report.json report_mf.json; do
+            if [ -L "$RUNNER_TEMP/in/$f" ]; then echo "::error::$f is a link in the hand-over"; exit 1; fi
           done
-          if [ ! -f "$RUNNER_TEMP/in/d3e1_shadow_curve.json" ]; then echo "no curve file in the hand-over"; exit 1; fi
-          python3 -I engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/in/d3e1_shadow_curve.json" --report "$RUNNER_TEMP/in/report.json" \
-            --max-age-days 6 --log "$RUNNER_TEMP/in/d3e1_forward_log.json" --log-git-path data/d3e1_forward_log.json
 
-      - name: Commit and push the data files
+      - name: Commit and push the data files, each line on its own checks
         run: |
           git config user.name "signals-bot"
           git config user.email "actions@users.noreply.github.com"
+          pushed=""
           for i in 1 2 3; do
             git fetch --quiet --depth 1 origin +refs/heads/main:refs/remotes/origin/main
             git reset --quiet --hard origin/main
-            # the log must still extend the copy committed at this HEAD
-            python3 -I engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/in/d3e1_shadow_curve.json" --report "$RUNNER_TEMP/in/report.json" \
-              --max-age-days 6 --log "$RUNNER_TEMP/in/d3e1_forward_log.json" --log-git-path data/d3e1_forward_log.json
-            cp "$RUNNER_TEMP/in/d3e1_shadow_curve.json" data/d3e1_shadow_curve.json
-            git add data/d3e1_shadow_curve.json
-            if [ -f "$RUNNER_TEMP/in/d3e1_forward_log.json" ]; then
-              cp "$RUNNER_TEMP/in/d3e1_forward_log.json" data/d3e1_forward_log.json
-              git add data/d3e1_forward_log.json
+            ok=""; refused=""
+            # the original model: its curve, report and log checked against this HEAD (the log must extend the committed copy)
+            if [ -f "$RUNNER_TEMP/in/d3e1_shadow_curve.json" ] && python3 -I engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/in/d3e1_shadow_curve.json" \
+                --report "$RUNNER_TEMP/in/report.json" --max-age-days 6 \
+                --log "$RUNNER_TEMP/in/d3e1_forward_log.json" --log-git-path data/d3e1_forward_log.json; then
+              cp "$RUNNER_TEMP/in/d3e1_shadow_curve.json" data/d3e1_shadow_curve.json
+              git add data/d3e1_shadow_curve.json
+              if [ -f "$RUNNER_TEMP/in/d3e1_forward_log.json" ]; then
+                cp "$RUNNER_TEMP/in/d3e1_forward_log.json" data/d3e1_forward_log.json
+                git add data/d3e1_forward_log.json
+              fi
+              ok="$ok data/d3e1_shadow_curve.json"
+            else
+              refused="$refused original-model"
+            fi
+            # the original model with the market filter: the same, with its own model and report
+            if [ -f "$RUNNER_TEMP/in/d3e1_mf_shadow_curve.json" ] && python3 -I engine/shadow_d3e1/check_curve.py "$RUNNER_TEMP/in/d3e1_mf_shadow_curve.json" \
+                --variant mf --report "$RUNNER_TEMP/in/report_mf.json" --max-age-days 6 \
+                --log "$RUNNER_TEMP/in/d3e1_mf_forward_log.json" --log-git-path data/d3e1_mf_forward_log.json; then
+              cp "$RUNNER_TEMP/in/d3e1_mf_shadow_curve.json" data/d3e1_mf_shadow_curve.json
+              git add data/d3e1_mf_shadow_curve.json
+              if [ -f "$RUNNER_TEMP/in/d3e1_mf_forward_log.json" ]; then
+                cp "$RUNNER_TEMP/in/d3e1_mf_forward_log.json" data/d3e1_mf_forward_log.json
+                git add data/d3e1_mf_forward_log.json
+              fi
+              ok="$ok data/d3e1_mf_shadow_curve.json"
+            else
+              refused="$refused market-filter"
             fi
             if git diff --cached --quiet; then
-              echo "no change"; exit 0
+              echo "no change"; pushed=yes; break
             fi
-            staged=$(git diff --cached --name-only | grep -v -x -e data/d3e1_shadow_curve.json -e data/d3e1_forward_log.json || true)
+            staged=$(git diff --cached --name-only | grep -v -x -e data/d3e1_shadow_curve.json -e data/d3e1_forward_log.json \
+              -e data/d3e1_mf_shadow_curve.json -e data/d3e1_mf_forward_log.json || true)
             if [ -n "$staged" ]; then echo "refusing: other files staged: $staged"; exit 1; fi
-            # as_of comes from the file just checked, never from the build job
-            as_of=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["as_of_bar"])' data/d3e1_shadow_curve.json)
-            git commit --quiet -m "d3e1 shadow: curve to ${as_of} [skip ci]"
-            git push origin HEAD:refs/heads/main && exit 0
+            # as_of comes from the files just checked, never from the build job; curves committed together end on the same bar
+            as_of=$(python3 -I -c 'import json,sys;v={json.load(open(f))["as_of_bar"] for f in sys.argv[1:]};assert len(v)==1,v;print(v.pop())' $ok)
+            case "$refused" in
+              "") what="curves" ;;
+              *original-model*) what="market-filter curve" ;;
+              *) what="original-model curve" ;;
+            esac
+            git commit --quiet -m "d3e1 shadow: ${what} to ${as_of} [skip ci]"
+            if git push origin HEAD:refs/heads/main; then pushed=yes; break; fi
             echo "push race, retry $i"; sleep 10
           done
-          exit 1
+          if [ -z "$pushed" ]; then echo "::error::could not push after 3 tries"; exit 1; fi
+          if [ -n "$refused" ]; then
+            echo "::error::not committed tonight:$refused (refused by the run or failed its checks; see the build job's reports)"; exit 1
+          fi

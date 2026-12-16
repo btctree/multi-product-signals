@@ -638,6 +638,7 @@ def _execute(todo, done):
                 p.contract.exchange = p.contract.exchange or "SMART"
                 ib.qualifyContracts(p.contract)
                 sending = (p.contract, qty)
+                sold_ysym = ysym
                 trade = ib.placeOrder(p.contract, MarketOrder("SELL", qty))
                 ib.sleep(2)
                 # Read the verdict. This path used to record no status at all,
@@ -686,6 +687,11 @@ def _execute(todo, done):
                 sent.append(sending)
                 if refusal:
                     refused.append((sending[0], sending[1], c["id"]))
+                else:
+                    # V19 must not buy back what the owner sold from the phone
+                    # (ib_bot._v19_blocked). After the DONE save, like the
+                    # alerts, and it never raises.
+                    ib_bot.note_phone_sell(state, sold_ysym, sending[1])
             # The alert goes AFTER that save, never between placeOrder and it:
             # anything raising in that window leaves the issue un-done and
             # re-executes the SELL on the next poll. The alert helpers cannot

@@ -189,6 +189,51 @@ def model_headline(h):
         return None
 
 
+def v19_headline(h):
+    """The header's figures for V19-Cap30-Live, from data/v19_headline.json, or
+    None when the file is absent or malformed. Never raises.
+
+    The page shows these instead of `headline` only while the bot's published
+    config.live_model is "V19" (owner's decision 15 Dec 2026: V19's AUDITED
+    backtest - win rate, growth a year, worst fall, universe - labelled as a
+    backtest on today's stock list). Nothing the bot reads comes from here.
+    The figures are a frozen study result (the V19 audit pack of 14 Dec 2026),
+    copied once with their source; no build recomputes them."""
+    try:
+        if not isinstance(h, dict) or h.get("schema") != "v19_headline/1":
+            return None
+        win, cagr, dd = float(h["win_pct"]), float(h["cagr_pct"]), float(h["max_dd_pct"])
+        names, trades, wins = int(h["universe_names"]), int(h["trades"]), int(h["wins"])
+        w0, w1 = h["window"]
+        if not all(map(math.isfinite, (win, cagr, dd))) or not (0 < win < 100) \
+                or not (dd < 0 < cagr) or not (0 < wins <= trades) or names <= 0:
+            return None
+        # the rounded rate must be the one its own counts give
+        if abs(round(100.0 * wins / trades, 1) - win) > 1e-9:
+            return None
+        dt.date.fromisoformat(w0), dt.date.fromisoformat(w1)
+        basis = str(h.get("basis") or "")
+        if "today's stock list" not in basis:
+            return None
+        return {"model": str(h.get("model") or "V19-Cap30-Live"),
+                "win": f"{win:.1f}%", "cagr": f"{cagr:.2f}%", "maxdd": f"{dd:.2f}%",
+                "universe": f"{names} names", "trades": trades, "wins": wins,
+                "window": [w0, w1], "basis": basis,
+                "win_definition": str(h.get("win_definition") or ""),
+                "source": str(h.get("source") or "")}
+    except Exception:
+        return None
+
+
+def live_model_hint(state):
+    """"V19" when bot_state.json's config.live_model is exactly "V19", else
+    "D3E1" - the bot's own fallback for anything else. Never raises."""
+    try:
+        return "V19" if state["config"]["live_model"] == "V19" else "D3E1"
+    except Exception:
+        return "D3E1"
+
+
 def main():
     import sys
     PROD_DIR.mkdir(parents=True, exist_ok=True)
@@ -339,6 +384,17 @@ def main():
             headline = {"win": "n/a", "cagr": "n/a", "maxdd": "n/a", "grows": "n/a",
                         "years": "n/a", "basis": "n/a"}
 
+    # V19's audited figures, beside the D3+E1 headline above (never instead of
+    # it): the page picks one by the bot's published config.live_model, so the
+    # one-line switch commit is all it takes - no rebuild has to land first.
+    try:
+        headline_v19 = v19_headline(load_json(DATA_DIR / "v19_headline.json", None))
+    except Exception:
+        headline_v19 = None              # malformed JSON: no V19 header, never fail
+    if headline_v19 is None:
+        print("::warning::data/v19_headline.json missing or malformed - the page shows "
+              "no V19 figures in V19 mode")
+
     payload = {
         "generated": today,
         # when this build's price download STARTED, UTC - see generated_at()
@@ -347,6 +403,12 @@ def main():
                     if MODEL == "D3E1" else
                     "D: score>60 dips + crypto trend · 15 positions (13+2)"),
         "headline": headline,
+        # V19-Cap30-Live's audited backtest, for the header in V19 mode
+        "headline_v19": headline_v19,
+        # the build's copy of the bot's config.live_model: the page waits on the
+        # live file instead of flashing D3+E1 when this says V19 (the live file,
+        # read raw, always decides)
+        "live_model": live_model_hint(bot_state),
         # which stock signals ran and what E1 decided - see model_report()
         "model": model,
         # monitored = products with analyzable data (matches the Search list);

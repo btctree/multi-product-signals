@@ -216,8 +216,8 @@ def t4_the_wiring():
     drop while every number above still came out right."""
     page = io.open(PAGE, encoding="utf-8").read().replace(" ", "")
     flat = page.replace("\n", "")
-    assert "BENCH={hist:h,bench:BENCH.bench,others:BENCH.others,sims:BENCH.sims};" in flat, \
-        "refreshBenchHist no longer carries the Sim lines through the five-minute refresh"
+    assert "BENCH={hist:h,bench:BENCH.bench,others:BENCH.others,sims:BENCH.sims,fwd:BENCH.fwd};" \
+        in flat, "refreshBenchHist no longer carries the Sim and shadow lines through the five-minute refresh"
     assert "constBENCH_SIM_URL='sim_lines.json';" in page, "the Sim file must be same-origin"
     assert "if(!BENCH_KEYS.includes(k))return;" in page, "benchToggle takes keys that are not lines"
     assert "plugins:{legend:{display:false}," in page, "the Chart.js legend is back beside the table"

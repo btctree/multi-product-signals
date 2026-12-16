@@ -6,6 +6,18 @@
 "Equity",
 "Real Estate Investment Trusts"
 ],
+"added": [
+{
+"codes": [
+"3042.HK",
+"3046.HK"
+],
+"board_lot": 100,
+"what": "ChinaAMC Bitcoin ETF and ChinaAMC Ether ETF, HKD counters (exchange-traded funds, not in the Equity/REIT categories above)",
+"source": "HKSCC circular CD/DNS/CCASS/113/2024, 26/04/2024, Admission of the shares of ChinaAMC Bitcoin ETF and ChinaAMC Ether ETF to CCASS: board lot size 100 shares for 3042 and 3046 (also 9042/83042/9046/83046)",
+"added_on": "2026-12-15"
+}
+],
 "lots": {
 "0001.HK": 500,
 "0002.HK": 500,
@@ -2019,6 +2031,8 @@
 "2921.HK": 20,
 "2922.HK": 8000,
 "2923.HK": 250,
+"3042.HK": 100,
+"3046.HK": 100,
 "3200.HK": 100,
 "3223.HK": 100,
 "3231.HK": 200,
