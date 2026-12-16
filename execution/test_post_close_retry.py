@@ -9,11 +9,16 @@ execution/post_close_retry.py runs inside the VM's hourly :25 publish line
   * the close it waits for: the last NYSE session whose 22:40 UTC request time
     has passed - across weekends, and never a US holiday;
   * the decision table: both files current -> nothing; the last request under
-    55 minutes old -> wait (so the first retry after a 22:40 request is 00:25);
-    20 retries made for the close -> no more, one alert (reachable inside the
-    23 slots before the next request; 24 would not be); else retry n+1. Both
-    streams count: the V19 book (decided_on_close, as_of_bar) and the original
-    model's shadow curve (as_of_bar);
+    55 minutes old -> wait (so the first retry after a 22:40 request is 00:25;
+    23:25 when that request never reached main); 20 retries made for the close
+    -> no more, one alert (reachable inside the 22 slots before the next
+    request; 24 would not be); 22:00-22:40 UTC on a weekday -> no retry (the
+    jobs already take that day's close as settled; review L4); else retry n+1.
+    Both streams count: the V19 book (decided_on_close, as_of_bar) and the
+    original model's shadow curve (as_of_bar);
+  * the count is per close, not per file: a US holiday's 22:40 request does
+    not start it again (review L2) - read from the request file's history on
+    origin/main, lazily, only when the file is for another day;
   * a retry commits ONLY data/post_close_build.json, through the 22:40 path's
     own commit_request, as ib-bot, with "attempt" and a new requested_at, and a
     message with no skip token; --dry writes nothing;
@@ -152,10 +157,33 @@ def t2_the_decision_table():
         # a weekend keeps waiting for Friday's close
         (at(2026, 12, 19, 14, 25), book("2026-12-17"), curve("2026-12-18"), req("2026-12-18", "2026-12-19T13:25:00Z", 3),
          "retry", 4, [B]),
+        # review L4: no retry from 22:00 UTC on a weekday until the 22:40 request (the jobs already take today's close)
+        (at(2026, 12, 16, 22, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "wait", 5, [B]),
+        (at(2026, 12, 16, 22, 0), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "wait", 5, [B]),
+        (at(2026, 12, 16, 21, 59), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "retry", 6, [B]),
+        (at(2026, 12, 16, 21, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "retry", 6, [B]),
+        (at(2026, 12, 18, 22, 25), book("2026-12-16"), curve("2026-12-17"), req("2026-12-17", "2026-12-18T05:25:01Z", 2),
+         "wait", 2, [B]),                                                                    # Friday too
+        (at(2026, 11, 26, 22, 25), book("2026-11-24"), curve("2026-11-25"), req("2026-11-25", "2026-11-26T05:25:01Z", 2),
+         "wait", 2, [B]),                                                                    # a holiday weekday too
+        (at(2026, 12, 19, 22, 25), book("2026-12-17"), curve("2026-12-18"), req("2026-12-18", "2026-12-19T13:25:00Z", 3),
+         "retry", 4, [B]),                                                                   # Saturday: the rule stays put
+        (at(2026, 12, 20, 22, 25), book("2026-12-17"), curve("2026-12-18"), req("2026-12-18", "2026-12-19T13:25:00Z", 3),
+         "retry", 4, [B]),                                                                   # Sunday
+        # ... the cap's alert is not held back by it (it would never go: at 22:40 the next close takes over)
+        (at(2026, 12, 16, 22, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T19:25:00Z", 20),
+         "exhausted", 20, [B]),
     ]
     for now, b, s, r, action, attempt, behind in rows:
         d = Q.decide(now, b, s, r)
         assert (d["action"], d["attempt"], d["behind"]) == (action, attempt, behind), (now, d)
+    assert "no retry before today's 22:40 request" in Q.decide(at(2026, 12, 16, 22, 25), book("2026-12-14"), curve(d15),
+                                                                req(d15, "2026-12-16T05:25:01Z", 5))["why"]
+    assert Q.HOLD_UTC == ((22, 0), (22, 40))
     # odd attempt values count as none; an unreadable or future timestamp does not hold a retry back
     for bad in (True, -1, "3", 2.5, None):
         d = Q.decide(at(2026, 12, 16, 0, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-15T22:40:03Z", bad))
@@ -184,8 +212,21 @@ def t2b_a_whole_night_that_never_updates():
     assert len(retries) == Q.MAX_ATTEMPTS == 20 and retries[0][0] == "00:25" and retries[-1][0] == "19:25", seen
     assert seen[0] == ("23:25", "wait", 0), seen
     assert [x[0] for x in seen if x[1] == "exhausted"] == ["20:25", "21:25", "22:25"], seen
-    slots = len(seen) - 1                                  # every :25 after the 45-minute wait
-    assert slots == 23 and slots < 24, slots               # why the cap is not 24: it could never be reached
+    # every :25 after the 45-minute wait, less 22:25 (held: review L4)
+    slots = len([x for x in seen[1:] if not Q.in_hold(datetime.strptime("2026-12-16 " + x[0], "%Y-%m-%d %H:%M")
+                                                       .replace(tzinfo=UTC))])
+    assert slots == 22 and slots < 24, slots               # why the cap is not 24: it could never be reached
+    # review L4: three slots missed early on (the VM down), so the cap is not reached by 22:25 - it still never retries
+    # there: at 22:25 the jobs would book 16 Dec from prices taken before the 22:40 request
+    r, seen = req("2026-12-15", "2026-12-15T22:40:03Z"), []
+    now = at(2026, 12, 16, 3, 25)
+    while now < at(2026, 12, 16, 22, 40):
+        d = Q.decide(now, book("2026-12-14"), curve("2026-12-15"), r)
+        seen.append((now.strftime("%H:%M"), d["action"]))
+        if d["action"] == "retry":
+            r = Q.retry_doc(now, d)
+        now += timedelta(hours=1)
+    assert seen[-2:] == [("21:25", "retry"), ("22:25", "wait")] and r["attempt"] == 19, (seen, r)
     # at 22:40 the next close takes over and its own count starts
     assert Q.decide(at(2026, 12, 16, 23, 25), book("2026-12-15"), curve("2026-12-15"), r)["close"] == "2026-12-16"
     # a Friday close is waited for over the weekend, with the same cap
@@ -197,7 +238,58 @@ def t2b_a_whole_night_that_never_updates():
             r, n = Q.retry_doc(now, d), n + 1
         now += timedelta(hours=1)
     assert n == 20 and d["action"] == "exhausted" and d["close"] == "2026-12-18", (n, d)
-    print("t2b a night that never updates: 20 retries 00:25-19:25, the alert at 20:25, before the next request OK")
+    print("t2b a night that never updates: 20 retries 00:25-19:25, the alert at 20:25, before the next request; 22:25 held OK")
+
+
+def t2c_a_us_holiday_does_not_restart_the_count():
+    """Review L2: the 22:40 request on a US holiday (for_close = the holiday, no attempt) overwrites the request file while D
+    is still the session before. The count is the newest request FOR D in the file's history, so Thanksgiving no longer gives
+    the 25 Nov close 40 retries."""
+    stack = [req("2026-11-25", "2026-11-25T22:40:03Z")]       # the request file's versions on main, oldest first
+    events, t = [at(2026, 11, 26, 22, 40)], at(2026, 11, 25, 23, 25)    # Thanksgiving's 22:40 request, and every :25
+    while t < at(2026, 11, 27, 22, 40):                    # ... to Friday's request (27 Nov: a 13:00 close, a session)
+        events.append(t)
+        t += timedelta(hours=1)
+    n, alerted = 0, []
+    for now in sorted(events):
+        if (now.hour, now.minute) == (22, 40):
+            stack.append(req("2026-11-26", "2026-11-26T22:40:02Z"))   # post_close_build has no calendar
+            continue
+        d = Q.decide(now, book("2026-11-24"), curve("2026-11-25"), stack[-1], history=reversed(stack[:-1]))
+        assert d["close"] == "2026-11-25", d
+        if d["action"] == "retry":
+            stack.append(Q.retry_doc(now, d))
+            n += 1
+        elif d["action"] == "exhausted":
+            alerted.append(now)
+    assert n == Q.MAX_ATTEMPTS == 20, n                                  # 40 before the fix
+    assert alerted[0] == at(2026, 11, 26, 20, 25), alerted[:3]
+    assert at(2026, 11, 27, 0, 25) in alerted and alerted[-1] == at(2026, 11, 27, 22, 25), alerted
+    # the file itself holds the holiday's request; the history gives D's count
+    hol = req("2026-11-26", "2026-11-26T22:40:02Z")
+    older = [req("2026-11-25", "2026-11-26T19:25:00Z", 20), req("2026-11-25", "2026-11-26T18:25:00Z", 19)]
+    assert Q.attempts_made("2026-11-25", hol, older) == 20
+    d = Q.decide(at(2026, 11, 27, 0, 25), book("2026-11-24"), curve("2026-11-25"), hol, history=older)
+    assert (d["action"], d["attempt"]) == ("exhausted", 20), d
+    d = Q.decide(at(2026, 11, 27, 0, 25), book("2026-11-24"), curve("2026-11-25"), hol,
+                 history=[req("2026-11-25", "2026-11-26T09:25:00Z", 11)])
+    assert (d["action"], d["attempt"]) == ("retry", 12), d                # it carries on from 11, not from 0
+    # it stops at the first request for an earlier close (nothing for D before it), and reads lazily
+    read = []
+
+    def lazy(docs):
+        for x in docs:
+            read.append(x["for_close"])
+            yield x
+    assert Q.attempts_made("2026-11-25", hol, lazy([req("2026-11-24", "x", 7), req("2026-11-25", "y", 9)])) == 0
+    assert read == ["2026-11-24"], read
+    del read[:]
+    assert Q.attempts_made("2026-11-25", req("2026-11-25", "z", 3), lazy([req("2026-11-25", "y", 9)])) == 3
+    assert read == [], read                                              # the file is for D: no history read
+    # unreadable versions are passed over; nothing found -> 0
+    assert Q.attempts_made("2026-11-25", hol, [None, "x", {}, {"for_close": 5}, req("2026-11-25", "w", 4)]) == 4
+    assert Q.attempts_made("2026-11-25", hol, []) == 0 and Q.attempts_made("2026-11-25", hol, None) == 0
+    print("t2c a US holiday's 22:40 request does not restart the count: 20 retries for 25 Nov over Thanksgiving, not 40 OK")
 
 
 def t3_the_retry_request_and_its_message():
@@ -231,10 +323,11 @@ def verb(args):
 
 
 class FakeGit:
-    """git(args) -> R. `origin` maps a repo path to its JSON on origin/main."""
+    """git(args) -> R. `origin` maps a repo path to its JSON on origin/main; `history` holds the request file's earlier
+    versions on origin/main, newest first (commits h1, h2, ...; h0 wrote the version on origin/main now)."""
 
-    def __init__(self, origin, **by_verb):
-        self.calls, self.origin, self.by = [], origin, by_verb
+    def __init__(self, origin, history=(), **by_verb):
+        self.calls, self.origin, self.by, self.history = [], origin, by_verb, list(history)
         self.by.setdefault("symbolic-ref", R(0, "main\n"))
 
     def __call__(self, args):
@@ -243,9 +336,18 @@ class FakeGit:
         if v == "show" and "--name-only" in args:
             return self.by.get("show-names", R(0, P.REL + "\n"))
         if v == "show":
-            rel = args[1].split(":", 1)[1]
-            doc = self.origin.get(rel)
+            ref, rel = args[1].split(":", 1)
+            if not ref.startswith("origin/"):
+                i = int(ref[1:])
+                doc = self.history[i - 1] if rel == P.REL and 1 <= i <= len(self.history) else None
+            else:
+                doc = self.origin.get(rel)
             return R(128, "", "fatal: path does not exist") if doc is None else R(0, json.dumps(doc))
+        if v == "log" and "--format=%H" in args:
+            if "log-history" in self.by:
+                return self.by["log-history"]
+            assert args[args.index("-n") + 1] == str(Q.HISTORY_VERSIONS + 1) and args[-2:] == ["--", P.REL], args
+            return R(0, "".join("h%d\n" % i for i in range(min(len(self.history), Q.HISTORY_VERSIONS) + 1)))
         if v == "log":
             msg = [a for a in self.calls if verb(a) == "commit"]
             return R(0, (msg[-1][msg[-1].index("-m") + 1].splitlines()[0] if msg else "") + "\n")
@@ -255,9 +357,9 @@ class FakeGit:
         return [verb(a) for a in self.calls]
 
 
-def stub_run(now, origin, push_ok=True, dry=False, **by_verb):
+def stub_run(now, origin, push_ok=True, dry=False, history=(), **by_verb):
     repo = Path(tempfile.mkdtemp(prefix="stub-", dir=str(_TMP)))
-    g = FakeGit(origin, **by_verb)
+    g = FakeGit(origin, history, **by_verb)
     pushes, alerts_sent, lines = [], [], []
     old = P.log
     P.log = lambda m: lines.append(m)
@@ -321,6 +423,26 @@ def t4_run_with_stubbed_git():
     for h in range(0, 24):
         word, repo, g, pushes, sent, lines = stub_run(at(2026, 12, 25, h, 25), xmas)
         assert word == "current" and pushes == [], (h, word)
+    # review L2: the file holds Thanksgiving's request; the count for 25 Nov comes from its history on origin/main
+    thx = origin_files(book("2026-11-24"), curve("2026-11-25"), req("2026-11-26", "2026-11-26T22:40:02Z"))
+    word, repo, g, pushes, sent, lines = stub_run(at(2026, 11, 27, 0, 25), thx,
+                                                  history=[req("2026-11-25", "2026-11-26T19:25:00Z", 20)])
+    assert word == "exhausted" and pushes == [] and sent[0][0] == "post-close-retry-2026-11-25", (word, lines)
+    assert [c for c in g.calls if verb(c) == "log"] == [["log", "-n", "9", "--format=%H", "origin/main", "--", P.REL]]
+    assert [c[1] for c in g.calls if verb(c) == "show"][-1] == "h1:" + P.REL, g.calls
+    word, repo, g, pushes, sent, lines = stub_run(at(2026, 11, 27, 0, 25), thx,
+                                                  history=[req("2026-11-25", "2026-11-26T09:25:00Z", 11)])
+    assert word == "retry" and json.loads((repo / P.REL).read_text(encoding="utf-8"))["attempt"] == 12, lines
+    # git cannot list the history: the file's own count (0), as before - a retry, never an error
+    word, repo, g, pushes, sent, lines = stub_run(at(2026, 11, 27, 0, 25), thx, **{"log-history": R(128, "", "fatal: bad")})
+    assert word == "retry" and json.loads((repo / P.REL).read_text(encoding="utf-8"))["attempt"] == 1, lines
+    # the file is for D: its history is never read
+    word, repo, g, pushes, sent, lines = stub_run(at(2026, 12, 16, 0, 25, 7), late, history=[req("2026-12-15", "x", 9)])
+    assert word == "retry" and not [c for c in g.calls if "--format=%H" in c], g.calls
+    # L4: 22:25 on a weekday - held, nothing committed
+    word, repo, g, pushes, sent, lines = stub_run(at(2026, 12, 16, 22, 25), dict(late, **{P.REL: req(
+        "2026-12-15", "2026-12-16T05:25:01Z", 5)}))
+    assert word == "wait" and pushes == [] and "commit" not in g.verbs(), (word, lines)
     print("t4 stubbed git: reads origin/main, commits the request file alone, waits, alerts once, --dry, failures OK")
 
 
@@ -516,10 +638,34 @@ def t9_real_git_retry_until_current():
     print("t9 real git: wait, retry 1, wait, retry 2, then current once the book lands; one file, as ib-bot OK")
 
 
+def t10_real_git_holiday_request_keeps_the_count():
+    """Review L2 against real git: Thanksgiving's 22:40 request lands on top of retry 20 for 25 Nov; the next :25 run reads
+    the file's history on origin/main and stays exhausted (one alert), instead of starting 20 more retries."""
+    alerts.DIR = Path(tempfile.mkdtemp(prefix="outbox10-", dir=str(_TMP)))
+    origin, seed, vm = world(origin_files(book("2026-11-24"), curve("2026-11-25"),
+                                          req("2026-11-25", "2026-11-26T19:25:00Z", 20)))
+    op = Path(tempfile.mkdtemp(prefix="op10-", dir=str(_TMP))) / "op"
+    REAL_RUN(["git", "clone", "-q", str(origin), str(op)], check=True, capture_output=True)
+    (op / P.REL).write_text(json.dumps(req("2026-11-26", "2026-11-26T22:40:02Z"), indent=1) + "\n", encoding="utf-8",
+                            newline="\n")
+    git(op, *OP, "commit", "-q", "-am", "signals: post-close build request for 2026-11-26")
+    git(op, "push", "-q", "origin", "main")
+    head = out(origin, "rev-parse", "main")
+    lines = []
+    assert Q.run_safely(vm, say=lines.append, now=at(2026, 11, 26, 23, 25)) == "wait", lines      # 45 min old
+    assert Q.run_safely(vm, say=lines.append, now=at(2026, 11, 27, 0, 25)) == "exhausted", lines
+    assert [l for l in lines if l.startswith("exhausted:") and "after 20 retries" in l and "alert queued" in l], lines
+    assert out(origin, "rev-parse", "main") == head                     # nothing pushed
+    files = [p.name for p in alerts.DIR.iterdir() if p.name.startswith("a-")]
+    assert len(files) == 1, files
+    print("t10 real git: a holiday's 22:40 request on top of retry 20 keeps the count (history on origin/main) OK")
+
+
 if __name__ == "__main__":
     t1_the_close_it_waits_for()
     t2_the_decision_table()
     t2b_a_whole_night_that_never_updates()
+    t2c_a_us_holiday_does_not_restart_the_count()
     t3_the_retry_request_and_its_message()
     t4_run_with_stubbed_git()
     t5_the_alert_spool_takes_it_once()
@@ -527,4 +673,5 @@ if __name__ == "__main__":
     t7_the_publish_line_runs_it_after_the_publish()
     t8_python39_and_imports()
     t9_real_git_retry_until_current()
+    t10_real_git_holiday_request_keeps_the_count()
     print("ALL POST-CLOSE RETRY TESTS PASS")

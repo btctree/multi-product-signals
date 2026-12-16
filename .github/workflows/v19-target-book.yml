@@ -20,8 +20,10 @@ name: V19 target book
 #   * push  - the VM's hourly retry of that request (execution/post_close_retry.py, run by
 #             the :25 publish line): while main's book, or the original model's shadow
 #             curve, is behind the last settled US close and the last request is 55+ min
-#             old, it pushes the request again, at most 20 times a close, then sends one
-#             Telegram alert. The gate below skips at once when the book is already current.
+#             old, it pushes the request again, at most 20 times a close (counted per
+#             close), then sends one Telegram alert; never 22:00-22:40 UTC on a weekday,
+#             when this job would already take that day's close. The gate below skips at
+#             once when the book is already current.
 #   * 02:00 UTC Tue-Sat - BACKUP only: its first step skips everything when the last
 #             settled close already has a committed book (the 22:40 run made it).
 #   * push of a release - a commit changing this file or engine/v19_runtime/** builds the
@@ -33,9 +35,10 @@ name: V19 target book
 # the commit job re-checks against the newest main: book_checks.py --close-status).
 # A manual run at any hour books only up to the last settled close.
 # FRESH PRICES (owner, 16 Dec 2026): the build fails red, committing nothing, when the
-# refreshed prices stop short of the last settled US close - SPY, 95% of the US stocks, the
-# four US-priced ETF files, or the book itself before book_checks.settled_us_close (the
-# weekday rule with NYSE holidays stepped over, engine/nyse_holidays.py). That night the
+# refreshed prices stop short of the last settled US close - SPY, 95% of the US stocks Yahoo
+# answered for, the four US-priced ETF files, or the book itself before
+# book_checks.settled_us_close (the weekday rule with NYSE holidays stepped over,
+# engine/nyse_holidays.py), all read from the clock the build started on. That night the
 # 13:02 UTC run counted 987/987 tickers "updated" with SPY still at 14 Dec and went green
 # with a 14 Dec book. A red night is retried by the VM's next hourly push (above).
 # No hourly schedule here: GitHub started this job's 02:00 schedule ~11 h late and
@@ -137,8 +140,8 @@ jobs:
           python cold_build_cache.py
 
       # Fails (and commits nothing) if: fewer than 95% of tickers refresh, SPY or 95% of
-      # the US stocks or the four US-priced ETF files or the book stop short of the last
-      # settled US close (NYSE holidays excepted), a required
+      # the US stocks Yahoo answered for or the four US-priced ETF files or the book stop
+      # short of the last settled US close (NYSE holidays excepted), a required
       # index/ETF/FX ticker is missing, CPI is missing a month the model already reads
       # (FRED first, then the BLS public API), any of the seven real ETF/FX CSVs V19 reads
       # cannot be downloaded or ends more than 3 weekdays before the newest stock bar, or

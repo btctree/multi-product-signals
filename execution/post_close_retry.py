@@ -26,12 +26,27 @@ crontab cannot change, so this rides an existing line. Each run:
      it reads; no trading code reads that file), and the last request.
   3. Both reach D: nothing to do.
   4. The last request is under MIN_GAP_MIN minutes old: wait, its runs may
-     still be going. The 22:40 request is 45 minutes old at 23:25, so the
-     first retry is at 00:25 UTC.
+     still be going. The 22:40 request is 45 minutes old at 23:25, so after
+     a 22:40 request that reached main the first retry is at 00:25 UTC. When
+     it did not reach main (the push failed, the VM was down), the newest
+     request is a day old and 23:25 retries at once: the one chance of a
+     book before the 23:35 trading run (a V19 run takes 3-8 minutes, so it
+     may land just before 23:35 or just after; one book per close holds
+     either way, and a book after 23:35 is traded from the next run).
   5. MAX_ATTEMPTS (20) retries already made for D: none more, and one Telegram
      alert through the alert spool (alerts.enqueue, once per close) - at about
-     20:25 UTC the next day, before the next close's 22:40 request.
-  6. Otherwise: request again, through post_close_build.commit_request - the
+     20:25 UTC the next day, before the next close's 22:40 request. The count
+     is the newest request FOR D, looking back past requests for other days
+     in the file's history on origin/main: a US holiday's 22:40 request
+     (for_close = the holiday, no attempt) overwrites the file while D is
+     still the session before it, and must not start D's count again
+     (review L2: Thanksgiving gave the 25 Nov close 40 retries).
+  6. 22:00-22:40 UTC on a weekday: no retry (HOLD_UTC). From 22:00 the jobs
+     take that day's close as settled (book_checks.last_finished_close, their
+     weekday rule), so a retry for D then would book D+1 from prices
+     taken before the 22:40 request, lock that book and freeze the shadow
+     log's row for D+1 from them (review L4). The 22:40 request asks for both.
+  7. Otherwise: request again, through post_close_build.commit_request - the
      same one-file write, commit --only as ib-bot and push as the 22:40
      request, under the same lock - with "attempt": n and a new requested_at
      so the content changes and the push starts both jobs (and daily.yml).
@@ -68,10 +83,18 @@ SHADOW = "data/d3e1_shadow_curve.json"
 REQUEST_UTC = (22, 40)            # post_close_build.py's cron line, Mon-Fri UTC
 MIN_GAP_MIN = 55                  # the last request must be this old before another
 # Retries per close; then one alert and no more. A weekday close is waited for
-# from its 22:40 request to the next one: after the 55-minute wait that leaves
-# 23 hourly :25 slots (00:25-22:25 UTC), so 24 could never be reached and the
-# alert never sent. 20 sends it at ~20:25 UTC, before the next request.
+# from its 22:40 request to the next one: after the 55-minute wait, and without
+# the 22:25 slot (HOLD_UTC below), that leaves 22 hourly :25 slots (00:25-21:25
+# UTC), so 24 could never be reached and the alert never sent. 20 sends it at
+# ~20:25 UTC, before the next request.
 MAX_ATTEMPTS = 20
+# No retry from 22:00 UTC on a weekday until that day's 22:40 request: from 22:00 the
+# jobs' weekday rule (book_checks.last_finished_close) already takes the day's own close
+# as settled. On Saturday and Sunday the rule does not move at 22:00, so nothing is held.
+HOLD_UTC = ((22, 0), REQUEST_UTC)
+# How many earlier versions of the request file (on origin/main) are read to find the
+# newest request for D when the file itself is for another day (a holiday's request).
+HISTORY_VERSIONS = 8
 BOOK_LABEL = "V19 book"
 SHADOW_LABEL = "original-model shadow curve"
 NYSE_TABLE = Path(__file__).resolve().parent.parent / "engine" / "nyse_holidays.py"
@@ -121,8 +144,47 @@ def shadow_close(curve):
     return _day(curve.get("as_of_bar")) if isinstance(curve, dict) else ""
 
 
-def decide(now, book, shadow, request, max_attempts=MAX_ATTEMPTS, min_gap_min=MIN_GAP_MIN):
-    """What this :25 run does. A dict with
+def _attempt(doc):
+    """A request's "attempt": a whole number >= 0, else 0 (the 22:40 request has none)."""
+    n = doc.get("attempt")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
+
+
+def attempts_made(d, request, history=()):
+    """Retries already made for the close d (YYYY-MM-DD): the attempt of the newest
+    request for d - the request file itself, else the first of its earlier versions
+    (`history`, newest first, read lazily and only as far as needed) whose for_close is
+    d. Counting by the file alone restarted the count when a US holiday's 22:40 request
+    (for_close = the holiday) overwrote it while d was still the close (review L2).
+    0 at the first request for an earlier close: requests for d come only after it."""
+    for x in _chain(request, history or ()):
+        if not isinstance(x, dict) or not isinstance(x.get("for_close"), str):
+            continue
+        if x["for_close"] == d:
+            return _attempt(x)
+        if x["for_close"] < d:
+            return 0
+    return 0
+
+
+def _chain(first, rest):
+    """first, then each of rest as it is needed (rest may be a generator)."""
+    yield first
+    for x in rest:
+        yield x
+
+
+def in_hold(now):
+    """True from 22:00 to 22:40 UTC on Monday to Friday (HOLD_UTC)."""
+    now = now.astimezone(timezone.utc)
+    return now.weekday() < 5 and HOLD_UTC[0] <= (now.hour, now.minute) < HOLD_UTC[1]
+
+
+def decide(now, book, shadow, request, max_attempts=MAX_ATTEMPTS, min_gap_min=MIN_GAP_MIN,
+           history=()):
+    """What this :25 run does. `history`: the request file's earlier versions on
+    origin/main, newest first (any iterable; read only when the file itself is not
+    for D). A dict with
          action   "current" | "wait" | "exhausted" | "retry"
          close    D as YYYY-MM-DD
          have     {label: the close that file is for, "" if missing}
@@ -138,9 +200,7 @@ def decide(now, book, shadow, request, max_attempts=MAX_ATTEMPTS, min_gap_min=MI
         return dict(out, action="current",
                     why="both reach the %s close (%s)" % (d, _have_text(have)))
     req = request if isinstance(request, dict) else {}
-    n = req.get("attempt")
-    done = n if (req.get("for_close") == d and isinstance(n, int) and not isinstance(n, bool)
-                 and n >= 0) else 0
+    done = attempts_made(d, req, history)
     out["attempt"] = done
     last = parse_generated_at(req.get("requested_at"))
     if last is not None:
@@ -155,6 +215,11 @@ def decide(now, book, shadow, request, max_attempts=MAX_ATTEMPTS, min_gap_min=MI
         return dict(out, action="exhausted",
                     why="%s still behind the %s close after %d retries (%s)"
                         % (" and ".join(behind), d, done, _have_text(have)))
+    if in_hold(now):
+        return dict(out, action="wait",
+                    why="%s behind the %s close, but from 22:00 UTC the jobs take today's close "
+                        "as settled; no retry before today's 22:40 request, which asks for it"
+                        % (" and ".join(behind), d))
     out["attempt"] = done + 1
     return dict(out, action="retry",
                 why="%s behind the %s close (%s): retry %d of %d"
@@ -204,6 +269,22 @@ def _origin_json(git, rel):
         return None
 
 
+def _older_requests(git, n=HISTORY_VERSIONS):
+    """The request file's earlier versions on origin/main, newest first, as JSON (None
+    for one that cannot be read). A generator: each version is read only when decide()
+    gets that far. Nothing when git cannot list them (then the count is the file's)."""
+    r = git(["log", "-n", str(n + 1), "--format=%H", "%s/%s" % ("origin", PCB.BRANCH), "--", PCB.REL])
+    if r.returncode != 0:
+        return
+    # the first commit listed wrote the version on origin/main now: skip it
+    for h in [x.strip() for x in (r.stdout or "").splitlines() if x.strip()][1:]:
+        v = git(["show", "%s:%s" % (h, PCB.REL)])
+        try:
+            yield json.loads(v.stdout or "") if v.returncode == 0 else None
+        except ValueError:
+            yield None
+
+
 def run(repo, now=None, dry=False, git=None, push=None, sleep=time.sleep, alert=None, say=None):
     """One :25 decision, minus the lock. Returns the action taken: "current",
     "wait", "exhausted", "retry" (pushed), "failed" (a retry that did not push),
@@ -232,7 +313,8 @@ def run(repo, now=None, dry=False, git=None, push=None, sleep=time.sleep, alert=
     if git(["rev-parse", "--verify", "-q", "origin/" + PCB.BRANCH]).returncode != 0:
         say("skipped: no origin/%s to read" % PCB.BRANCH)
         return "skip"
-    d = decide(now, _origin_json(git, BOOK), _origin_json(git, SHADOW), _origin_json(git, PCB.REL))
+    d = decide(now, _origin_json(git, BOOK), _origin_json(git, SHADOW), _origin_json(git, PCB.REL),
+               history=_older_requests(git))
     if d["action"] in ("current", "wait"):
         say("%s: %s" % (d["action"], d["why"]))
         return d["action"]

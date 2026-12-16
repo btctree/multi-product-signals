@@ -185,8 +185,13 @@ reads `origin/main`'s V19 book (`decided_on_close`, `as_of_bar`) and the shadow
 curve's `as_of_bar`, and when either is short of D and the last request is at
 least 55 minutes old, pushes the request again through
 `post_close_build.commit_request` (the same one-file commit as `ib-bot`, under
-the same lock) with `"attempt": n` and a new `requested_at`. After 20 retries
-for a close it stops and queues one Telegram alert (`alerts.enqueue`, once).
+the same lock) with `"attempt": n` and a new `requested_at`. The first retry
+is 00:25 UTC after a 22:40 request that reached main, 23:25 when it did not.
+No retry from 22:00 to 22:40 UTC on a weekday: from 22:00 the jobs take that
+day's close as settled, so a retry then would book it early. After 20 retries
+for a close (counted per close, through the request file's history on
+`origin/main`, so a US holiday's 22:40 request does not start the count
+again) it stops and queues one Telegram alert (`alerts.enqueue`, once).
 It only ever commits that file, so the V19 job's one-book-per-close rule
 decides what is published; it never raises into the publish run. Log:
 `/root/publish.log` (`current:`, `wait:`, `retry:`, `exhausted:`). Tests:

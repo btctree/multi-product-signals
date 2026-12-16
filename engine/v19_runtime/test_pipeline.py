@@ -1102,7 +1102,7 @@ class SettledUsClose(unittest.TestCase):
         bad = BC.us_close_problems(req, "2026-12-14", us)
         self.assertEqual(len(bad), 2, bad)
         self.assertIn("SPY's newest bar is 2026-12-14, older than the last settled US close 2026-12-15", bad[0])
-        self.assertIn("only 0 of 500 US stocks", bad[1])
+        self.assertIn("only 0 of the 500 US stocks Yahoo answered for", bad[1])
         # the same prices a day later in the calendar's eyes (a holiday) are fine
         self.assertEqual(BC.us_close_problems("2026-12-14", "2026-12-14", us), [])
 
@@ -1113,9 +1113,11 @@ class SettledUsClose(unittest.TestCase):
         self.assertEqual(BC.us_close_problems("2026-12-15", "2026-12-16", us(100)), [])   # later is fine
         bad = BC.us_close_problems("2026-12-15", "2026-12-15", us(94))
         self.assertEqual(len(bad), 1)
-        self.assertIn("only 94 of 100 US stocks (94.0%) have a bar for the 2026-12-15 close", bad[0])
+        self.assertIn("only 94 of the 100 US stocks Yahoo answered for (94.0%) have a bar for the 2026-12-15 "
+                      "close", bad[0])
         self.assertTrue(BC.us_close_problems("2026-12-15", None, us(100)))                 # no SPY
-        self.assertTrue(BC.us_close_problems("2026-12-15", "2026-12-15", {}))              # no US stocks
+        self.assertIn("no US stocks came back",                                           # none answered
+                      BC.us_close_problems("2026-12-15", "2026-12-15", {})[0])
         self.assertEqual(BC.MIN_US_AT_CLOSE, 0.95)
 
     def test_us_priced_etf_files(self):
@@ -1178,11 +1180,13 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         c = 100.0 + np.arange(len(idx), dtype=float)
         return pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=idx)
 
-    def _run(self, cached_to, fresh_to, now):
+    def _run(self, cached_to, fresh_to, now, silent=(), fresh_of=None):
+        """silent: names Yahoo does not answer for; fresh_of: {name: its own fresh end}."""
         import pickle
         U = self.U
         names = list(U.REQUIRED_SYMBOLS) + [f"ZZ{i:02d}" for i in range(40)] + ["7203.T"]
         cached = {t: self._frame(cached_to) for t in names}
+        fresh_of = fresh_of or {}
         with tempfile.TemporaryDirectory() as td:
             saved = (U.CACHE_PKL, U.FAST_PKL, U.REPORT_JSON, U.Y.fetch_recent, U.rebuild_aligned_panel)
             rebuilt = []
@@ -1194,7 +1198,8 @@ class RefreshReachesTheUsClose(unittest.TestCase):
                 before = U.CACHE_PKL.read_bytes()
 
                 def fetch_recent(tickers, start, end, batch=80):       # the overlap window, as Yahoo sends it
-                    return {t: self._frame(fresh_to).loc[start:] for t in tickers}
+                    return {t: self._frame(fresh_of.get(t, fresh_to)).loc[start:] for t in tickers
+                            if t not in silent}
                 U.Y.fetch_recent = fetch_recent
                 U.rebuild_aligned_panel = lambda data: rebuilt.append(len(data))
                 rep = U.update_all(force_fred=False, now=now)
@@ -1207,9 +1212,10 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         self.assertEqual((rep["updated"], rep["total"], rep["coverage_pct"]), (rep["total"], rep["total"], 100.0))
         self.assertFalse(rep["ok"])
         self.assertTrue(any("SPY's newest bar is 2026-12-14" in p for p in rep["problems"]), rep["problems"])
-        self.assertTrue(any("only 0 of 40 US stocks" in p for p in rep["problems"]), rep["problems"])
+        self.assertTrue(any("only 0 of the 40 US stocks Yahoo answered for" in p for p in rep["problems"]),
+                        rep["problems"])
         self.assertEqual(rep["us_close"], {"required": "2026-12-15", "spy_last": "2026-12-14",
-                                           "us_stocks": 40, "us_at_close": 0})
+                                           "us_stocks": 40, "us_at_close": 0, "us_not_answered": 0})
         self.assertTrue(unchanged)
         self.assertEqual(rebuilt, [])
 
@@ -1219,6 +1225,45 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         self.assertEqual(rep["us_close"]["us_at_close"], 40)
         self.assertFalse(unchanged)
         self.assertEqual(len(rebuilt), 1)
+
+    def test_names_yahoo_does_not_answer_for_are_the_coverage_rules(self):
+        """Review M1: delisted or bought-out names in the frozen list come back empty every
+        night. They count against the coverage rule (95% of every ticker), not against the US
+        close check, or a few of them would fail the job every night: 3 of 40 silent is 92.5%
+        of the cache's US stocks but 37 of 37 answered."""
+        dead = ("ZZ00", "ZZ01", "ZZ02")
+        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302, silent=dead)
+        self.assertTrue(rep["ok"], rep["problems"])
+        self.assertEqual(rep["us_close"], {"required": "2026-12-15", "spy_last": "2026-12-15",
+                                           "us_stocks": 37, "us_at_close": 37, "us_not_answered": 3})
+        self.assertEqual(sorted(set(rep["not_updated"]) & set(dead)), list(dead))
+        self.assertFalse(unchanged)
+        # ... while names that DID answer but stop short still count: 35 of 37 is 94.6%
+        rep, unchanged, _ = self._run("2026-12-14", "2026-12-15", U16_1302, silent=dead,
+                                      fresh_of={"ZZ03": "2026-12-14", "ZZ04": "2026-12-14"})
+        self.assertFalse(rep["ok"])
+        self.assertTrue(any("only 35 of the 37 US stocks Yahoo answered for (94.6%)" in p
+                            for p in rep["problems"]), rep["problems"])
+        self.assertTrue(unchanged)
+        # ... and the coverage rule still catches many silent names (5 of 70 tickers: 92.9% < 95%)
+        rep, unchanged, _ = self._run("2026-12-14", "2026-12-15", U16_1302,
+                                      silent=dead + ("ZZ05", "ZZ06"))
+        self.assertFalse(rep["ok"])
+        self.assertTrue(any("tickers refreshed" in p for p in rep["problems"]), rep["problems"])
+        self.assertFalse(any("US stocks" in p for p in rep["problems"]), rep["problems"])
+        self.assertTrue(unchanged)
+
+    def test_the_close_is_fixed_by_the_runs_clock(self):
+        """Review L5: build_target_book passes the clock it started on (--now)."""
+        U = self.U
+        self.assertEqual(U.parse_now(["--now", "2026-12-16T21:58:00Z"]),
+                         dt.datetime(2026, 12, 16, 21, 58, tzinfo=dt.timezone.utc))
+        self.assertIsNone(U.parse_now([]))
+        # 21:58 on 16 Dec: the 15 Dec close, although the run may end after 22:00
+        rep, _, _ = self._run("2026-12-14", "2026-12-15",
+                              U.parse_now(["--now", "2026-12-16T21:58:00Z"]))
+        self.assertTrue(rep["ok"], rep["problems"])
+        self.assertEqual(rep["us_close"]["required"], "2026-12-15")
 
     def test_a_us_holiday_is_not_a_missing_close(self):
         xmas = dt.datetime(2026, 12, 25, 22, 41, tzinfo=dt.timezone.utc)   # the 22:40 run on Christmas
@@ -1235,17 +1280,22 @@ class BuildRefusesAShortBook(unittest.TestCase):
     """build_target_book.main --refresh: the US-priced ETF files and the book itself must reach
     the last settled US close (the refresh, ETF download and model run are stubbed)."""
 
-    def _main(self, etf_last, as_of, now=U16_1302):
+    def _main(self, etf_last, as_of, now=U16_1302, later=None, seen=None):
+        """later: what the clock says after its first reading (a run that crosses 22:00 UTC);
+        seen: a dict that gets the refresh's command line and build()'s keyword arguments."""
         import subprocess
         import build_target_book as BTB
         import real_etfs as RE
         c = _curve(n=3, gen=GOOD_BOOK["generated_utc"])
         book = dict(copy.deepcopy(GOOD_BOOK), as_of_bar=as_of, trades_closed=0)
+        seen = {} if seen is None else seen
+        readings = []
 
         class Clock(dt.datetime):
             @classmethod
             def now(cls, tz=None):
-                return now
+                readings.append(1)
+                return now if later is None or len(readings) == 1 else later
         rep = {k: {"rows": 1, "first": "2015-01-02", "last": etf_last, "max_close_drift_vs_audited_pct": 0.0}
                for k in RE.SPECS}
         saved = (BTB.build, BTB._committed_book, BC.validate_book, BC.validate_curve, sys.argv,
@@ -1254,11 +1304,11 @@ class BuildRefusesAShortBook(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td, "book.json")
             try:
-                BTB.build = lambda *a, **k: (book, c)
+                BTB.build = lambda *a, **k: seen.update(build_kw=k) or (book, c)
                 BTB._committed_book = lambda p: None
                 BC.validate_book = lambda *a, **k: []
                 BC.validate_curve = lambda *a, **k: []
-                subprocess.call = lambda *a, **k: 0
+                subprocess.call = lambda cmd, **k: seen.update(refresh_cmd=list(cmd)) or 0
                 RE.refresh = lambda dest, pause=1.0: rep
                 BTB.datetime = Clock
                 BTB._read_json = lambda p: None
@@ -1284,6 +1334,21 @@ class BuildRefusesAShortBook(unittest.TestCase):
         rc, wrote, err = self._main("2026-12-15", "2026-12-14")
         self.assertEqual((rc, wrote), (6, False))
         self.assertIn("the book is for the 2026-12-14 close, before the last settled US close 2026-12-15", err)
+
+    def test_one_clock_for_the_whole_run(self):
+        """Review L5: a run that starts at 21:58 and reaches the checks after 22:00 UTC checks
+        and books the close its start saw (15 Dec) - not the stocks for 15 Dec and the ETF files
+        and book for 16 Dec. The refresh gets the start as --now; build() gets it as now."""
+        start = dt.datetime(2026, 12, 16, 21, 58, tzinfo=dt.timezone.utc)
+        later = dt.datetime(2026, 12, 16, 22, 5, tzinfo=dt.timezone.utc)
+        seen = {}
+        rc, wrote, err = self._main("2026-12-15", "2026-12-15", now=start, later=later, seen=seen)
+        self.assertEqual((rc, wrote), (0, True), err)
+        self.assertEqual(seen["refresh_cmd"][-2:], ["--now", "2026-12-16T21:58:00Z"])
+        self.assertTrue(seen["refresh_cmd"][-3].endswith("update_live_cache.py"))
+        self.assertEqual(seen["build_kw"].get("now"), start)
+        # read at 22:05 the clock would have asked for 16 Dec: the old code failed this run (rc 4)
+        self.assertEqual(BC.settled_us_close(later), "2026-12-16")
 
     def test_a_current_book_is_written(self):
         rc, wrote, _ = self._main("2026-12-15", "2026-12-15")

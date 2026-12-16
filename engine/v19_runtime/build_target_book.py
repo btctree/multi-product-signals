@@ -30,7 +30,9 @@ Usage:
       --log-out   forward log to append to (default: v19_forward_log.json next to --out)
 The book never includes a session still trading: the panel is cut at the last settled close
 (book_checks.last_finished_close, the forward scoreboard's rule). Nothing is written unless
-every check in book_checks.py passes.
+every check in book_checks.py passes. Every close the run needs is taken from one clock, the
+moment it started (passed to update_live_cache.py as --now), so a run that crosses 22:00 UTC
+checks and books the same close.
 """
 from __future__ import annotations
 
@@ -63,15 +65,16 @@ def _read_json(p: Path):
 
 
 def build(etf_dir: Path | None = None, parity: dict | None = None,
-          refresh_report: dict | None = None) -> tuple[dict, dict]:
-    """Run V19 once; return (book, curve)."""
+          refresh_report: dict | None = None, now: datetime | None = None) -> tuple[dict, dict]:
+    """Run V19 once; return (book, curve). `now`: the run's clock (main() passes the one it
+    started on, so the panel is cut at the same close the refresh checked; review L5)."""
     import v19_run as R
     import v19_live_engine as V19
 
     etf_dir = R.point_engine_at(etf_dir or R.FROZEN_ETF_DIR)
     CAL, P, DATA, COUNTRY_IDX = R.load_market()
     # a manual run during US hours would book SPY's intraday bar: cut at the last settled close
-    settled = BC.last_finished_close(datetime.now(timezone.utc))
+    settled = BC.last_finished_close(now or datetime.now(timezone.utc))
     dropped = [str(d.date()) for d in CAL if str(d.date()) > settled]
     if dropped:
         print(f"[v19] cutting the panel at the last settled close {settled} "
@@ -238,10 +241,17 @@ def main() -> int:
                          "schema addition before V19 trades); CI never passes it")
     a = ap.parse_args()
 
+    # ONE clock for the whole run (review L5): the refresh's stock check, the ETF check, the
+    # panel cut and the book check all take their close from the moment the run started. A
+    # run that crossed 22:00 UTC used to check the stocks for one close and book the next.
+    run_now = datetime.now(timezone.utc)
+    us_close = BC.settled_us_close(run_now)
     refresh_report = None
     if a.refresh:
-        print("[v19] refreshing price cache (yfinance + FRED, no credentials)...", flush=True)
-        rc = subprocess.call([sys.executable, str(HERE / "update_live_cache.py")], cwd=str(HERE))
+        print(f"[v19] refreshing price cache (yfinance + FRED, no credentials); the last settled "
+              f"US close to reach: {us_close}...", flush=True)
+        rc = subprocess.call([sys.executable, str(HERE / "update_live_cache.py"),
+                              "--now", run_now.strftime("%Y-%m-%dT%H:%M:%SZ")], cwd=str(HERE))
         if rc != 0:
             print(f"[v19] cache refresh failed rc={rc}; aborting rather than "
                   f"publishing a stale book", file=sys.stderr)
@@ -258,9 +268,8 @@ def main() -> int:
             print(f"       {k:8s} {v['rows']:>5} rows {v['first']}..{v['last']}  "
                   f"max drift vs audited copy {v['max_close_drift_vs_audited_pct']}%")
         # the US-priced ETF files must reach the last settled US close too (16 Dec 2026:
-        # TBF/USDU/PDBC/BIL all ended 14 Dec in the 13:02 UTC run); taken after the
-        # downloads, so the clock can only make it stricter than the refresh's own check
-        us_close = BC.settled_us_close(datetime.now(timezone.utc))
+        # TBF/USDU/PDBC/BIL all ended 14 Dec in the 13:02 UTC run) - the same close the
+        # refresh checked (run_now)
         stale = BC.us_etf_close_problems(us_close, rep)
         if stale:
             for p in stale:
@@ -279,7 +288,7 @@ def main() -> int:
     parity = _run_parity() if a.parity else None
 
     try:
-        book, curve = build(etf_dir, parity, refresh_report)
+        book, curve = build(etf_dir, parity, refresh_report, now=run_now)
     except RE.StaleOrMissing as e:
         print(f"[v19] ETF/FX files too old for this book: {e}", file=sys.stderr)
         return 5
@@ -288,7 +297,6 @@ def main() -> int:
         # belt and braces after the refresh's own check: a refreshed book never stops short
         # of the last settled US close (the 16 Dec 13:02 UTC run booked 14 Dec after the
         # 15 Dec close had settled). NYSE holidays are stepped over (engine/nyse_holidays.py).
-        us_close = BC.settled_us_close(datetime.now(timezone.utc))
         if str(book.get("as_of_bar")) < us_close:
             bad.append(f"the book is for the {book.get('as_of_bar')} close, before the last "
                        f"settled US close {us_close} - the prices did not reach it")

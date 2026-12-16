@@ -165,7 +165,11 @@ The VM's 22:40 UTC request starts this job and the V19 book job at once (both ha
 `data/post_close_build.json`). If either file on `main` is still behind the last settled US close afterwards - this line's
 `as_of_bar`, or the V19 book's - the VM's hourly :25 publish run pushes the request again, at most 20 times per close, then
 sends one Telegram alert (`execution/post_close_retry.py`; see `engine/v19_runtime/README.md`, "Fresh prices and the hourly
-retry"). A retry while this line is already current re-runs the job: the same close again, no new forward-log row.
+retry"). A retry while this line is already current (only the V19 book behind) re-runs the job: the same close again, its curve
+re-committed, no new forward-log row - at most 20 times a close. There is no gate step to skip it: one would need a job the commit
+job depends on, a change to this workflow's reviewed shape (the commit job takes nothing from the build job and runs after a
+failed build too), left for a later release. The VM does not retry from 22:00 to 22:40 UTC on a weekday, so a retry never makes
+this job freeze a forward-log row for a close before that close's own 22:40 request.
 
 ## Running it
 

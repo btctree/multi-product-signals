@@ -24,7 +24,8 @@ name: D3+E1 shadow curve (original model)
 #   * push of data/post_close_build.json - the VM's 22:40 UTC post-close request (execution/post_close_build.py, Mon-Fri, a
 #     commit without [skip ci]), the same push that starts the V19 book job; and each hourly re-push of it by the VM's :25 publish
 #     run while this curve or the V19 book on main is behind the last settled US close (execution/post_close_retry.py, at most
-#     20 a close, then one Telegram alert);
+#     20 a close, then one Telegram alert; never 22:00-22:40 UTC on a weekday). A re-push while only the V19 book is behind
+#     re-runs this job for a close it already has: no new forward-log row, the curve re-committed (no gate step: see README);
 #   * 02:30 UTC Tue-Sat - the old nightly slot, kept as a backstop (GitHub has started it up to ~11 h late);
 #   * a push to main that changes this workflow or engine/shadow_d3e1/ (a release of the job runs at once, not the next night).
 # The data files the commit job pushes are outside those paths, and its commits carry [skip ci], so it never triggers itself. A

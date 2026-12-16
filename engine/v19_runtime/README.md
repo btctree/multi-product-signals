@@ -76,7 +76,7 @@ a red job and a retry, never a stale book taken as current).
 | Check | Where | Fails when |
 |---|---|---|
 | SPY | `update_live_cache.us_close_check` | its newest bar is before the settled US close |
-| US stocks | same | fewer than 95% (`book_checks.MIN_US_AT_CLOSE`) of the cache's US stocks have that close's bar |
+| US stocks | same | fewer than 95% (`book_checks.MIN_US_AT_CLOSE`) of the US stocks Yahoo answered for tonight have that close's bar |
 | US-priced ETF files | `build_target_book.main` after `real_etfs.refresh` | TBF, USDU, PDBC or BIL ends before it |
 | The book | `build_target_book.main` (with `--refresh`) | `as_of_bar` is before it |
 
@@ -85,6 +85,18 @@ original model's shadow job has the same rule (`engine/shadow_d3e1/run_shadow_cu
 the newest US bar and 95% of the US names Yahoo answered for), replacing its old
 "newest US bar up to 4 days old".
 
+The US-stock share counts only the names Yahoo answered for (review M1). A name it does not
+answer for at all - delisted, renamed or bought out in the frozen 990-ticker list - is the
+coverage rule's (95% of every ticker must refresh): counted in the US share too, about two
+dozen dead US names would fail the job every night, at half the dead names the coverage rule
+allows. Names that answer with rows that stop short (the 16 Dec 13:02 case) still count.
+
+**One clock per run** (review L5). `build_target_book.main` reads the clock once, when it
+starts, and every close it needs comes from that reading: the refresh's SPY and US-stock check
+(passed as `update_live_cache.py --now`), the ETF-file check, the panel cut in `build()` and
+the book check. A run that started before 22:00 UTC and reached its checks after it used to
+check the stocks for one close and book the next.
+
 **The retry** (`execution/post_close_retry.py`, inside the VM's hourly :25 publish line,
 after its own publish; the VM's crontab cannot change). Each run waits for D, the last NYSE
 session whose 22:40 UTC request time has passed, and reads origin/main:
@@ -92,22 +104,50 @@ session whose 22:40 UTC request time has passed, and reads origin/main:
 | State | Action |
 |---|---|
 | this book (`decided_on_close`, `as_of_bar`) and the shadow curve (`as_of_bar`) reach D | nothing |
-| either behind, last request under 55 min old | wait (the 22:40 request is 45 min old at 23:25, so the first retry is 00:25 UTC) |
+| either behind, last request under 55 min old | wait (see "When the first retry goes" below) |
 | either behind, 20 retries already made for D | none more; one Telegram alert (`alerts.enqueue`, once per close) |
+| either behind, 22:00-22:40 UTC Monday to Friday | wait for the 22:40 request (review L4, below) |
 | either behind otherwise | push `data/post_close_build.json` again with `"attempt": n` and a new `requested_at`: both jobs (and `daily.yml`) start |
 
+**When the first retry goes.** After a 22:40 request that reached main, 00:25 UTC: at 23:25
+the request is only 45 minutes old. When the 22:40 request never reached main (the push
+failed, the VM was down), the newest request on main is a day old and 23:25 retries at once -
+the one chance of a book before the 23:35 trading run. A V19 run takes 3-8 minutes, so that
+book may land just before 23:35 or just after; one book per close holds either way, and a
+book that lands after the run is traded from the next one.
+
+**No retry from 22:00 to 22:40 UTC on a weekday** (review L4). From 22:00 the jobs' weekday
+rule (`book_checks.last_finished_close`) already takes the day's own close as settled. A retry
+for D at 22:25 would make the V19 job book D+1 from prices taken before the 22:40 request,
+and one book per close would then lock it; the shadow job would freeze its forward-log row
+for D+1 the same way. The 22:40 request asks for D+1 a quarter of an hour later. The cap's
+alert is not held: at 22:40 the next close takes over, so a held alert would never go.
+
+**The count is per close, not per file** (review L2). It is the `attempt` of the newest
+request for D: the request file itself, or else the first of its earlier versions on
+origin/main (`git log`, at most 8 back, read only when the file is for another day) whose
+`for_close` is D. On a US holiday the 22:40 request (`for_close` = the holiday, no attempt)
+overwrites the file while D is still the session before; counted by the file alone, the
+count started again, and Thanksgiving gave the 25 Nov close 40 retries.
+
 Why 20 and not 24: a weekday close is waited for from its 22:40 request to the next one, and
-after the 55-minute wait that window holds 23 hourly :25 slots (00:25 to 22:25 UTC). A cap of
-24 could never be reached, so the alert would never go; at 20 it goes at about 20:25 UTC,
-before the next close's request. A Friday close is waited for over the weekend, with the same
-cap. A holiday is never D, so nothing is retried for one. The retry goes through
+after the 55-minute wait and without the held 22:25 slot that window holds 22 hourly :25
+slots (00:25 to 21:25 UTC). A cap of 24 could never be reached, so the alert would never go;
+at 20 it goes at about 20:25 UTC, before the next close's request. (When three or more slots
+are missed - the VM down - the cap is not reached and that close sends no alert; the next
+close's retries carry on.) A Friday close is waited for over the weekend, with the same cap.
+A holiday is never D, so nothing is retried for one. The retry goes through
 `post_close_build.commit_request`, the 22:40 request's own one-file commit and push, under
 its lock; the 22:40 request is unchanged. It never raises into the publish run.
 
 **A retry never replaces a traded book.** The retry only pushes the request file. The gate
 skips a close that is already booked; `build_target_book.py` writes nothing for a booked
 close; the commit job re-checks against the newest main (`--close-status`). A retry while
-only the shadow curve is behind therefore costs this job one cheap gate step.
+only the shadow curve is behind therefore costs this job one cheap gate step. The other way
+round is not as cheap: a retry while only this book is behind re-runs the whole shadow job,
+which re-commits its curve for the same close (no new forward-log row; at most 20 times a
+close). Its workflow has no gate step, and adding one means a job its commit job depends on -
+a change to that workflow's reviewed shape, left for a later release.
 
 **No hourly GitHub schedule.** Considered and not added: GitHub started this job's 02:00
 schedule ~11 h late on 16 Dec and fired `daily.yml`'s hourly schedule 2-3 times a day from
@@ -136,7 +176,7 @@ the reliable trigger; the 02:00 schedule stays as the backstop for a VM outage.
    - The book is refused if any of the seven ends more than **3 weekdays** before the newest
      stock bar.
    - **The last settled US close must be in** (16 Dec 2026): the refresh fails, writing
-     nothing, when SPY's newest bar or fewer than 95% of the cache's US stocks reach
+     nothing, when SPY's newest bar or fewer than 95% of the US stocks Yahoo answered for reach
      `book_checks.settled_us_close`; so does the build when the four US-priced ETF files
      (TBF, USDU, PDBC, BIL) or the book's own `as_of_bar` stop short of it. See below.
    - The panel is cut at the **last settled close** (`book_checks.last_finished_close`, the
