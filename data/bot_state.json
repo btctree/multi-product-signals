@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-16 09:25 UTC",
- "netliq": 199260,
+ "updated": "2026-12-16 10:00 UTC",
+ "netliq": 199212,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -55,7 +55,7 @@
    "avg_cost": 690.51,
    "ccy": "USD",
    "entry": 691.33,
-   "stop": 649.7270225
+   "stop": 640.524
   },
   {
    "symbol": "WKL.AS",
@@ -1221,11 +1221,11 @@
   }
  ],
  "config": {
-  "at": "2026-12-15 23:35 UTC",
+  "at": "2026-12-16 10:00 UTC",
   "dry": false,
-  "commit": "e27288b0a725",
+  "commit": "d7b3743898a7",
   "target_positions": 15,
-  "sizing": "free_cash/free_slots",
+  "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
   "entry_move_max": 0.1,
   "limit_buffer": 0.005,
@@ -1238,9 +1238,9 @@
   "ib_fx_buy_hold": 1.05,
   "hk_enabled": true,
   "max_hold_bars": 60,
-  "crypto_entries": "blocked",
+  "crypto_entries": "blocked, except 3042.HK, 3046.HK",
   "entry_order": "tier, then score, then 90-day momentum",
-  "park_mode": "shadow",
+  "park_mode": "off",
   "park_symbol": "SGOV",
   "market_filter": "shadow",
   "kill_switch_shadow": "8% / 20 weekdays, log only",
@@ -1249,11 +1249,16 @@
    "HK_ENABLED": "1",
    "IB_BACKEND": "web",
    "CONFIRM_FIRST": "0"
-  }
+  },
+  "live_model": "V19",
+  "v19_plan": "live",
+  "v19_unwind_on_rollback": true,
+  "v19_order_cap": "planned value x 1.01",
+  "live_model_since": "2026-12-16 10:00 UTC"
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-15 23:35 UTC",
+  "at": "2026-12-16 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1267,20 +1272,20 @@
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22126.36,
-    "sma100": 24278.25,
-    "pct_vs_sma100": -8.86,
+    "close": 22332.37,
+    "sma100": 24306.62,
+    "pct_vs_sma100": -8.12,
     "below": true,
-    "bar": "2026-12-15"
+    "bar": "2026-12-14"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 58198.21,
-    "sma100": 63811.97,
-    "pct_vs_sma100": -8.8,
+    "close": 58683.56,
+    "sma100": 63898.34,
+    "pct_vs_sma100": -8.16,
     "below": true,
-    "bar": "2026-12-15"
+    "bar": "2026-12-14"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1423,19 +1428,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-15 23:35 UTC",
+  "at": "2026-12-16 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-15",
   "first_day": "2026-07-20",
-  "netliq": 199471,
+  "netliq": 199212,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.74,
+  "fall_pct": 5.87,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1452,5 +1457,93 @@
     "peak_date": "2026-10-13"
    }
   ]
+ },
+ "v19": {
+  "mode": "live",
+  "at": "2026-12-16 10:00 UTC",
+  "book_as_of": "2026-12-11",
+  "book_generated_utc": "2026-12-15T22:21:20Z",
+  "book_source": "file",
+  "settled_close": "2026-12-15",
+  "stale": true,
+  "trading_nav_hkd": 199412.04,
+  "orders": [],
+  "skips": [
+   {
+    "symbol": "*",
+    "reason": "book of 2026-12-11 is stale (settled close 2026-12-15): no buys; sells only where the last close is at or below V19's stop"
+   }
+  ],
+  "refused": null,
+  "whatif": [],
+  "nav_parts": {
+   "holdings": 98725,
+   "free_cash": 100687,
+   "working_buys": 0,
+   "free_cash_parts": [
+    "EUR 10,784",
+    "JPY 11,044",
+    "USD 78,859"
+   ],
+   "free_cash_exact": 100687.19
+  },
+  "exits_only": "book stale; not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
+   {
+    "symbol": "ACN",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 220.259589,
+    "close": 227.78,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "REGN",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 1006.133444,
+    "close": 1010.46,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "RVTY",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 138.7410935,
+    "close": 146.94,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "9843.T",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 3155.286222,
+    "note": "not judged this run: card not on the settled close - the newest build started 2026-12-16 02:26Z, before its last close settled at 2026-12-16 08:00Z"
+   },
+   {
+    "symbol": "TMO",
+    "stop_from": "V19 book",
+    "stop": 640.524,
+    "close": 662.67,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "WKL.AS",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 90.960598,
+    "note": "market not settled - Europe/Paris session 09:00-17:30 is still open or settling (local Wed 11:00; its bar is final from 19:00)"
+   },
+   {
+    "symbol": "HAS",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 108.5344125,
+    "close": 116.12,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "TYL",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 372.7297035,
+    "close": 398.28,
+    "note": "above the stop"
+   }
+  ],
+  "results": []
  }
 }
