@@ -887,10 +887,32 @@ def t6_v19_funding_quote_guard_and_value_cap():
                                   False, RUN_AT, "s", {})
     assert ib.calls == [] and "from the book's close 128.37 - beyond the 10% guard" \
         in res[0]["note"], (ib.calls, res)
-    # the value cap: a quote 0.8% above the plan cuts the order to planned x 1.01
+    # the value cap is planned x (1 + LIMIT_BUFFER) x 1.01 (Antigravity's live
+    # audit P0-3): a routine +0.5% tick does not cut the order...
     o = {"symbol": "TBF", "action": "BUY", "qty": 1000, "px_local": 25.0, "est_hkd": 25000.0 * 7.78,
          "kind": "entry", "reason": "t"}
-    ib = FakeIB({"USD": 100000.0}, quotes={"TBF": 25.2})
+    ib = FakeIB({"USD": 100000.0}, quotes={"TBF": 25.125})
+    with Patch(ib_bot, fx_rate=rate, lot_size=lots, min_tick=lambda i, c: 0.01,
+               confirm=lambda m: True, _now_utc=lambda: RUN_AT, log=lambda *a: None):
+        ib_bot._RESERVE_OK["ok"] = True
+        ib_bot._v19_execute(ib, {"map": {}, "pos": {}}, {}, set(), [o],
+                            {"targets": {"TBF": {"stop": None}}}, False, RUN_AT, "s", {})
+    assert ib.calls[0][4] == 1000, ib.calls
+    # ...nor does a 1-lot order of 100 drop to nothing on one
+    o1 = {"symbol": "7832.T", "action": "BUY", "qty": 100, "px_local": 7000.0,
+          "est_hkd": 100 * 7000.0 * 0.0518, "kind": "entry", "reason": "t"}
+    ib = FakeIB({"JPY": 2000000.0}, quotes={"7832": 7035.0})
+    with Patch(ib_bot, fx_rate=rate, lot_size=lots, min_tick=lambda i, c: 1.0,
+               confirm=lambda m: True, _now_utc=lambda: RUN_AT, log=lambda *a: None):
+        ib_bot._RESERVE_OK["ok"] = True
+        ib_bot._v19_execute(ib, {"map": {}, "pos": {}}, {}, set(), [o1],
+                            {"targets": {"7832.T": {"stop": None, "last": 7000.0}}}, False,
+                            RUN_AT, "s", {})
+    assert [c for c in ib.calls if c[0] == "STK"][0][4] == 100, ib.calls
+    # ...but a quote 1.6% above the plan is cut to the cap
+    o = {"symbol": "TBF", "action": "BUY", "qty": 1000, "px_local": 25.0, "est_hkd": 25000.0 * 7.78,
+         "kind": "entry", "reason": "t"}
+    ib = FakeIB({"USD": 100000.0}, quotes={"TBF": 25.4})
     lines = []
     with Patch(ib_bot, fx_rate=rate, lot_size=lots, min_tick=lambda i, c: 0.01,
                confirm=lambda m: True, _now_utc=lambda: RUN_AT,
@@ -899,7 +921,8 @@ def t6_v19_funding_quote_guard_and_value_cap():
         ib_bot._v19_execute(ib, {"map": {}, "pos": {}}, {}, set(), [o],
                             {"targets": {"TBF": {"stop": None}}}, False, RUN_AT, "s", {})
     q = ib.calls[0][4]
-    assert q * 25.2 * 1.005 <= 25000.0 * 1.01 + 1e-6 and q == int(25000.0 * 1.01 / (25.2 * 1.005)), q
+    cap = 25000.0 * (1 + ib_bot.LIMIT_BUFFER) * 1.01
+    assert q * 25.4 * 1.005 <= cap + 1e-6 and q == int(cap / (25.4 * 1.005)) and q < 1000, q
     assert any("above the planned" in l for l in lines), lines
     # an unreserved working order (a hand MKT buy): no V19 buys this run, sells still go
     ib = v19_ib(working=[Working("7272", "JPY", "BUY", 100, None)])
@@ -1703,6 +1726,101 @@ def _data_files():
     return out
 
 
+
+def t24_preflight_holds_the_handover_when_ib_would_refuse_a_buy():
+    # Antigravity's live audit P0-2 (owner, 16 Dec 2026): before a V19 run sends
+    # anything, IB previews every planned BUY (what-if, which cannot place an
+    # order). A refusal holds the whole plan when it also sells: holdings are
+    # never sold for buys IB will not take.
+    book_p, _ = write_book(V19_TARGETS)
+    asked = []
+
+    def client(answers):
+        def fn(c, side, qty, lim):
+            asked.append((c.symbol, side, qty, lim))
+            return dict(answers.get(c.symbol) or {"ok": True, "amount": "1"})
+        return lambda ib_: (fn, None)
+    cards = {"ACN": {"price": 240.0}, "TMO": {"price": 671.0}, "9843.T": {"price": 3500.0}}
+    box = Path(tempfile.mkdtemp(prefix="box-", dir=str(_TMP)))
+    no = {"TBF": {"ok": False, "error": "No trading permissions for this instrument"}}
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
+                                     cards=cards, outbox=box, LIVE_MODEL="V19",
+                                     HK_ENABLED=True, _v19_planner=lambda: fake_plan,
+                                     _v19_whatif_client=client(no))
+    assert err is None, repr(err)
+    assert ib.calls == [], "the plan went out: %s" % ib.calls
+    assert {a[0] for a in asked} >= {"USDU", "TBF", "COP"} and all(a[1] == "BUY" for a in asked)
+    v = pub[0]["v19"]
+    assert "IB would refuse a planned buy" in v["exits_only"] and "TBF" in v["exits_only"], v
+    assert [r["symbol"] for r in v["preflight"] if r["verdict"] == "refused"] == ["TBF"], v
+    q = [d["text"] for _, d in alerts._queued()]
+    assert len([x for x in q if "V19 pre-trade check" in x and "TBF" in x]) == 1, q
+    # a stop that is hit still sells in the held run
+    cards_hit = dict(cards, ACN={"price": 200.0})
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
+                                     cards=cards_hit, LIVE_MODEL="V19", HK_ENABLED=True,
+                                     _v19_planner=lambda: fake_plan,
+                                     _v19_whatif_client=client(no))
+    assert err is None and [(c[3], c[1]) for c in ib.calls] == [("SELL", "ACN")], ib.calls
+    # an answer about cash (each buy is funded by a conversion at send time) and a
+    # routine question the order path confirms are not refusals: the plan goes
+    ok = {"TBF": {"ok": False, "error": "Insufficient available funds for this order"},
+          "USDU": {"ok": False, "error": "IB asked a question instead of previewing: x",
+                   "routine_question": True}}
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
+                                     cards=cards, LIVE_MODEL="V19", HK_ENABLED=True,
+                                     _v19_planner=lambda: fake_plan,
+                                     _v19_whatif_client=client(ok))
+    assert err is None, repr(err)
+    acts = {(c[3], c[1]) for c in ib.calls if c[0] == "STK"}
+    assert {("SELL", "ACN"), ("BUY", "TBF"), ("BUY", "USDU")} <= acts, acts
+    assert not pub[0]["v19"].get("exits_only"), pub[0]["v19"]
+    # a question the order path would decline is a refusal
+    q2 = {"COP": {"ok": False, "error": "IB asked a question instead of previewing: odd"}}
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
+                                     cards=cards, LIVE_MODEL="V19", HK_ENABLED=True,
+                                     _v19_planner=lambda: fake_plan,
+                                     _v19_whatif_client=client(q2))
+    assert err is None and ib.calls == [], ib.calls
+    # the what-if call itself failing holds the plan too (fail closed)
+    def boom(c, side, qty, lim):
+        raise RuntimeError("what-if request failed")
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
+                                     cards=cards, LIVE_MODEL="V19", HK_ENABLED=True,
+                                     _v19_planner=lambda: fake_plan,
+                                     _v19_whatif_client=lambda ib_: (boom, None))
+    assert err is None and ib.calls == [], ib.calls
+    # a buys-only plan just drops the refused buy; the rest go
+    state = {"map": {}, "pos": {}}
+    ib = v19_ib()
+    err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=state, V19_BOOK=book_p,
+                                     cards=cards, LIVE_MODEL="V19", HK_ENABLED=True,
+                                     _v19_planner=lambda: fake_plan,
+                                     _v19_whatif_client=client(no))
+    assert err is None, repr(err)
+    bought = {c[1] for c in ib.calls if c[0] == "STK" and c[3] == "BUY"}
+    assert "TBF" not in bought and {"USDU", "COP"} <= bought, ib.calls
+    assert not [c for c in ib.calls if c[0] == "STK" and c[3] == "SELL"], ib.calls
+    assert any("TBF: IB would refuse this buy" in s for s in pub[0]["v19"]["skips"]), pub[0]["v19"]
+    # the published rules say the check is on
+    with Patch(ib_bot, LIVE_MODEL="V19"):
+        cfg = ib_bot.effective_config(False)
+    assert str(cfg.get("v19_preflight", "")).startswith("IB what-if"), cfg
+    # whatif_summary: a question the order path confirms is marked routine
+    r = ib_orders.whatif_summary([{"id": "x1", "message": ["You are submitting an order "
+                                                             "without market data."]}])
+    assert r["ok"] is False and r.get("routine_question") is True, r
+    r = ib_orders.whatif_summary([{"id": "x2", "message": ["Leveraged ETF warning"]}])
+    assert not r.get("routine_question"), r
+    print("t24 pre-trade check: a buy IB would refuse holds the whole plan when it also "
+          "sells (stops still checked, one alert); cash answers and routine questions are "
+          "not refusals; a failed check holds; a buys-only plan drops only the refused buy OK")
+
 if __name__ == "__main__":
     _BEFORE = _data_files()
     t1_d3e1_orders_are_byte_for_byte_the_pre_v19_bot()
@@ -1728,6 +1846,7 @@ if __name__ == "__main__":
     t21_a_buy_cut_below_its_minimum_is_not_sent()
     t22_shares_the_bot_has_no_fill_for_are_alerted()
     t23_unattributable_holdings_send_nothing()
+    t24_preflight_holds_the_handover_when_ib_would_refuse_a_buy()
     changed = [p for p, b in _data_files().items() if _BEFORE.get(p) != b]
     assert not changed, "this suite wrote real data files: %s" % changed
     print("no real data/ file was written OK")

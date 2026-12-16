@@ -609,13 +609,16 @@ def t_v19_r3_h3_phone_sell_is_not_bought_back():
 
 
 def t_v19_r3_m4a_one_lot_edge_hysteresis():
-    """review r3_sim case 1: TMO 2.6% of HK$200k = HK$5,200; one share at US$660 = HK$5,135."""
+    """review r3_sim case 1: TMO 2.6% of HK$200k = HK$5,200; one share at US$660 = HK$5,135.
+    Since 16 Dec 2026 (Antigravity's live audit P1-3) a 1-share lot opens from one
+    share; the 2-lot opening rule stays for lots of more than one share (JP, HK)."""
     b = book19(targets=[tgt("TMO", 2.6, 660.0, stop=600.0)])
     d1 = p19(b, prices={"TMO": {"px": 660.0, "ccy": "USD"}})
-    check("M4a: a target of 1.01 lots is not opened", orders_of(d1, "TMO") == []
-          and any("hysteresis" in s["reason"] for s in d1["skips"]), d1["orders"])
+    o = one(d1, "TMO")
+    check("M4a: a US share (lot 1) opens from one share", o and o["action"] == "BUY"
+          and o["qty"] == 1, d1["orders"])
     d2 = p19(b, prices={"TMO": {"px": 675.0, "ccy": "USD"}})
-    check("M4a: no buy-then-sell around the one-lot edge", orders_of(d2, "TMO") == [])
+    check("M4a: below one share it is not opened", orders_of(d2, "TMO") == [])
     b2 = book19(targets=[tgt("TMO", 5.4, 660.0, stop=600.0)])        # 2.1 lots
     o = one(p19(b2, prices={"TMO": {"px": 660.0, "ccy": "USD"}}), "TMO")
     check("M4a: opened from 2 lots", o and o["qty"] == 2, o)
@@ -773,8 +776,13 @@ def t_v19_option_a_first_run():
                     managed=set(after), settled_close=b["as_of_bar"], now_utc=b["generated_utc"])
     check("option A: once filled, the next run sends nothing", p2["ok"] and p2["orders"] == [],
           [(o["symbol"], o["action"], o["qty"]) for o in p2["orders"]])
+    # a settled close after the committed book's (whatever day that book is for)
+    nxt = dt.date.fromisoformat(str(b["as_of_bar"])) + dt.timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += dt.timedelta(days=1)
     p3 = A.plan_v19(b, positions=pos, prices=prices, fx_to_hkd=fx, trading_nav_hkd=nav, working=[],
-                    managed=set(pos), settled_close="2026-12-15", now_utc="2026-12-15T23:35:00Z")
+                    managed=set(pos), settled_close=nxt.isoformat(),
+                    now_utc=nxt.isoformat() + "T23:35:00Z")
     check("option A on a stale book buys nothing", p3["stale"] and all(o["action"] == "SELL" for o in p3["orders"]))
 
 

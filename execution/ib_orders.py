@@ -725,8 +725,17 @@ def whatif_summary(resp):
     if isinstance(resp, list):
         first = resp[0] if resp and isinstance(resp[0], dict) else {}
         if first.get("id") and first.get("message") is not None:
-            return {"ok": False, "error": "IB asked a question instead of previewing: "
-                    + s("; ".join(str(m) for m in (first.get("message") or [])))}
+            out = {"ok": False, "error": "IB asked a question instead of previewing: "
+                   + s("; ".join(str(m) for m in (first.get("message") or [])))}
+            # a question the order path itself confirms (a BUY limit is bounded,
+            # so a price-cap warning counts): the order would go, not a refusal
+            try:
+                if _question_is_suppressible(first.get("id"), first.get("message"),
+                                             allow_price_cap=True):
+                    out["routine_question"] = True
+            except Exception:
+                pass
+            return out
         resp = first
     if not isinstance(resp, dict):
         return {"ok": False, "error": "unexpected what-if answer: " + s(resp)}

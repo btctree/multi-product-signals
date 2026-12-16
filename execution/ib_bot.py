@@ -2260,7 +2260,8 @@ def effective_config(dry=False):
         }
         if live_model() == "V19":
             cfg.update({"sizing": "V19 target weight x trading NAV",
-                        "v19_order_cap": f"planned value x {V19_ORDER_SLACK:g}",
+                        "v19_order_cap": f"planned value x {1.0 + LIMIT_BUFFER:g} x {V19_ORDER_SLACK:g}",
+                        "v19_preflight": "IB what-if on every planned buy first" if V19_PREFLIGHT else "off",
                         "crypto_entries": "blocked, except " + ", ".join(sorted(V19_CRYPTO_ETFS)),
                         "park_mode": "off"})
         return cfg
@@ -3785,6 +3786,16 @@ V19_ORDER_SLACK = 1.01
 V19_BOOK = Path(__file__).resolve().parent.parent / "data" / "v19_target_book.json"
 V19_BOOK_SCHEMA = "v19_target_book/1"
 V19_WHATIF_MAX = 24          # what-if previews per run (one per V19 instrument)
+# Pre-trade check (owner, 16 Dec 2026, after Antigravity's live audit P0-2):
+# before a V19 run sends anything, IB previews every planned BUY (what-if, which
+# cannot place an order). If IB would refuse one and the plan also sells, NOTHING
+# from the plan is sent that run - not even its sells, so holdings are never
+# sold for buys IB will not take - and the exits-only stop pass runs instead,
+# with one alert a day. A buys-only plan just drops the refused buys. An answer
+# about cash is not a refusal: each buy is funded by a conversion at send time.
+V19_PREFLIGHT = True
+V19_PREFLIGHT_CASH_WORDS = ("insufficient", "available funds", "buying power",
+                            "equity with loan", "cash balance", "initial margin")
 # This live run's V19 block for publish_state, carried over by every publish
 # without a trading run, exactly like _RUN_MARKET_FILTER.
 _RUN_V19 = {}
@@ -4808,12 +4819,16 @@ def _v19_execute(ib, state, held, open_syms, orders, ctx, dry, decide_now, run_s
                     f"{q}")
             per = px * rate * (1.0 + LIMIT_BUFFER)          # one share at the limit
             planned = _num(o.get("est_hkd")) or qty * px_plan * rate
-            cap = planned * V19_ORDER_SLACK
+            # The plan's value is at the quote; the order goes at the quote x
+            # (1 + LIMIT_BUFFER). The cap allows that buffer on top of the slack,
+            # so a routine tick does not cut a 1-lot order to nothing
+            # (Antigravity's live audit P0-3, 16 Dec 2026).
+            cap = planned * (1.0 + LIMIT_BUFFER) * V19_ORDER_SLACK
             if q * per > cap:
                 q2 = int(cap / per / lot) * lot
                 log(f"  V19 {ysym}: {q} x {px:g} would be worth ~{q * per:,.0f} "
-                    f"{BASE_CCY}, above the planned {planned:,.0f} x {V19_ORDER_SLACK:g} - "
-                    f"cut to {q2}")
+                    f"{BASE_CCY}, above the planned {planned:,.0f} x {1.0 + LIMIT_BUFFER:g} "
+                    f"x {V19_ORDER_SLACK:g} - cut to {q2}")
                 q = q2
             try:
                 fundable = _fundable_base(ib, ccy, rate)
@@ -5097,6 +5112,64 @@ def _v19_stop_exits(state, ctx, now_utc, sig_built):
     return orders, checks
 
 
+def _v19_preflight(ib, orders, targets):
+    """(ok, rows): IB's what-if answer for each planned BUY, at its planned
+    quantity and limit (the quote x (1 + LIMIT_BUFFER) on the tick). ok is
+    False when IB would refuse any of them; a cash answer does not count.
+    (True, []) when nothing is bought; (True, [note]) when this broker client
+    offers no preview (the Web API client does). Places nothing; never raises."""
+    buys = [o for o in orders if isinstance(o, dict) and o.get("action") == "BUY"]
+    if not buys:
+        return True, []
+    fn, why = _v19_whatif_client(ib)
+    if fn is None:
+        log(f"  V19 pre-trade check not available ({why}) - orders go without it")
+        return True, [{"skipped": why}]
+    import ib_web
+    ok, rows = True, []
+    for o in buys:
+        sym = str(o.get("symbol") or "")
+        rec = {"symbol": sym}
+        try:
+            c = to_ib(sym)
+            q = ib.qualifyContracts(c) if c is not None else []
+            if not q:
+                rec["error"] = "IB could not qualify the instrument"
+            else:
+                c = q[0]
+                px = _num(o.get("px_local")) or _num((targets.get(sym) or {}).get("last"))
+                qty = int(o.get("qty") or 0)
+                if not px or px <= 0 or qty <= 0:
+                    rec["error"] = "no price or quantity to preview"
+                else:
+                    raw = px * (1 + LIMIT_BUFFER)
+                    tick = (jp_tick(raw) if c.currency == "JPY" else
+                            hk_tick(raw) if c.currency == "HKD" else 0.01)
+                    lim = snap_to_tick(raw, tick)
+                    rec.update(qty=qty, limit=lim)
+                    rec.update(fn(c, "BUY", qty, lim) or {})
+        except Exception as e:
+            rec["error"] = str(e)[:200]
+        try:
+            rec = ib_web.scrub(rec)
+        except Exception:
+            pass
+        err = str(rec.get("error") or "")
+        if rec.get("ok") is True and not err:
+            rec["verdict"] = "ok"
+        elif rec.get("routine_question"):
+            rec["verdict"] = "ok - a routine question the order path confirms"
+        elif err and any(w in err.lower() for w in V19_PREFLIGHT_CASH_WORDS):
+            rec["verdict"] = "cash - converted at send time"
+        else:
+            rec["verdict"] = "refused"
+            ok = False
+        log(f"  V19 pre-trade check BUY {rec.get('qty')} {sym} @ {rec.get('limit')}: "
+            f"{rec['verdict']}" + (f" ({err})" if err else ""))
+        rows.append(rec)
+    return ok, rows
+
+
 def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, exit_memo,
              sig_built=None):
     """V19 mode: plan, then trade it - at the evening run, on a fresh plan.
@@ -5125,6 +5198,38 @@ def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, e
             "(a buy that filled since the last capture could be bought twice)"]
         orders = [o for o in orders if o["action"] == "SELL"]
         block["orders"] = _v19_jsonable(orders)
+    if V19_PREFLIGHT and not block.get("exits_only") and orders:
+        try:
+            pf_ok, pf_rows = _v19_preflight(ib, orders, ctx.get("targets") or {})
+        except Exception as e:                     # cannot happen; held if it does
+            pf_ok, pf_rows = False, [{"verdict": "refused",
+                                      "error": f"pre-trade check failed: {str(e)[:120]}"}]
+        block["preflight"] = _v19_jsonable(pf_rows)
+        if not pf_ok:
+            bad = [r for r in pf_rows if r.get("verdict") == "refused"]
+            said = "; ".join(f"{r.get('symbol') or '?'}: {r.get('error') or 'no answer'}"
+                             for r in bad)[:500]
+            if any(o["action"] == "SELL" for o in orders):
+                block["exits_only"] = ("IB would refuse a planned buy (" + said + ") - "
+                                       "nothing from the plan is sent, not even its sells")
+                orders, checks = _v19_stop_exits(state, ctx, now_utc, sig_built)
+                block["stop_checks"] = _v19_jsonable(checks)
+                block["orders"] = _v19_jsonable(orders)
+                held_note = ("No V19 order was sent, and nothing was sold for it; "
+                             "holdings were checked against their stops only.")
+            else:
+                gone = {r.get("symbol") for r in bad}
+                orders = [o for o in orders if o["symbol"] not in gone]
+                block["skips"] = list(block.get("skips") or []) + [
+                    f"{s}: IB would refuse this buy - not sent" for s in sorted(gone)]
+                block["orders"] = _v19_jsonable(orders)
+                held_note = "Those buys were not sent; the rest of the plan went ahead."
+            if not dry:
+                _alert(alerts.enqueue, f"v19-preflight-{day}",
+                       f"⚠️ V19 pre-trade check at {now_utc:%H:%M} UTC: IB would refuse "
+                       f"{said}. {held_note} Check the instrument's trading permission "
+                       f"in IBKR (Settings > Trading Permissions) and the dashboard.",
+                       once=True)
     _v19_log_plan(block, orders, True)
     if block.get("exits_only"):
         log(f"  V19 exits only ({block['exits_only']}): "

@@ -110,6 +110,8 @@ ETF_PRIORITY = ("GLD", "SLV", "PDBC", "TLT", "TBF", "USDU", "QQQ", "SMH", "XLK",
 MIN_COMMISSION_LOCAL = {"US": ("USD", 0.35), "JP": ("JPY", 80.0), "HK": ("HKD", 18.0)}
 MIN_ORDER_COMMISSIONS = 20
 # ---- churn and stuck entries (review R3 M4)
+OPEN_MIN_LOTS_LOT1 = 1.0        # a 1-share lot (US stocks and ETFs) opens from one share
+                                # (Antigravity's live audit P1-3, 16 Dec 2026)
 OPEN_MIN_LOTS = 2.0             # open only when the exact target is >= 1 lot + 1 lot of hysteresis;
                                 # a holding is closed by rounding only below 1 lot
 UNFINISHED_ENTRY_FRAC = 0.5     # held < half the target (and >= 1 lot short): an entry cut for cash
@@ -117,6 +119,11 @@ BLOCKED_REASON = "sold by the owner; waits for V19 to exit and re-enter it"
 # ---- contract backstops (owner 15 Dec 2026)
 ORDER_VALUE_SLACK = 1.01        # no order above its planned value x 1.01
 MAX_POSITION_FRAC = 0.35        # no position above 35% of trading NAV
+# V19's own single-ETF cap (v19_live_engine.py: every non-cash ETF <= 30% of NAV
+# at target; BIL and SHY are cash and uncapped), applied to the live size too
+# (Antigravity's live audit P1-2, 16 Dec 2026).
+ETF_CAP_FRAC = 0.30
+NON_CASH_ETFS = frozenset(s for s in ETF_PRIORITY if s not in ("BIL", "SHY"))
 FUTURE_BOOK_SLACK_S = 600       # a book stamped > 10 min after now_utc gets a clock warning
 WEIGHT_SUM_TOL = 0.05           # target weights + target_cash_pct must make 100 +- this
 
@@ -605,10 +612,11 @@ def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
         want = t["weight_pct"] / 100.0 * nav
         lot_cost = px * rate * lot
         tq = int(want // lot_cost) * lot
-        cap_q = int(MAX_POSITION_FRAC * nav // lot_cost) * lot
+        cap_frac = ETF_CAP_FRAC if sym in NON_CASH_ETFS else MAX_POSITION_FRAC
+        cap_q = int(cap_frac * nav // lot_cost) * lot
         if tq > cap_q:
             skips.append({"symbol": sym, "reason": f"backstop: target {tq} cut to {cap_q} "
-                                                 f"(no position above {MAX_POSITION_FRAC:.0%} of trading NAV)"})
+                                                 f"(no position above {cap_frac:.0%} of trading NAV)"})
             tq = cap_q
         row["target_qty"], row["target_hkd"] = tq, round(tq * px * rate, 2)
         if tq == 0:
@@ -626,11 +634,12 @@ def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
         diff_hkd = abs(delta) * px * rate
         if h == 0 and b == 0:                            # an open: never banded
             lots_exact = want / lot_cost
-            if lots_exact < OPEN_MIN_LOTS:
+            open_min = OPEN_MIN_LOTS_LOT1 if lot == 1 else OPEN_MIN_LOTS
+            if lots_exact < open_min:
                 # hysteresis: open at >= 2 lots, close by rounding only below 1 lot, so a
                 # target near one lot does not buy one day and sell the next
                 skips.append({"symbol": sym, "reason": f"target {lots_exact:.2f} lots of {lot} - opened only from "
-                                                     f"{OPEN_MIN_LOTS:g} lots (one lot plus one lot of hysteresis)"})
+                                                     f"{open_min:g} lots (one lot plus one lot of hysteresis)"})
                 row["note"] = "below the open threshold"
                 continue
             q = int(delta // lot) * lot
