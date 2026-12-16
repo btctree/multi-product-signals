@@ -1223,8 +1223,10 @@ def t12_option_a_first_run_from_the_real_book_and_positions():
     # 2. option A: the first V19 run, the book taken as decided on the latest
     # settled close (as the 22:40 post-close book will be)
     bs, book, state, ib = _real_account()
-    at = gen + (datetime(2000, 1, 1, 0, 13, tzinfo=timezone.utc)
-                - datetime(2000, 1, 1, tzinfo=timezone.utc))
+    # the first V19 run is the 23:35 UTC run after the book is built (orders go
+    # only in the 22:30-00:30 UTC window; a book built by day, as the nightly
+    # job's delayed schedule does, waits for that run)
+    at = tonight
     real_fills = []
     for line in (REPO / "data" / "fills_ledger.jsonl").read_text(encoding="utf-8").splitlines():
         try:
