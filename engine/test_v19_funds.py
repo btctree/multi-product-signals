@@ -13,9 +13,12 @@ true:
     the file is "no fund cards" with a warning, never a raise;
   * the cards go to docs/funds/ - never docs/products/, which the bot reads for its exits - with
     no D3+E1 field in them; a fund with no prices still has its facts and its Search row;
-  * data.json: each fund's Search row ("fund": true, no action) in place of the universe row of
-    the same symbol, the others added; universe_count stays the universe's own; "v19_funds"
-    beside it; a fund already in the universe keeps its products/ card byte for byte;
+  * data.json: a universe fund keeps its own Search row (name, D3+E1 action) marked "fund" and
+    "universe", the other funds added with no action; universe_count stays the universe's own;
+    "v19_funds" beside it; a fund already in the universe keeps its products/ card byte for byte;
+  * the words match V19's code (review 2026-12-16): the stock book buys on the original model's
+    breakout (D3) or dip (E) signal; the sleeve cap trims only above 32%; the fund line's cap
+    names the stock book's 20% beside the sleeve's 30%;
   * the group a fund is listed under is the universe's own market group when it has one.
 """
 import ast
@@ -121,6 +124,17 @@ def t1_the_list_is_v19s():
     assert c19["default:slots"] == 10 and "elif p[\"bars\"] >= 180:" in src19
     assert [funds[s]["cap_pct"] for s in ("GLD", "TBF", "USDU", "QQQ", "3042.HK", "BIL", "SHY")] == \
         [30, 30, 30, 30, 20, None, None]
+    # the position card's cap: the stock book's 20% beside the sleeve's for a fund held either way
+    assert [funds[s]["cap_short"] for s in ("GLD", "TBF", "USDU", "QQQ", "3042.HK", "BIL", "SHY")] == \
+        ["cap 30%, 20% in the stock book", "cap 30%", "cap 30%", "cap 30%, 20% in the stock book",
+         "cap 20%", None, None]
+    # review 2026-12-16: the sleeve cap is a cap on buys and targets, the trim comes only above
+    # 32%; a stock-book buy needs the original model's D3 or E signal and 90-day momentum >= 12%
+    assert "t_val = min(t_val, tot_nav_d * max_single_etf_wt)" in src19
+    assert "> max_single_etf_wt + 0.02)" in src19 and F.SLEEVE_TRIM_PCT == 32
+    assert "if not (SIG_D3[i, j] or SIG_E[i, j]):" in src19 and "mom >= 0.12" in src19
+    src17 = V17.read_text(encoding="utf-8")
+    assert "d3_native = np.asarray(d3_series(f, mkt), dtype=bool)" in src17 and "(r_n < 25.0)" in src17
     print("t1 the 13 funds are V19's (ALL_ETFS_V19 + its two HK crypto ETFs); each fund's roles are "
           "the engine's own lists; caps 30% / 20% are its defaults OK")
 
@@ -133,10 +147,21 @@ def t2_facts_and_text():
         for k in ("name", "issuer", "what", "role", "cap", "role_short"):
             assert isinstance(f[k], str) and f[k].strip(), (sym, k)
         assert f["source"].startswith("https://"), sym
-        low = " ".join(str(f[k]) for k in ("name", "issuer", "what", "role", "cap")).lower()
-        # no D3+E1 vocabulary on a fund
-        for w in ("rsi", "score", "gate", "d3", "e1", "0.618", "dip"):
+        # no D3+E1 vocabulary on a fund, except the stock-book sentence, which names the
+        # original model's signals V19's stock book buys on (review 2026-12-16)
+        role = f["role"].replace(F.ROLE["stock_book"], "")
+        low = " ".join([str(f[k]) for k in ("name", "issuer", "what", "cap")] + [role]).lower()
+        for w in ("rsi", "score", "gate", "d3", "e1", "0.618", "dip", "(d3)", "(e)"):
             assert w not in low.split() and ("%s " % w) not in low, (sym, w)
+        if "stock_book" in f["sleeves"]:
+            assert "on the original model's breakout (D3) or dip (E) signal" in f["role"], sym
+            assert "90-day momentum is at least +12%" in f["role"] and "180 trading days" in f["role"], sym
+        else:
+            assert "breakout" not in f["role"] and "original model" not in f["role"], sym
+        if "defensive" in f["sleeves"] or "idle" in f["sleeves"]:
+            assert "trims it back once it is above 32%" in f["cap"] and "At most" not in f["cap"], sym
+    assert "its own buy signals" not in FILE.read_text(encoding="utf-8")
+    assert funds["3042.HK"]["cap"].startswith("A buy is up to 10% of V19's money")
     assert "-1x" in funds["TBF"]["what"] and "ProShares" == funds["TBF"]["issuer"]
     assert funds["TBF"]["role"].count("Inflation hedge") == 1 and "Defensive sleeve" in funds["TBF"]["role"]
     assert funds["BIL"]["cap"].startswith("No cap") and funds["BIL"]["role"].startswith("Cash fund")
@@ -251,14 +276,17 @@ def t4_cards_and_rows():
         merged = F.merge_index(index, rows)
         ms = {r["sym"]: r for r in merged}
         assert len(merged) == 1 + len(funds) and ms["AAPL"] == index[1]
-        assert ms["GLD"]["fund"] is True and ms["GLD"]["action"] == "" and ms["GLD"]["universe"] is True
-        assert "universe" not in ms["TBF"]
+        # a universe fund keeps its own row - its D3+E1 action for D3+E1 mode - marked a fund
+        assert ms["GLD"] == dict(index[0], fund=True, universe=True), ms["GLD"]
+        assert index[0] == {"sym": "GLD", "name": "SPDR Gold", "market": "ETF", "action": "WAIT",
+                            "regime": "up", "price": 1}, "merge_index changed its input"
+        assert "universe" not in ms["TBF"] and ms["TBF"]["action"] == "" and ms["TBF"]["fund"] is True
         assert F.merge_index(index, []) == index
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("t4 one docs/funds/<sym>.json per fund (prices + 200-day + facts, no D3+E1 field), never "
           "in products/; universe frames reused; a fund with no prices keeps its facts and row; "
-          "Search rows replace the universe's own, the rest added OK")
+          "a universe fund keeps its own Search row (its D3+E1 action) marked a fund, the rest added OK")
 
 
 class Patch:
@@ -323,7 +351,8 @@ def t5_the_build():
             assert set(j["v19_funds"]) == set(F.load_funds(FILE))
             rows = {r["sym"]: r for r in j["index"]}
             assert sum(1 for r in j["index"] if r.get("fund")) == 13 and len(j["index"]) == 14
-            assert rows["GLD"]["fund"] is True and rows["GLD"]["universe"] is True and rows["GLD"]["action"] == ""
+            assert rows["GLD"]["fund"] is True and rows["GLD"]["universe"] is True
+            assert isinstance(rows["GLD"]["action"], str) and rows["GLD"]["action"] != "", rows["GLD"]
             assert rows["AAPL"].get("fund") is None and rows["AAPL"]["action"] != ""
             assert j["universe_count"] == 2, j["universe_count"]
             assert len(list((docs / "funds").iterdir())) == 13
@@ -336,6 +365,9 @@ def t5_the_build():
             j2, out2 = build()
             assert j2["v19_funds"] == {} and not any(r.get("fund") for r in j2["index"])
             assert j2["universe_count"] == 2 and "no V19 fund cards" in out2
+            # the universe's own GLD row, unchanged apart from the two marks
+            g2 = {r["sym"]: r for r in j2["index"]}["GLD"]
+            assert dict(g2, fund=True, universe=True) == rows["GLD"], (g2, rows["GLD"])
             assert [r["sym"] for r in j2["index"]] == ["GLD", "AAPL"] or \
                 sorted(r["sym"] for r in j2["index"]) == ["AAPL", "GLD"]
             # the fund step itself failing: still a build

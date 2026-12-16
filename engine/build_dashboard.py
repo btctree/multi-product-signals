@@ -336,9 +336,9 @@ def main():
         print(f"::warning::V19 fund cards not built ({type(e).__name__}: {str(e)[:120]}) - "
               f"data.json goes out without them")
         fund_rows, v19_funds = [], {}
-    # the Search list: each fund's row in place of the universe row of the same symbol
-    # (no D3+E1 action on a fund), the other funds added; on any failure the universe's
-    # rows alone, as before
+    # the Search list: a universe fund's own row marked as a fund (its D3+E1 action kept,
+    # which the page shows only while D3+E1 is live), the other funds added; on any failure
+    # the universe's rows alone, as before
     try:
         from v19_funds import merge_index
         search_index = merge_index(index, fund_rows)
@@ -492,9 +492,9 @@ def main():
         "backtest_trades": backtest_trades,
         "add_reasons": uni.get("add_reasons", {}),
         # the Search list: the universe's products, plus V19's funds - a fund's row
-        # carries "fund": true and no D3+E1 action (universe_count stays the
-        # universe's own, so the "awaiting data" note above still compares like
-        # with like)
+        # carries "fund": true (a universe fund also "universe": true and its own
+        # D3+E1 action; the others none). universe_count stays the universe's own,
+        # so the "awaiting data" note above still compares like with like
         "index": sorted(search_index, key=lambda x: (x["market"], x["sym"])),
         # V19's funds: what each is, its role and cap in V19 (engine/v19_funds.py)
         "v19_funds": v19_funds,

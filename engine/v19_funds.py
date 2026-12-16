@@ -12,14 +12,15 @@ What it writes (called from build_dashboard.main, DISPLAY ONLY):
   docs/funds/<safe>.json    {sym, name, market, kind: "v19_fund", generated_at,
                              prices, sma200, fund}
   data.json "v19_funds"     {sym: fund}, and one Search-tab row per fund
-                            ("fund": true, no D3+E1 action)
+                            ("fund": true; a universe fund keeps its own row and
+                            D3+E1 action, shown only while D3+E1 is live)
 
 Why a folder of its own, not docs/products/: the bot reads products/<safe>.json for
 its exits (ib_bot PRODUCTS_URL - the D3+E1 exit loop and V19's stops-only pass). A
 card there for TBF would change what the bot can do with a TBF holding; a file in
 docs/funds/ it never asks for changes nothing. The seven funds already in the
-universe keep their products/ card exactly as before; only the Search row and the
-card the page draws for them change.
+universe keep their products/ card exactly as before; while V19 is the live model the
+page draws the fund card for them instead (with D3+E1 live, the page is as before).
 
 Never raises into the build: build_dashboard wraps the call, a bad facts file is
 "no fund cards" with a warning, and one fund with no prices is a card without a
@@ -56,8 +57,13 @@ ROLE = {
                         "closes below its 200-day average, V19 holds TBF at up to 30% of its "
                         "money, and never holds TLT beside it."),
     "cash": "Cash fund: whatever the sleeves leave unallocated is parked here.",
-    "stock_book": ("Stock book: V19 can also buy it like a stock (one of up to 10 names) on its "
-                   "own buy signals, and sells it at its cut-loss or after 180 trading days."),
+    # v19_live_engine step 6 (review 2026-12-16): a stock-book buy needs the original model's
+    # own breakout (D3) or dip (E) signal - V17 builds SIG_D3 / SIG_E for these funds with the
+    # same functions as for the stocks - and 90-day momentum of at least +12%; the position
+    # then sells at its stop or after 180 bars.
+    "stock_book": ("Stock book: V19 can buy it like a stock (one of up to 10 names) on the "
+                   "original model's breakout (D3) or dip (E) signal, when its 90-day momentum "
+                   "is at least +12%, and sells it at its cut-loss or after 180 trading days."),
     "listed_only": ("Listed among V19's funds, but no V19 rule gives it a weight; if it were "
                     "ever held, it would be among the first sold to pay for a buy."),
 }
@@ -89,20 +95,43 @@ def cap_pct(sleeves):
     return None
 
 
+# The sleeve cap as V19 runs it (v19_live_engine step 5, review 2026-12-16): a target or a buy
+# never above 30% of its money (t_val = min(..., max_single_etf_wt)), but a holding is trimmed
+# for the cap only once a rise carries it above 32% (need_cap_trim: max_single_etf_wt + 0.02) -
+# so a book can show a sleeve fund a little over 30% (TBF 32.36% on 15 Dec).
+SLEEVE_TRIM_PCT = SLEEVE_CAP_PCT + 2
+
+
 def cap_text(sleeves):
     sl, st = _sleeve_fund(sleeves), "stock_book" in sleeves
     if sl and st:
-        return ("At most %d%% of V19's money as a sleeve fund (trimmed back when it drifts "
-                "above); bought in the stock book, up to 10%% (one of 10 slots), one later add "
-                "never past %d%%." % (SLEEVE_CAP_PCT, STOCK_CAP_PCT))
+        return ("As a sleeve fund, bought up to %d%% of V19's money; a rise can carry it past "
+                "that, and V19 trims it back once it is above %d%%. Bought in the stock book, "
+                "up to 10%% (one of 10 slots), one later add never past %d%%."
+                % (SLEEVE_CAP_PCT, SLEEVE_TRIM_PCT, STOCK_CAP_PCT))
     if sl:
-        return ("At most %d%% of V19's money (trimmed back when it drifts above)." % SLEEVE_CAP_PCT)
+        return ("Bought up to %d%% of V19's money; a rise can carry it past that, and V19 trims "
+                "it back once it is above %d%%." % (SLEEVE_CAP_PCT, SLEEVE_TRIM_PCT))
     if st:
         return ("A buy is up to 10%% of V19's money (one of 10 slots); one later add, never "
-                "past %d%%. A rise in price is not trimmed." % STOCK_CAP_PCT)
+                "past %d%%. A rise in its price is not trimmed on its own (V19 trims its whole "
+                "stock book only when stocks together run above their allowance)." % STOCK_CAP_PCT)
     if "cash" in sleeves:
         return "No cap: it is where V19 keeps its cash."
     return "No cap: V19 gives it no weight."
+
+
+def cap_short(sleeves):
+    """The cap on a position card's fund line: the sleeve cap, and the stock book's 20% beside
+    it for a fund V19 can hold either way (GLD in the stock book is capped at 20%, not 30%)."""
+    sl, st = _sleeve_fund(sleeves), "stock_book" in sleeves
+    if sl and st:
+        return "cap %d%%, %d%% in the stock book" % (SLEEVE_CAP_PCT, STOCK_CAP_PCT)
+    if sl:
+        return "cap %d%%" % SLEEVE_CAP_PCT
+    if st:
+        return "cap %d%%" % STOCK_CAP_PCT
+    return None
 
 
 def _text(v, n=400):
@@ -145,7 +174,7 @@ def load_funds(path):
                         "what": f["what"].strip(), "source": src, "group": f["group"],
                         "ccy": f["ccy"], "sleeves": [s for s in SLEEVES if s in sl],
                         "role": role_text(sl), "role_short": role_short(sl),
-                        "cap": cap_text(sl), "cap_pct": cap_pct(sl)}
+                        "cap": cap_text(sl), "cap_pct": cap_pct(sl), "cap_short": cap_short(sl)}
         return out
     except Exception as e:
         print("::warning::%s rejected (%s) - no V19 fund cards" % (path, e))
@@ -213,9 +242,17 @@ def build_fund_cards(funds, data, fetch, stamp, out_dir, safe_name, market_of=No
 
 
 def merge_index(index, fund_rows):
-    """The Search list: the universe's rows, with each fund's row in place of the
-    universe row of the same symbol (no D3+E1 action on a fund; "universe": true, so the
-    Actions tab's per-market count still counts it) and the others added."""
+    """The Search list: the universe's rows, a fund among them marked "fund": true and
+    "universe": true (the Actions tab's per-market count still counts it), V19's other funds
+    added. A universe fund keeps its own row - name, D3+E1 action, regime, price - so the page
+    shows it exactly as before while D3+E1 is the live model (review 2026-12-16); with V19 live
+    the page shows the fund pill and card instead."""
     by = {r["sym"]: r for r in fund_rows}
-    out = [dict(by.pop(r["sym"]), universe=True) if r.get("sym") in by else r for r in index]
+    out = []
+    for r in index:
+        if r.get("sym") in by:
+            by.pop(r["sym"])
+            out.append(dict(r, fund=True, universe=True))
+        else:
+            out.append(r)
     return out + list(by.values())
