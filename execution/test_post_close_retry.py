@@ -11,9 +11,10 @@ execution/post_close_retry.py runs inside the VM's hourly :25 publish line
   * the decision table: both files current -> nothing; the last request under
     55 minutes old -> wait (so the first retry after a 22:40 request is 00:25;
     23:25 when that request never reached main); 20 retries made for the close
-    -> no more, one alert (reachable inside the 22 slots before the next
-    request; 24 would not be); 22:00-22:40 UTC on a weekday -> no retry (the
-    jobs already take that day's close as settled; review L4); else retry n+1.
+    -> no more, one alert (reachable inside the 21 slots before the next
+    request; 24 would not be); 21:00-22:40 UTC on a weekday -> no retry (from
+    22:00 the jobs take that day's close as settled, and a 21:25 retry's runs
+    may start after 22:00; review L4); else retry n+1.
     Both streams count: the V19 book (decided_on_close, as_of_bar) and the
     original model's shadow curve (as_of_bar);
   * the count is per close, not per file: a US holiday's 22:40 request does
@@ -157,15 +158,26 @@ def t2_the_decision_table():
         # a weekend keeps waiting for Friday's close
         (at(2026, 12, 19, 14, 25), book("2026-12-17"), curve("2026-12-18"), req("2026-12-18", "2026-12-19T13:25:00Z", 3),
          "retry", 4, [B]),
-        # review L4: no retry from 22:00 UTC on a weekday until the 22:40 request (the jobs already take today's close)
+        # review L4: no retry from 21:00 UTC on a weekday until the 22:40 request (from 22:00 the jobs take today's
+        # close; the runs a 21:25 retry starts may read their clock after 22:00)
         (at(2026, 12, 16, 22, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
          "wait", 5, [B]),
         (at(2026, 12, 16, 22, 0), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
          "wait", 5, [B]),
         (at(2026, 12, 16, 21, 59), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
-         "retry", 6, [B]),
+         "wait", 5, [B]),
         (at(2026, 12, 16, 21, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "wait", 5, [B]),
+        (at(2026, 12, 16, 21, 0), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "wait", 5, [B]),
+        (at(2026, 12, 16, 20, 59), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
          "retry", 6, [B]),
+        (at(2026, 12, 16, 20, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-16T05:25:01Z", 5),
+         "retry", 6, [B]),
+        (at(2026, 12, 18, 21, 25), book("2026-12-16"), curve("2026-12-17"), req("2026-12-17", "2026-12-18T05:25:01Z", 2),
+         "wait", 2, [B]),                                                                    # Friday
+        (at(2026, 12, 19, 21, 25), book("2026-12-17"), curve("2026-12-18"), req("2026-12-18", "2026-12-19T13:25:00Z", 3),
+         "retry", 4, [B]),                                                                   # Saturday
         (at(2026, 12, 18, 22, 25), book("2026-12-16"), curve("2026-12-17"), req("2026-12-17", "2026-12-18T05:25:01Z", 2),
          "wait", 2, [B]),                                                                    # Friday too
         (at(2026, 11, 26, 22, 25), book("2026-11-24"), curve("2026-11-25"), req("2026-11-25", "2026-11-26T05:25:01Z", 2),
@@ -181,9 +193,10 @@ def t2_the_decision_table():
     for now, b, s, r, action, attempt, behind in rows:
         d = Q.decide(now, b, s, r)
         assert (d["action"], d["attempt"], d["behind"]) == (action, attempt, behind), (now, d)
-    assert "no retry before today's 22:40 request" in Q.decide(at(2026, 12, 16, 22, 25), book("2026-12-14"), curve(d15),
-                                                                req(d15, "2026-12-16T05:25:01Z", 5))["why"]
-    assert Q.HOLD_UTC == ((22, 0), (22, 40))
+    for hm in ((22, 25), (21, 25)):
+        assert "no retry before today's 22:40 request" in Q.decide(at(2026, 12, 16, *hm), book("2026-12-14"), curve(d15),
+                                                                    req(d15, "2026-12-16T05:25:01Z", 5))["why"]
+    assert Q.HOLD_UTC == ((21, 0), (22, 40))
     # odd attempt values count as none; an unreadable or future timestamp does not hold a retry back
     for bad in (True, -1, "3", 2.5, None):
         d = Q.decide(at(2026, 12, 16, 0, 25), book("2026-12-14"), curve(d15), req(d15, "2026-12-15T22:40:03Z", bad))
@@ -212,12 +225,12 @@ def t2b_a_whole_night_that_never_updates():
     assert len(retries) == Q.MAX_ATTEMPTS == 20 and retries[0][0] == "00:25" and retries[-1][0] == "19:25", seen
     assert seen[0] == ("23:25", "wait", 0), seen
     assert [x[0] for x in seen if x[1] == "exhausted"] == ["20:25", "21:25", "22:25"], seen
-    # every :25 after the 45-minute wait, less 22:25 (held: review L4)
+    # every :25 after the 45-minute wait, less 21:25 and 22:25 (held: review L4)
     slots = len([x for x in seen[1:] if not Q.in_hold(datetime.strptime("2026-12-16 " + x[0], "%Y-%m-%d %H:%M")
                                                        .replace(tzinfo=UTC))])
-    assert slots == 22 and slots < 24, slots               # why the cap is not 24: it could never be reached
+    assert slots == 21 and slots < 24, slots               # why the cap is not 24: it could never be reached
     # review L4: three slots missed early on (the VM down), so the cap is not reached by 22:25 - it still never retries
-    # there: at 22:25 the jobs would book 16 Dec from prices taken before the 22:40 request
+    # at 21:25 or 22:25: the runs a retry starts then may book 16 Dec from prices taken before the 22:40 request
     r, seen = req("2026-12-15", "2026-12-15T22:40:03Z"), []
     now = at(2026, 12, 16, 3, 25)
     while now < at(2026, 12, 16, 22, 40):
@@ -226,7 +239,18 @@ def t2b_a_whole_night_that_never_updates():
         if d["action"] == "retry":
             r = Q.retry_doc(now, d)
         now += timedelta(hours=1)
-    assert seen[-2:] == [("21:25", "retry"), ("22:25", "wait")] and r["attempt"] == 19, (seen, r)
+    assert seen[-3:] == [("20:25", "retry"), ("21:25", "wait"), ("22:25", "wait")] and r["attempt"] == 18, (seen, r)
+    # one slot missed: the 20th retry is at 20:25 and the alert still goes at 21:25 (the cap is checked before the hold)
+    r, seen = req("2026-12-15", "2026-12-15T22:40:03Z"), []
+    now = at(2026, 12, 16, 1, 25)
+    while now < at(2026, 12, 16, 22, 40):
+        d = Q.decide(now, book("2026-12-14"), curve("2026-12-15"), r)
+        seen.append((now.strftime("%H:%M"), d["action"]))
+        if d["action"] == "retry":
+            r = Q.retry_doc(now, d)
+        now += timedelta(hours=1)
+    assert seen[-3:] == [("20:25", "retry"), ("21:25", "exhausted"), ("22:25", "exhausted")] and r["attempt"] == 20, \
+        (seen, r)
     # at 22:40 the next close takes over and its own count starts
     assert Q.decide(at(2026, 12, 16, 23, 25), book("2026-12-15"), curve("2026-12-15"), r)["close"] == "2026-12-16"
     # a Friday close is waited for over the weekend, with the same cap
@@ -238,7 +262,8 @@ def t2b_a_whole_night_that_never_updates():
             r, n = Q.retry_doc(now, d), n + 1
         now += timedelta(hours=1)
     assert n == 20 and d["action"] == "exhausted" and d["close"] == "2026-12-18", (n, d)
-    print("t2b a night that never updates: 20 retries 00:25-19:25, the alert at 20:25, before the next request; 22:25 held OK")
+    print("t2b a night that never updates: 20 retries 00:25-19:25, the alert at 20:25, before the next request; 21:25 and "
+          "22:25 held OK")
 
 
 def t2c_a_us_holiday_does_not_restart_the_count():
@@ -439,10 +464,11 @@ def t4_run_with_stubbed_git():
     # the file is for D: its history is never read
     word, repo, g, pushes, sent, lines = stub_run(at(2026, 12, 16, 0, 25, 7), late, history=[req("2026-12-15", "x", 9)])
     assert word == "retry" and not [c for c in g.calls if "--format=%H" in c], g.calls
-    # L4: 22:25 on a weekday - held, nothing committed
-    word, repo, g, pushes, sent, lines = stub_run(at(2026, 12, 16, 22, 25), dict(late, **{P.REL: req(
-        "2026-12-15", "2026-12-16T05:25:01Z", 5)}))
-    assert word == "wait" and pushes == [] and "commit" not in g.verbs(), (word, lines)
+    # L4: 21:25 and 22:25 on a weekday - held, nothing committed
+    for hm in ((22, 25), (21, 25)):
+        word, repo, g, pushes, sent, lines = stub_run(at(2026, 12, 16, *hm), dict(late, **{P.REL: req(
+            "2026-12-15", "2026-12-16T05:25:01Z", 5)}))
+        assert word == "wait" and pushes == [] and "commit" not in g.verbs(), (hm, word, lines)
     print("t4 stubbed git: reads origin/main, commits the request file alone, waits, alerts once, --dry, failures OK")
 
 

@@ -30,9 +30,13 @@ crontab cannot change, so this rides an existing line. Each run:
      a 22:40 request that reached main the first retry is at 00:25 UTC. When
      it did not reach main (the push failed, the VM was down), the newest
      request is a day old and 23:25 retries at once: the one chance of a
-     book before the 23:35 trading run (a V19 run takes 3-8 minutes, so it
-     may land just before 23:35 or just after; one book per close holds
-     either way, and a book after 23:35 is traded from the next run).
+     book before the 23:35 trading run. The V19 job takes a few minutes (16
+     Dec 2026: request 22:40:03, book on main 22:43:23), so that book lands
+     at about 23:29-23:34, just before the run - or just after it when GitHub
+     is slow. One book per close holds either way. A book that lands after
+     the 23:35 run has read main is never traded: that run saw a stale book
+     (stop sells only, no buys), V19 orders go only at the 23:35 run, and by
+     the next one the next close's book is due.
   5. MAX_ATTEMPTS (20) retries already made for D: none more, and one Telegram
      alert through the alert spool (alerts.enqueue, once per close) - at about
      20:25 UTC the next day, before the next close's 22:40 request. The count
@@ -41,11 +45,16 @@ crontab cannot change, so this rides an existing line. Each run:
      (for_close = the holiday, no attempt) overwrites the file while D is
      still the session before it, and must not start D's count again
      (review L2: Thanksgiving gave the 25 Nov close 40 retries).
-  6. 22:00-22:40 UTC on a weekday: no retry (HOLD_UTC). From 22:00 the jobs
+  6. 21:00-22:40 UTC on a weekday: no retry (HOLD_UTC). From 22:00 the jobs
      take that day's close as settled (book_checks.last_finished_close, their
      weekday rule), so a retry for D then would book D+1 from prices
      taken before the 22:40 request, lock that book and freeze the shadow
-     log's row for D+1 from them (review L4). The 22:40 request asks for both.
+     log's row for D+1 from them (review L4). The 21:25 slot is held too: a
+     retry's jobs read their clock some minutes after the push - later when
+     GitHub queues them or the V19 cache has to be built cold - so a 21:25
+     retry could still reach 22:00. Nothing tradable is lost: a book for D
+     made that late is never traded (V19 orders go only at the 23:35 run,
+     which by then wants D+1). The 22:40 request asks for both.
   7. Otherwise: request again, through post_close_build.commit_request - the
      same one-file write, commit --only as ib-bot and push as the 22:40
      request, under the same lock - with "attempt": n and a new requested_at
@@ -84,14 +93,16 @@ REQUEST_UTC = (22, 40)            # post_close_build.py's cron line, Mon-Fri UTC
 MIN_GAP_MIN = 55                  # the last request must be this old before another
 # Retries per close; then one alert and no more. A weekday close is waited for
 # from its 22:40 request to the next one: after the 55-minute wait, and without
-# the 22:25 slot (HOLD_UTC below), that leaves 22 hourly :25 slots (00:25-21:25
-# UTC), so 24 could never be reached and the alert never sent. 20 sends it at
-# ~20:25 UTC, before the next request.
+# the 21:25 and 22:25 slots (HOLD_UTC below), that leaves 21 hourly :25 slots
+# (00:25-20:25 UTC), so 24 could never be reached and the alert never sent. 20
+# sends it at ~20:25 UTC, before the next request.
 MAX_ATTEMPTS = 20
-# No retry from 22:00 UTC on a weekday until that day's 22:40 request: from 22:00 the
+# No retry from 21:00 UTC on a weekday until that day's 22:40 request: from 22:00 the
 # jobs' weekday rule (book_checks.last_finished_close) already takes the day's own close
-# as settled. On Saturday and Sunday the rule does not move at 22:00, so nothing is held.
-HOLD_UTC = ((22, 0), REQUEST_UTC)
+# as settled, and the runs a 21:25 retry starts may read their clock after 22:00 (GitHub
+# queueing, a cold V19 cache). On Saturday and Sunday the rule does not move at 22:00,
+# so nothing is held.
+HOLD_UTC = ((21, 0), REQUEST_UTC)
 # How many earlier versions of the request file (on origin/main) are read to find the
 # newest request for D when the file itself is for another day (a holiday's request).
 HISTORY_VERSIONS = 8
@@ -175,7 +186,7 @@ def _chain(first, rest):
 
 
 def in_hold(now):
-    """True from 22:00 to 22:40 UTC on Monday to Friday (HOLD_UTC)."""
+    """True from 21:00 to 22:40 UTC on Monday to Friday (HOLD_UTC)."""
     now = now.astimezone(timezone.utc)
     return now.weekday() < 5 and HOLD_UTC[0] <= (now.hour, now.minute) < HOLD_UTC[1]
 
@@ -218,7 +229,8 @@ def decide(now, book, shadow, request, max_attempts=MAX_ATTEMPTS, min_gap_min=MI
     if in_hold(now):
         return dict(out, action="wait",
                     why="%s behind the %s close, but from 22:00 UTC the jobs take today's close "
-                        "as settled; no retry before today's 22:40 request, which asks for it"
+                        "as settled (a retry from 21:00 may start them after it); no retry "
+                        "before today's 22:40 request, which asks for it"
                         % (" and ".join(behind), d))
     out["attempt"] = done + 1
     return dict(out, action="retry",

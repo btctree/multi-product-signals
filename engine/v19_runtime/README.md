@@ -29,9 +29,9 @@ Nearly all of it is at *import* — unpickling the caches and building the 3023x
 - **22:40 UTC Mon-Fri, after the US close** - the VM's post-close request
   (`execution/post_close_build.py` commits `data/post_close_build.json` to main without
   `[skip ci]`) starts this workflow (`on: push`, that path only). The build itself measured
-  ~3.5 min on the desktop (the next-open run adds ~2-3 s); with the install and the ~400 MB
-  cache restore on a GitHub runner expect roughly 10-15 min (not yet measured in CI), so the
-  book for that day's close should be on main well before the 23:35 UTC trading run, which
+  ~3.5 min on the desktop (the next-open run adds ~2-3 s); in CI, with the install and the
+  ~400 MB cache restore, the 16 Dec 2026 request (22:40:03 UTC) had its book on main at
+  22:43:23, so the book for that day's close should be on main well before the 23:35 UTC trading run, which
   then trades V19's next-open decisions at the very next open - the sim's own timing. If it
   is late, the 23:35 run finds a stale book and buys nothing (stop sells only).
 - **Hourly retry until current** (owner, 16 Dec 2026). While main's book, or the original
@@ -106,22 +106,29 @@ session whose 22:40 UTC request time has passed, and reads origin/main:
 | this book (`decided_on_close`, `as_of_bar`) and the shadow curve (`as_of_bar`) reach D | nothing |
 | either behind, last request under 55 min old | wait (see "When the first retry goes" below) |
 | either behind, 20 retries already made for D | none more; one Telegram alert (`alerts.enqueue`, once per close) |
-| either behind, 22:00-22:40 UTC Monday to Friday | wait for the 22:40 request (review L4, below) |
+| either behind, 21:00-22:40 UTC Monday to Friday | wait for the 22:40 request (review L4, below) |
 | either behind otherwise | push `data/post_close_build.json` again with `"attempt": n` and a new `requested_at`: both jobs (and `daily.yml`) start |
 
 **When the first retry goes.** After a 22:40 request that reached main, 00:25 UTC: at 23:25
 the request is only 45 minutes old. When the 22:40 request never reached main (the push
 failed, the VM was down), the newest request on main is a day old and 23:25 retries at once -
-the one chance of a book before the 23:35 trading run. A V19 run takes 3-8 minutes, so that
-book may land just before 23:35 or just after; one book per close holds either way, and a
-book that lands after the run is traded from the next one.
+the one chance of a book before the 23:35 trading run. This job takes a few minutes (16 Dec
+2026: request 22:40:03, book on main 22:43:23), so that book lands at about 23:29-23:34, just
+before the run - or just after it when GitHub is slow. One book per close holds either way.
+A book that lands after the 23:35 run has read main is never traded: that run saw a stale
+book (stop sells only, no buys), V19 orders go only at the 23:35 run, and by the next one the
+next close's book is due.
 
-**No retry from 22:00 to 22:40 UTC on a weekday** (review L4). From 22:00 the jobs' weekday
+**No retry from 21:00 to 22:40 UTC on a weekday** (review L4). From 22:00 the jobs' weekday
 rule (`book_checks.last_finished_close`) already takes the day's own close as settled. A retry
 for D at 22:25 would make the V19 job book D+1 from prices taken before the 22:40 request,
 and one book per close would then lock it; the shadow job would freeze its forward-log row
-for D+1 the same way. The 22:40 request asks for D+1 a quarter of an hour later. The cap's
-alert is not held: at 22:40 the next close takes over, so a held alert would never go.
+for D+1 the same way. The 21:25 slot is held too: the jobs read their clock some minutes
+after the push (this job's gate and build, the shadow job's start), later when GitHub queues
+them or this job's cache has to be built cold, so a 21:25 retry could still reach 22:00.
+Nothing tradable is lost: a book for D made that late is never traded (V19 orders go only at
+the 23:35 run, which by then wants D+1). The 22:40 request asks for D+1. The cap's alert is
+not held: at 22:40 the next close takes over, so a held alert would never go.
 
 **The count is per close, not per file** (review L2). It is the `attempt` of the newest
 request for D: the request file itself, or else the first of its earlier versions on
@@ -131,11 +138,12 @@ overwrites the file while D is still the session before; counted by the file alo
 count started again, and Thanksgiving gave the 25 Nov close 40 retries.
 
 Why 20 and not 24: a weekday close is waited for from its 22:40 request to the next one, and
-after the 55-minute wait and without the held 22:25 slot that window holds 22 hourly :25
-slots (00:25 to 21:25 UTC). A cap of 24 could never be reached, so the alert would never go;
-at 20 it goes at about 20:25 UTC, before the next close's request. (When three or more slots
-are missed - the VM down - the cap is not reached and that close sends no alert; the next
-close's retries carry on.) A Friday close is waited for over the weekend, with the same cap.
+after the 55-minute wait and without the held 21:25 and 22:25 slots that window holds 21
+hourly :25 slots (00:25 to 20:25 UTC). A cap of 24 could never be reached, so the alert would
+never go; at 20 it goes at about 20:25 UTC, before the next close's request (21:25 when one
+slot was missed: the cap is checked before the hold). (When two or more slots are missed -
+the VM down - the cap is not reached and that close sends no alert; the next close's retries
+carry on.) A Friday close is waited for over the weekend, with the same cap.
 A holiday is never D, so nothing is retried for one. The retry goes through
 `post_close_build.commit_request`, the 22:40 request's own one-file commit and push, under
 its lock; the 22:40 request is unchanged. It never raises into the publish run.

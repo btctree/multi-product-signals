@@ -21,8 +21,9 @@ name: V19 target book
 #             the :25 publish line): while main's book, or the original model's shadow
 #             curve, is behind the last settled US close and the last request is 55+ min
 #             old, it pushes the request again, at most 20 times a close (counted per
-#             close), then sends one Telegram alert; never 22:00-22:40 UTC on a weekday,
-#             when this job would already take that day's close. The gate below skips at
+#             close), then sends one Telegram alert; never 21:00-22:40 UTC on a weekday:
+#             from 22:00 this job would already take that day's close, and a run GitHub
+#             starts late from a 21:25 push could reach 22:00. The gate below skips at
 #             once when the book is already current.
 #   * 02:00 UTC Tue-Sat - BACKUP only: its first step skips everything when the last
 #             settled close already has a committed book (the 22:40 run made it).

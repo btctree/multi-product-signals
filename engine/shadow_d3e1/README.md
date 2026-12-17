@@ -168,8 +168,9 @@ sends one Telegram alert (`execution/post_close_retry.py`; see `engine/v19_runti
 retry"). A retry while this line is already current (only the V19 book behind) re-runs the job: the same close again, its curve
 re-committed, no new forward-log row - at most 20 times a close. There is no gate step to skip it: one would need a job the commit
 job depends on, a change to this workflow's reviewed shape (the commit job takes nothing from the build job and runs after a
-failed build too), left for a later release. The VM does not retry from 22:00 to 22:40 UTC on a weekday, so a retry never makes
-this job freeze a forward-log row for a close before that close's own 22:40 request.
+failed build too), left for a later release. The VM does not retry from 21:00 to 22:40 UTC on a weekday (the run reads its clock
+some minutes after the push, so 21:25 is held as well as 22:25), so a retry never makes this job freeze a forward-log row for a
+close before that close's own 22:40 request.
 
 ## Running it
 
