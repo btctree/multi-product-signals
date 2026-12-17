@@ -53,8 +53,9 @@ THE CONTRACT
     ib_web has learned this process), tokens (key=value secrets - the label
     quoted or not, as in Python's repr 'token': 'x' or JSON's "accessToken":
     "x", camelCase or hyphenated - Authorization headers (Basic, Bearer, ...),
-    long opaque strings, GitHub tokens, Telegram tokens also inside the API
-    URL's /bot<token>/), session ids, e-mail addresses, IPv4 (also ending a
+    long opaque strings, JSON Web Tokens (bare, glued to text, unsigned),
+    GitHub tokens, Telegram tokens also inside the API URL's /bot<token>/),
+    session ids, e-mail addresses, IPv4 (also ending a
     sentence) and IPv6 addresses, this machine's hostname and cloud-internal
     hostnames are replaced; /root is written as ~; a value under a key named
     like a secret (token, password, session, cookie, account, host, ip, ...,
@@ -191,7 +192,9 @@ _TEXT_RULES = (
     (re.compile(r"(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:oraclevcn\.com|oraclecloud\.com|"
                 r"compute\.internal|cloudapp\.net|amazonaws\.com|googleusercontent\.com)\b"),
      "[host]"),
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), REMOVED),  # JWT
+    # a JSON Web Token: base64url header.payload.signature, each part under the opaque-token
+    # rule's 40; also glued after "_" or "=", and unsigned (alg none: empty signature)
+    (re.compile(r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"), REMOVED),
     (re.compile(r"\b[0-9a-fA-F]{32,}\b"), REMOVED),                         # hex secrets
     # long opaque tokens: 40+ base64/url-safe characters with a letter and a digit
     (re.compile(r"(?<![A-Za-z0-9_+=-])(?=[A-Za-z0-9_+=-]*\d)(?=[A-Za-z0-9_+=-]*[A-Za-z])"

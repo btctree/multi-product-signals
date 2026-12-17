@@ -7,7 +7,8 @@ Owner's approval, 16 Dec 2026 (records_mirror.py). Locked down here:
   * sanitize(): a planted IBKR account id (U, DU, F, glued to other text too),
     tokens (key=value - quoted as in a Python repr or JSON, camelCase or
     hyphenated - a key named like a secret, Authorization Basic/Bearer,
-    GitHub, Telegram also in its API URL, long opaque, hex), session ids,
+    GitHub, Telegram also in its API URL, JWTs bare, glued or unsigned (t11),
+    long opaque, hex), session ids,
     e-mail, IPv4 (ending a sentence too)/IPv6, cloud and own hostnames and
     /root never reach a committed copy - and ordinary rows (prices, times,
     cOIDs, IB's question text, symbols) come through unchanged; a ticker that
@@ -900,6 +901,40 @@ def t8_history_page_reads_the_full_ledger():
     return True
 
 
+def t11_jwts_are_removed_bare_glued_and_unsigned():
+    """Antigravity patch 04 and its review (17 Dec 2026): a JSON Web Token is three
+    base64url parts, each shorter than the 40-character opaque-token rule, so only
+    its own rule catches it - bare, glued after a word character ("_", "="), and
+    unsigned (alg none: an empty third part). Look-alikes stay as they are."""
+    # made up, assembled at run time like the secrets above
+    head, none_head = "ey" + "JhbGciOiJIUzI1NiJ9", "ey" + "JhbGciOiJub25lIn0"
+    body = "ey" + "JzdWIiOiJmYWtlLXVzZXIifQ"
+    sig = "Zm" + "FrZXNpZ25hdHVyZS1ub3QtcmVhbA"
+    jwt = ".".join((head, body, sig))
+    unsigned = none_head + "." + body + "."
+    assert all(len(p) < 40 for p in (head, body, sig)), "the opaque-token rule would catch it"
+    cases = {
+        "err payload %s end" % jwt: "err payload [removed] end",
+        "token_%s" % jwt: "token_[removed]",                          # glued after "_"
+        "GET /cb?jwt=%s&state=1" % jwt: "GET /cb?jwt=[removed]&state=1",
+        "alg none %s then" % unsigned: "alg none [removed] then",       # unsigned
+        "(%s)" % jwt: "([removed])",
+    }
+    for txt, want in cases.items():
+        assert rm.clean_text(txt) == want, (txt, rm.clean_text(txt))
+    doc = rm.sanitize({"error": "refused: %s" % jwt, "raw": [unsigned]})
+    assert jwt not in json.dumps(doc) and unsigned not in json.dumps(doc), doc
+    # look-alikes and ordinary bot lines come through unchanged
+    for keep in ("keyJustification.reasonCode.x", "eyJunk.something.else",
+                 "MoneyJar.balance.check", "eyJ.a.b",
+                 "[v19] plan book 2026-12-16 settled close 2026-12-16: SELL 9 COP (exit), "
+                 "BUY 274 USDU (add)",
+                 "fills: BAYN.DE 33 @ 48.41 coid mps-123456789-B-20261215233512",
+                 "[live-cache] cache-priced V19 ETFs' newest bars: GLD 2026-12-16, SHY 2026-12-16"):
+        assert rm.clean_text(keep) == keep, (keep, rm.clean_text(keep))
+    print("t11 JWTs: bare, glued and unsigned removed; look-alikes and bot lines unchanged OK")
+
+
 if __name__ == "__main__":
     t1_sanitize_strips_secrets_and_keeps_rows()
     t2_publish_writes_sanitized_add_only_copies()
@@ -910,6 +945,7 @@ if __name__ == "__main__":
     t7_the_committed_ledger_covers_bot_state()
     t9_a_ticker_named_like_a_secret_stays_a_holding()
     t10_overlapping_publishers_never_drop_each_others_lines()
+    t11_jwts_are_removed_bare_glued_and_unsigned()
     ran = t8_history_page_reads_the_full_ledger()
     print("ALL RECORDS MIRROR TESTS PASS" if ran else
           "ALL RECORDS MIRROR TESTS EXCEPT THE PAGE SCRIPT (t8: no node) - PARTIAL PASS")
