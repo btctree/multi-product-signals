@@ -434,7 +434,11 @@ def refetch_close_laggards(data: dict, required: str, start: str, end: str, upda
         return {}
     print(f"[live-cache] {', '.join(lagging)} short of the {required} close; "
           f"asking Yahoo once more, one ticker at a time", flush=True)
-    again = Y.fetch_recent(lagging, start, end, batch=1)
+    try:
+        again = Y.fetch_recent(lagging, start, end, batch=1)
+    except Exception as e:          # the close check still fails them, and the report is written
+        why = f"{type(e).__name__}: {str(e)[:120]}"
+        return {tk: f"second try failed ({why}); still {_last_bar(data, tk)}" for tk in lagging}
     out = {}
     for tk in lagging:
         sub = again.get(tk)

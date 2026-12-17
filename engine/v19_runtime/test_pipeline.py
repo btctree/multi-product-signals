@@ -1181,11 +1181,11 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         return pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=idx)
 
     def _run(self, cached_to, fresh_to, now, silent=(), fresh_of=None, again_of=None, again_silent=None,
-             calls=None):
+             calls=None, again_raises=False):
         """silent: names Yahoo does not answer for; fresh_of: {name: its own fresh end}. The
         batch is the first fetch_recent call; later calls (the one-ticker second try) answer
-        with again_of over fresh_of, and again_silent (default: silent). calls gets
-        (tickers, batch) for every call."""
+        with again_of over fresh_of, and again_silent (default: silent), or raise when
+        again_raises. calls gets (tickers, batch) for every call."""
         import pickle
         U = self.U
         names = list(U.REQUIRED_SYMBOLS) + [f"ZZ{i:02d}" for i in range(40)] + ["7203.T"]
@@ -1207,6 +1207,8 @@ class RefreshReachesTheUsClose(unittest.TestCase):
                 def fetch_recent(tickers, start, end, batch=80):       # the overlap window, as Yahoo sends it
                     first = not calls
                     calls.append((list(tickers), batch))
+                    if again_raises and not first:
+                        raise ConnectionError("stub: Yahoo unreachable")
                     ends, quiet = (fresh_of, silent) if first else (again_of, again_silent)
                     return {t: self._frame(ends.get(t, fresh_to)).loc[start:] for t in tickers
                             if t not in quiet}
@@ -1289,6 +1291,14 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         self.assertIn("required tickers not refreshed: ['SHY']", rep["problems"])
         self.assertIn("cache-priced V19 ETF SHY ends 2026-12-14, before US close 2026-12-15", rep["problems"])
         self.assertEqual(rep["close_refetch"], {"SHY": "no answer; still 2026-12-14"})
+        self.assertTrue(unchanged)
+        # the second try itself raising: still red, nothing written, and the report says why
+        rep, unchanged, _ = self._run("2026-12-14", "2026-12-15", U16_1302, fresh_of={"SHY": "2026-12-14"},
+                                      again_raises=True)
+        self.assertFalse(rep["ok"])
+        self.assertEqual(rep["problems"], ["cache-priced V19 ETF SHY ends 2026-12-14, before US close 2026-12-15"])
+        self.assertEqual(rep["close_refetch"], {"SHY": "second try failed (ConnectionError: stub: Yahoo "
+                                                       "unreachable); still 2026-12-14"})
         self.assertTrue(unchanged)
 
     def test_an_etf_missing_from_the_cache_is_reported_not_skipped(self):
