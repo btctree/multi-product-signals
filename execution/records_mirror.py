@@ -31,16 +31,37 @@ THE CONTRACT
   * publish() NEVER raises. Each of the three files is its own step: a failure
     is logged and the publish carries on without that file.
   * Add-only. A line already in a ledger is never changed or removed. A new
-    line is written only when its id is not in the file yet, and the file is
-    replaced atomically (temp file, then os.replace), so a reader or a git add
-    never sees half a line.
+    line is written only when its id is not in the file yet, and it is
+    APPENDED: the file is opened in append mode and never rewritten, and one
+    publish's new lines go out in one write. Two publishers can overlap (the
+    :25 publish and a phone command), so the check and the append run under an
+    exclusive lock on the file (fcntl.flock, on the VM): they take turns, and
+    neither can drop the other's lines or add an id the other has just added.
+    After LOCK_WAIT_S, or on a filesystem that refuses locks, the append goes
+    ahead unlocked: on Linux an O_APPEND write still loses nothing, at worst
+    one id is written twice (every reader keeps an id's first line). Windows
+    has no fcntl and its C runtime appends by seek-then-write, so there two
+    overlapping writers CAN overwrite each other - the publishers run on the
+    VM only; the tests lock through the same calls (test_records_mirror t10).
+    A reader that takes no lock (a git add) can at worst catch the end of a
+    line still being written; the page skips a line that does not parse, and
+    the next commit carries it whole. (Before 2026-12-17 the whole file was
+    read and then replaced, so two overlapping publishers could each drop the
+    other's new lines.)
   * The repo is PUBLIC. Everything passes sanitize() first: IBKR account ids
-    (U/DU/F + digits, and any id ib_web has learned this process), tokens
-    (key=value secrets, Bearer, long opaque strings, GitHub and Telegram
-    tokens), session ids, e-mail addresses, IPv4/IPv6 addresses, this machine's
-    hostname and cloud-internal hostnames are replaced; /root is written as ~;
-    a value under a key named like a secret (token, password, session, cookie,
-    account, host, ip, ...) is dropped to "[removed]".
+    (U/DU/F + digits, also glued to other text as in U<digits>_main, and any id
+    ib_web has learned this process), tokens (key=value secrets - the label
+    quoted or not, as in Python's repr 'token': 'x' or JSON's "accessToken":
+    "x", camelCase or hyphenated - Authorization headers (Basic, Bearer, ...),
+    long opaque strings, GitHub tokens, Telegram tokens also inside the API
+    URL's /bot<token>/), session ids, e-mail addresses, IPv4 (also ending a
+    sentence) and IPv6 addresses, this machine's hostname and cloud-internal
+    hostnames are replaced; /root is written as ~; a value under a key named
+    like a secret (token, password, session, cookie, account, host, ip, ...,
+    camelCase too: sessionToken, x-api-key) is dropped to "[removed]" - except
+    a ticker-shaped key of a dict keyed by symbol (SYMBOL_KEYED: state.json's
+    map, pos, ...), so the ticker IP (International Paper) is a holding, not
+    an IP address.
 
 IDS
   orders ledger:  "o-" + sha256(ts|event|coid|order_id)[:16], from the
@@ -70,8 +91,14 @@ import os
 import re
 import socket
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import fcntl                    # the VM (Linux): overlapping publishers take turns
+except ImportError:                 # Windows (development only): appends unlocked
+    fcntl = None
 
 ORDERS_MIRROR = "data/orders_ledger.jsonl"
 STATE_MIRROR = "data/bot_internal_state.json"
@@ -102,20 +129,62 @@ _SECRET_KEY = re.compile(
     r"(?:api|consumer|private|secret|access|signing|encryption)_?key|acct|acctid|account|"
     r"accounts|accountid|account_id|host|hostname|ip|ipaddr|ip_address|email|mail)(?:$|_)",
     re.I)
+# camelCase and hyphenated keys are split into words before _SECRET_KEY sees
+# them: sessionToken -> session_Token, IPAddress -> IP_Address, x-api-key -> x_api_key
+_CAMEL = (re.compile(r"(?<=[a-z0-9])(?=[A-Z])"), re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])"))
+
+
+def _secret_key(k):
+    """True when dict key `k` names a secret or an identity."""
+    s = str(k)
+    for rx in _CAMEL:
+        s = rx.sub("_", s)
+    return bool(_SECRET_KEY.search(s.replace("-", "_")))
+
+
+# Dicts keyed by SYMBOL (state.json's map and pos, the phone-sold record, V19's
+# pending orders and what-if answers, the book's real-ETF files). Their keys are
+# tickers, and a ticker can spell a secret's name - IP is International Paper,
+# not an IP address - so a ticker-shaped key there is kept, its value
+# sanitized as any other (a secret-named key INSIDE it still loses its value).
+# A key that is not ticker-shaped (lower case, underscore) gets the key rule.
+SYMBOL_KEYED = frozenset(("map", "pos", "_phone_sold", "_v19_pending", "_v19_whatif",
+                          "files"))
+_TICKER_KEY = re.compile(r"^[A-Z0-9^][A-Z0-9.^= -]{0,19}$")
+# key=value secrets: the label may be quoted and camelCase ('session': 'x' in a
+# Python repr - ib_orders' "raw" is str(resp); "accessToken": "x" in JSON;
+# x-api-key: x in a header)
+_LABELS = (r"oauth_[a-z_]+|(?:access|refresh|session|auth|id|bearer)_?token|token|"
+           r"(?:client_?)?secret|password|passwd|session(?:_?id)?|cookie|"
+           r"(?:x-)?api[_-]?key|consumer_key|signature")
+
+
+def _auth_header(m):
+    """Authorization: <scheme> <credentials> keeps its label and scheme."""
+    return m.group(1) + (m.group(2) + " " if m.group(2) else "") + REMOVED
+
+
 # Text rules, applied in this order to every string (keys included).
 _TEXT_RULES = (
-    # key=value secrets keep their label, lose their value
-    (re.compile(r"(?i)\b(oauth_[a-z_]+|access_token|refresh_token|token|secret|password|passwd|"
-                r"session(?:_?id)?|cookie|api[_-]?key|consumer_key|signature)(\s*[=:]\s*)"
-                r"[\"']?[^\s,;&\"'}<>]+"), r"\1\2" + REMOVED),
+    # an Authorization header: Basic (base64 user:password), Bearer, Digest...
+    (re.compile(r"(?i)\b((?:proxy-)?authorization['\"]?\s*[=:]\s*['\"]?)"
+                r"(?:(basic|bearer|digest|negotiate|token|oauth)\s+)?[^\s,;&\"'}<>]+"),
+     _auth_header),
+    # key=value secrets keep their label (and quotes), lose their value
+    (re.compile(r"(?i)(?<![a-z0-9])(" + _LABELS + r")(['\"]?\s*[=:]\s*['\"]?)[^\s,;&\"'}<>]+"),
+     r"\1\2" + REMOVED),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer " + REMOVED),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}"),
      REMOVED),
-    (re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{30,}\b"), REMOVED),               # Telegram bot token
-    (re.compile(r"\b(?:DU|U|DF|F)\d{5,}\b"), "U***"),                       # IBKR account ids
+    # Telegram bot token, also inside the API URL (.../bot<token>/sendMessage)
+    (re.compile(r"(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}"), REMOVED),
+    # IBKR account ids, also glued to other text (U<digits>_main)
+    (re.compile(r"(?<![A-Za-z0-9])(?:DU|U|DF|F)\d{5,}(?!\d)"), "U***"),
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*"), "[email]"),
-    (re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)"
-                r"(?![\w.])"), "[ip]"),
+    # IPv4, also at the end of a sentence ("from <address>.") or glued to text;
+    # never a piece of a longer dotted number (five or more parts)
+    (re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)"
+                r"(?!\.?\d)"), "[ip]"),
     (re.compile(r"(?i)(?<![\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])"), "[ip]"),
     (re.compile(r"(?i)(?<![\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?"
                 r"(?![\w:])"), "[ip]"),
@@ -183,16 +252,23 @@ def clean_text(s):
     return s
 
 
-def sanitize(obj):
+def sanitize(obj, _symbols=False):
     """A JSON-shaped copy of `obj` that is safe for a public repo: secret-named
     keys lose their values, every string (keys too) goes through clean_text.
-    Numbers, booleans and null pass as they are. Never raises."""
+    Numbers, booleans and null pass as they are. Never raises. `_symbols`: obj
+    is a dict keyed by symbol (SYMBOL_KEYED) - a ticker-shaped key is a ticker
+    there, never a secret's name."""
     try:
         if isinstance(obj, dict):
             out = {}
             for k, v in obj.items():
                 ks = clean_text(k)
-                out[ks] = REMOVED if _SECRET_KEY.search(str(k)) else sanitize(v)
+                if _symbols and _TICKER_KEY.match(str(k)):
+                    out[ks] = sanitize(v)
+                elif _secret_key(k):
+                    out[ks] = REMOVED
+                else:
+                    out[ks] = sanitize(v, _symbols=str(k) in SYMBOL_KEYED)
             return out
         if isinstance(obj, (list, tuple)):
             return [sanitize(v) for v in obj]
@@ -248,8 +324,10 @@ def activity_rows(rows):
 # ------------------------------------------------------------- writing ----
 def _atomic_write(path, text):
     """Temp file, fsync, os.replace: a reader sees the old file or the new one.
-    The temp name is per process - two publishers can overlap (the :25 publish
-    and a phone command) - and matches .gitignore's data/*.json(l).tmp*."""
+    For the state copy, a snapshot rewritten whole (never for the add-only
+    ledgers: see append_new). The temp name is per process - two publishers
+    can overlap (the :25 publish and a phone command) - and matches
+    .gitignore's data/*.json(l).tmp*."""
     path = Path(path)
     tmp = path.with_name("%s.tmp.%d" % (path.name, os.getpid()))
     try:
@@ -266,13 +344,9 @@ def _atomic_write(path, text):
             pass
 
 
-def _ledger_ids(path):
-    """(text, ids) of an add-only JSONL ledger; ("", set()) when absent. A line
-    that does not parse is kept as it is and carries no id."""
-    path = Path(path)
-    if not path.exists():
-        return "", set()
-    text = path.read_text(encoding="utf-8")
+def _ids_in(text):
+    """The ids of an add-only JSONL ledger's text. A line that does not parse
+    is kept as it is and carries no id."""
     ids = set()
     for line in text.splitlines():
         try:
@@ -281,27 +355,78 @@ def _ledger_ids(path):
             continue
         if isinstance(o, dict) and o.get("id") is not None:
             ids.add(str(o["id"]))
-    return text, ids
+    return ids
+
+
+def _ledger_ids(path):
+    """(text, ids) of an add-only JSONL ledger; ("", set()) when absent."""
+    path = Path(path)
+    if not path.exists():
+        return "", set()
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return text, _ids_in(text)
+
+
+# How long a publisher waits for the other one's append before it appends
+# unlocked (nothing lost; at worst one id twice). An append takes milliseconds.
+LOCK_WAIT_S = 20.0
+
+
+def _lock(f):
+    """An exclusive flock on open file `f`, released when it is closed. True
+    when held. False - carry on unlocked - where there is no fcntl (Windows),
+    on a filesystem that refuses locks, or after LOCK_WAIT_S: a bookkeeping
+    lock must never hang a trading run's publish."""
+    if fcntl is None:
+        return False
+    deadline = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+        except OSError:
+            return False
 
 
 def append_new(path, lines):
     """Add every line (a dict with an "id") whose id the ledger does not hold
     yet, in order; nothing else changes. Returns how many were added. RAISES on
-    an I/O failure (publish() catches it)."""
-    text, ids = _ledger_ids(path)
-    add = []
-    for o in lines:
-        rid = str(o.get("id"))
-        if rid in ids:
-            continue
-        ids.add(rid)
-        add.append(json.dumps(o))
-    if not add:
+    an I/O failure (publish() catches it).
+
+    The file is opened in append mode, locked (_lock), read, and the new lines
+    are appended in one write: a line already there is never rewritten, and a
+    publisher that overlaps this one waits its turn and then sees these ids -
+    no line dropped, none added twice."""
+    lines = [o for o in lines if isinstance(o, dict)]
+    if not lines:
         return 0
-    if text and not text.endswith("\n"):
-        text += "\n"
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(path, text + "\n".join(add) + "\n")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # unbuffered: every write is one system call, always at the end of the file
+    with open(str(path), "a+b", buffering=0) as f:
+        _lock(f)
+        f.seek(0)
+        old = f.readall()
+        ids = _ids_in(old.decode("utf-8", errors="replace"))
+        add = []
+        for o in lines:
+            rid = str(o.get("id"))
+            if rid in ids:
+                continue
+            ids.add(rid)
+            add.append(json.dumps(o))
+        if not add:
+            return 0
+        data = (("\n" if old and not old.endswith(b"\n") else "")
+                + "\n".join(add) + "\n").encode("utf-8")
+        while data:
+            n = f.write(data)
+            data = data[n:]
+        os.fsync(f.fileno())
     return len(add)
 
 

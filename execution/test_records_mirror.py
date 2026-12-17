@@ -4,15 +4,19 @@
 Run from this directory:  python test_records_mirror.py
 
 Owner's approval, 16 Dec 2026 (records_mirror.py). Locked down here:
-  * sanitize(): a planted IBKR account id (U, DU, F), tokens (key=value, a key
-    named like a secret, Bearer, GitHub, Telegram, long opaque, hex), session
-    ids, e-mail, IPv4/IPv6, cloud and own hostnames and /root never reach a
-    committed copy - and ordinary rows (prices, times, cOIDs, IB's question
-    text, symbols) come through unchanged;
+  * sanitize(): a planted IBKR account id (U, DU, F, glued to other text too),
+    tokens (key=value - quoted as in a Python repr or JSON, camelCase or
+    hyphenated - a key named like a secret, Authorization Basic/Bearer,
+    GitHub, Telegram also in its API URL, long opaque, hex), session ids,
+    e-mail, IPv4 (ending a sentence too)/IPv6, cloud and own hostnames and
+    /root never reach a committed copy - and ordinary rows (prices, times,
+    cOIDs, IB's question text, symbols) come through unchanged; a ticker that
+    spells a secret's name (IP) stays a holding in the state copy (t9);
   * the three files: add-only and deduplicated (a re-publish adds nothing, a
     sliding 100-row window adds only the new rows, identical rows are kept
     apart, a bad line stays as it is), the state copy rewritten only on change,
-    the sources never written, publish() never raising;
+    the sources never written, publish() never raising; overlapping publishers
+    never drop each other's lines (t10);
   * both publishers write them and commit them with their own commit, the
     activity ledger taking the FULL list while bot_state.json keeps 100;
   * a failed orders-ledger write is logged and alerted ONCE a day, and the
@@ -24,7 +28,9 @@ Owner's approval, 16 Dec 2026 (records_mirror.py). Locked down here:
     to bot_state's rows, never refetch-loops, and its Tax tab and CSV are the
     same with or without it;
   * the committed data/activity_ledger.jsonl is well formed and holds every
-    row of the committed data/bot_state.json.
+    row of the committed data/bot_state.json up to the seed's end (2026-12-14:
+    a later row a publisher without this file put in bot_state.json is added
+    by the first publish that has it, so it is not checked here).
 Nothing touches /root, the repo's data/ (read only) or the network.
 """
 import io
@@ -69,8 +75,17 @@ IP6, IP6B = "2001:db8:85a3:0:0:8a2e:370:7334", "fe80::1ff:fe23:4567:890a"
 EMAIL = "owner.name+bot@example.com"
 CLOUD_HOST = "instance-20260101-1234.subnet1.vcn1.oraclevcn.com"
 PASSWORD, SESSION = "hunter2-correct-horse", "sess-77aa88bb99cc"
+# The gaps review 2026-12-17 found, each planted the way it would arrive. All
+# made up, short enough that only the rule under test can catch them.
+Q_SESSION, Q_TOKEN = "fake" + "5e55a1b2c3", "zz9Q" + "fake7k2"   # quoted, Python repr (ib_orders' raw)
+IP_END = ".".join(("10", "20", "30", "40"))                     # an IP that ends a sentence
+GLUED = "U8" + "123457"                                         # an id glued to text, never learned
+BASIC = "dXNlcjpm" + "YWtlcGFzcw"                               # base64 of "user:fakepass"
+CAMEL = {"sessionToken": "fakeST" + "01x", "accessToken": "fakeAT" + "02x",
+         "refreshToken": "fakeRT" + "03x", "x-api-key": "fakeXK" + "04x"}
 SECRETS = (ACCT, PAPER, FA, TOKEN, HEXSEC, GHPAT, TG, IP4, IP4B, IP6, IP6B, EMAIL,
-           CLOUD_HOST, PASSWORD, SESSION, "/root/", "oraclevcn")
+           CLOUD_HOST, PASSWORD, SESSION, "/root/", "oraclevcn",
+           Q_SESSION, Q_TOKEN, IP_END, GLUED, BASIC) + tuple(CAMEL.values())
 
 
 def planted_text():
@@ -78,13 +93,23 @@ def planted_text():
             "oauth_token=%s Authorization: Bearer %s pat %s tg %s hex %s from %s / %s "
             "v6 %s and %s mail %s host %s session_id=%s password: %s file /root/oauth/oauth.env"
             % (ACCT, PAPER, FA, TOKEN, TOKEN, GHPAT, TG, HEXSEC, IP4, IP4B, IP6, IP6B,
-               EMAIL, CLOUD_HOST, SESSION, PASSWORD))
+               EMAIL, CLOUD_HOST, SESSION, PASSWORD)
+            + " raw [{'order_id': '1234567890', 'session': '%s', 'token': '%s'}]"
+              % (Q_SESSION, Q_TOKEN)
+            + " POST https://api.telegram.org/bot%s/sendMessage failed" % TG
+            + " connect refused from %s. Retry" % IP_END
+            + " flex query %s_main.xml" % GLUED
+            + " Authorization: Basic %s==" % BASIC
+            + " sessionToken=%s {\"accessToken\": \"%s\"} refreshToken: %s x-api-key: %s"
+              % tuple(CAMEL[k] for k in ("sessionToken", "accessToken", "refreshToken",
+                                         "x-api-key")))
 
 
 def assert_no_secrets(text, where):
     for s in SECRETS:
         assert s not in text, "%s leaked into %s" % (s, where)
-    assert not re.search(r"\b(?:DU|U|F)\d{5,}\b", text), (where, re.search(r"\bU\d{5,}", text))
+    acct = re.search(r"(?<![A-Za-z0-9])(?:DU|U|DF|F)\d{5,}", text)
+    assert not acct, (where, acct)
     host = socket.gethostname()
     if len(host) >= 6 and host.lower() != "localhost":
         assert host not in text, "this machine's hostname leaked into %s" % where
@@ -123,6 +148,25 @@ def t1_sanitize_strips_secrets_and_keeps_rows():
     assert "~/oauth/oauth.env" in out and "[ip]" in out and "[email]" in out, out
     assert "Bearer [removed]" in out and "oauth_token=[removed]" in out, out
     assert "session_id=[removed]" in out and "password: [removed]" in out, out
+    # review 2026-12-17: the label quoted (a Python repr, JSON) or camelCase,
+    # Telegram's API URL, an IP ending a sentence, an id glued to text, Basic auth
+    for piece in ("'session': '[removed]'", "'token': '[removed]'",
+                  "/bot[removed]/sendMessage", "from [ip]. Retry", "query U***_main.xml",
+                  "Authorization: Basic [removed]", "sessionToken=[removed]",
+                  '{"accessToken": "[removed]"}', "refreshToken: [removed]",
+                  "x-api-key: [removed]"):
+        assert piece in out, (piece, out)
+    # ...and without ib_web in the process (publish_web before it loads it, or
+    # an id it never learned): records_mirror's own rules catch every one
+    real_web = sys.modules.get("ib_web")
+    try:
+        sys.modules["ib_web"] = None
+        assert_no_secrets(rm.clean_text(txt), "clean_text without ib_web")
+    finally:
+        sys.modules["ib_web"] = real_web
+    keyed = rm.sanitize(dict(CAMEL, Authorization="Basic %s==" % BASIC, IPAddress=IP_END,
+                             apiKey="k", client_secret="s"))
+    assert set(keyed.values()) == {rm.REMOVED}, keyed
     # values under secret-named keys go, whatever they look like; nested too
     doc = rm.sanitize({"map": {"BAYN": "BAYN.DE"}, "account": "anything", "accountId": 5,
                        "oauth": {"access_token": "short", "consumer_key": "MULTIPROD",
@@ -151,7 +195,9 @@ def t1_sanitize_strips_secrets_and_keeps_rows():
         assert rm.sanitize(r) == r, (r, rm.sanitize(r))
     for keep in ("SELL 4 U @ MKT", "U1234", "7272.T", "USD.HKD", "fund 3042.HK",
                  "trailing stop 1153.69", "2026-12-16T23:25:00Z", "price 1.2.3", "12:00:00",
-                 "a1b2c3d4", "rooted /rooted/x", "IB_BACKEND=web"):
+                 "a1b2c3d4", "rooted /rooted/x", "IB_BACKEND=web", "IP", "BUY 10 IP",
+                 "Basic Materials", "token bucket", "session closed", "version " + ".".join("12345"),
+                 "3.2% above the last price 24.35.", ".".join(("10", "20", "30")), "U" + "1234_x"):
         assert rm.clean_text(keep) == keep, (keep, rm.clean_text(keep))
     # never raises, whatever it is given
     class Weird:
@@ -514,7 +560,8 @@ def t6_nothing_that_places_orders_reaches_the_mirror():
     mods = [m.split(".")[0] for m in _imports(HERE / "records_mirror.py")]
     assert not set(mods) & {"ib_orders", "broker", "ib_bot", "ib_web", "v19_adapter",
                             "daily_signal", "earmark", "alerts"}, mods
-    stdlib = {"hashlib", "json", "os", "re", "socket", "sys", "datetime", "pathlib"}
+    stdlib = {"hashlib", "json", "os", "re", "socket", "sys", "time", "datetime", "pathlib",
+              "fcntl"}
     assert set(mods) <= stdlib, mods
     # in ib_bot it is called from publish_state alone, after bot_state.json is written
     src = io.open(str(HERE / "ib_bot.py"), encoding="utf-8").read()
@@ -538,6 +585,9 @@ def t6_nothing_that_places_orders_reaches_the_mirror():
           "ib_bot calls it only from publish_state OK")
 
 
+SEED_END = "2026-12-14"          # the seed's last row: 2026-12-14 23:35 UTC
+
+
 def t7_the_committed_ledger_covers_bot_state():
     lp, bp = ROOT / "data" / "activity_ledger.jsonl", ROOT / "data" / "bot_state.json"
     lines = read_jsonl(lp)
@@ -551,9 +601,15 @@ def t7_the_committed_ledger_covers_bot_state():
         h = "a-" + hashlib.sha256(rm.activity_key(l).encode("utf-8")).hexdigest()[:16]
         assert l["id"].split("-")[0] + "-" + l["id"].split("-")[1] == h, l
     assert_no_secrets(lp.read_text(encoding="utf-8"), "data/activity_ledger.jsonl")
+    # every bot_state row of the seed's span is in it. Only that span: the VM
+    # publishes bot_state.json on its own, and a row a publisher without this
+    # file added after the seed (main before it is merged) reaches the ledger
+    # with the first publish that has it - the test must not go red meanwhile.
     act = json.loads(bp.read_text(encoding="utf-8")).get("activity") or []
-    missing = [l for l in rm.activity_rows(act) if l["id"] not in set(ids)]
+    seed_span = [l for l in rm.activity_rows(act) if str(l.get("time") or "")[:10] <= SEED_END]
+    missing = [l for l in seed_span if l["id"] not in set(ids)]
     assert not missing, "bot_state rows not in the ledger: %s" % missing[:3]
+    assert len([l for l in lines if str(l.get("time") or "")[:10] <= SEED_END]) >= 202
     # the seed rule: publishing each past list in turn gives the same ids
     v1, v2 = [act_row(1), act_row(2)], [act_row(2), act_row(3), act_row(3)]
     seed = rm.seed_activity([v1, v2, [dict(act_row(1), error="redacted later")]])
@@ -565,8 +621,156 @@ def t7_the_committed_ledger_covers_bot_state():
     assert sorted(l["id"] for l in read_jsonl(repo / rm.ACTIVITY_LEDGER)) == \
         sorted(s["id"] for s in seed)
     print("t7 data/activity_ledger.jsonl: %d unique rows from 2026-07-20, ids from their own "
-          "fields, no secrets, every bot_state row in it; the seed rule matches publishing OK"
-          % len(ids))
+          "fields, no secrets, every bot_state row to %s in it (%d of %d checked); the seed "
+          "rule matches publishing OK" % (len(ids), SEED_END, len(seed_span), len(act)))
+
+
+# ---- a ticker that spells a secret's name -------------------------------------------
+def t9_a_ticker_named_like_a_secret_stays_a_holding():
+    """IP is International Paper. The key rule (a key named ip, host, mail...
+    loses its value) must not wipe a holding out of the state copy."""
+    held = {"entry": 41.2, "hw": 44.9, "stop": 38.1, "entry_date": "2026-12-02",
+            "model": "V19", "v19_stop": 38.4}
+    doc = state_doc()
+    doc["map"]["IP"] = "IP"
+    doc["pos"]["IP"] = dict(held, token=Q_TOKEN)        # a secret-named key INSIDE still goes
+    doc["_phone_sold"] = {"IP": {"at": "2026-12-16 14:31 UTC", "book": "2026-12-15", "qty": 12}}
+    doc["_v19_pending"]["IP"] = {"ib": "IP", "conid": 13467, "qty": 12, "at": "2026-12-16 23:35",
+                                 "stop": 38.4}
+    doc["_v19_whatif"]["IP"] = {"symbol": "IP", "day": "2026-12-16", "ok": True, "qty": 12}
+    doc["_v19_book"] = {"schema": 3, "inputs": {"real_etfs": {"files": {"TBF": "TBF.csv",
+                                                                          "IP": "IP.csv"}}}}
+    # where the key rule still holds: a dict not keyed by symbol, and a key in a
+    # symbol-keyed dict that is no ticker (lower case, underscore)
+    doc["_oauth_cache"]["IP"] = IP4
+    doc["pos"]["token"] = Q_TOKEN
+    doc["map"]["session_id"] = Q_SESSION
+    repo = make_repo()
+    sp = repo / "execution" / "state.json"
+    sp.write_text(json.dumps(doc), encoding="utf-8")
+    assert rm.publish(repo, state_path=str(sp), orders_src=str(_TMP / "missing.jsonl")) \
+        == [rm.STATE_MIRROR]
+    text = (repo / rm.STATE_MIRROR).read_text(encoding="utf-8")
+    assert_no_secrets(text, rm.STATE_MIRROR)
+    st = json.loads(text)["state"]
+    assert st["map"]["IP"] == "IP" and st["map"]["BAYN"] == "BAYN.DE", st["map"]
+    assert st["pos"]["IP"] == dict(held, token=rm.REMOVED), st["pos"]
+    assert st["pos"]["BAYN.DE"] == doc["pos"]["BAYN.DE"]
+    assert st["_phone_sold"] == doc["_phone_sold"]
+    assert st["_v19_pending"]["IP"] == doc["_v19_pending"]["IP"]
+    assert st["_v19_whatif"]["IP"] == doc["_v19_whatif"]["IP"]
+    assert st["_v19_book"]["inputs"]["real_etfs"]["files"] == {"TBF": "TBF.csv", "IP": "IP.csv"}
+    assert st["_oauth_cache"]["IP"] == rm.REMOVED
+    assert st["pos"]["token"] == rm.REMOVED and st["map"]["session_id"] == rm.REMOVED
+    # an account id as a key of a symbol-keyed dict is still blanked
+    assert rm.sanitize({"map": {ACCT: "x"}}) == {"map": {"U***": "x"}}
+    # anywhere else, IP as a key is still an address
+    assert rm.sanitize({"IP": "IP", "Host": "h", "net": {"IP": "IP"}}) == \
+        {"IP": rm.REMOVED, "Host": rm.REMOVED, "net": {"IP": rm.REMOVED}}
+    print("t9 the ticker IP stays a holding (map, pos, phone-sold, V19 pending/what-if, the "
+          "book's files) in the state copy; a secret-named key inside it, or outside a "
+          "symbol-keyed dict, still loses its value OK")
+
+
+# ---- two publishers at once ---------------------------------------------------------
+_APPENDER = r"""
+import os, sys, time
+import records_mirror as rm
+path, k, n, go = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+if rm.fcntl is None:
+    # Windows has no flock, and its appends are seek-then-write: lock through
+    # the same calls with a byte-range lock far past the data (the OS drops it
+    # when append_new closes the file), so append_new's own lock-read-append
+    # runs here exactly as it does under flock on the VM
+    import msvcrt
+
+    class WinFlock:
+        LOCK_EX, LOCK_NB = 2, 4
+
+        @staticmethod
+        def flock(fd, op):
+            os.lseek(fd, 1 << 40, 0)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError as e:
+                raise BlockingIOError(*e.args)
+    rm.fcntl = WinFlock
+while not os.path.exists(go):
+    time.sleep(0.002)
+for i in range(n):
+    # this publisher's own new lines, and lines every publisher holds (both
+    # read the same activity rows from bot_state.json)
+    rm.append_new(path, [{"id": "p%d-%d" % (k, i)}, {"id": "both-%d" % i}])
+"""
+
+
+class FakeFcntl:
+    """fcntl for append_new's lock: records each flock, can refuse it, and can
+    run `before` (the other publisher finishing its append) as the lock is granted."""
+    LOCK_EX, LOCK_NB = 2, 4
+
+    def __init__(self, exc=None, before=None):
+        self.calls, self.exc, self.before = [], exc, before
+
+    def flock(self, fd, op):
+        self.calls.append(op)
+        if self.before:
+            self.before()
+        if self.exc:
+            raise self.exc
+
+
+def t10_overlapping_publishers_never_drop_each_others_lines():
+    race = _TMP / "race"
+    race.mkdir(exist_ok=True)
+    led = race / "ledger.jsonl"
+    write_jsonl(led, [{"id": "seed-0", "time": "2026-07-20 09:00 UTC"}])
+    before, ino = led.read_bytes(), os.stat(str(led)).st_ino
+    # 1. the lock is taken BEFORE the file is read: a line the other publisher
+    # appended while this one waited is seen, and not added a second time
+    def other():
+        with open(str(led), "a", encoding="utf-8", newline="\n") as g:
+            g.write(json.dumps({"id": "theirs", "by": "the other publisher"}) + "\n")
+    real = (rm.fcntl, rm.LOCK_WAIT_S)
+    try:
+        rm.fcntl = fake = FakeFcntl(before=other)
+        assert rm.append_new(led, [{"id": "theirs", "by": "me"}, {"id": "mine"}]) == 1
+        assert fake.calls == [fake.LOCK_EX | fake.LOCK_NB], fake.calls
+        got = read_jsonl(led)
+        assert [l["id"] for l in got] == ["seed-0", "theirs", "mine"], got
+        assert got[1]["by"] == "the other publisher"
+        # 2. a lock held past LOCK_WAIT_S, or a filesystem without locks: the
+        # append goes ahead (a bookkeeping lock never hangs a publish)
+        rm.fcntl, rm.LOCK_WAIT_S = FakeFcntl(exc=BlockingIOError(11, "busy")), 0.15
+        assert rm.append_new(led, [{"id": "after-wait"}]) == 1 and len(rm.fcntl.calls) > 1
+        rm.fcntl = FakeFcntl(exc=OSError(37, "No locks available"))
+        assert rm.append_new(led, [{"id": "no-locks"}]) == 1 and len(rm.fcntl.calls) == 1
+    finally:
+        rm.fcntl, rm.LOCK_WAIT_S = real
+    # 3. four publishers at once, 40 publishes each: every line of every one is
+    # there, a line all of them hold exactly once; appended, never replaced
+    # (same file, first bytes untouched). flock on the VM; on Windows the
+    # appenders lock through a byte-range shim (see _APPENDER).
+    go, k, n = race / "go", 4, 40
+    procs = [subprocess.Popen([sys.executable, "-c", _APPENDER, str(led), str(i), str(n), str(go)],
+                              cwd=str(HERE), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+             for i in range(k)]
+    go.write_text("go", encoding="utf-8")
+    for p in procs:
+        out, err = p.communicate(timeout=300)
+        assert p.returncode == 0, err.decode("utf-8", "replace")[-2000:]
+    raw = led.read_bytes()
+    assert raw.startswith(before) and os.stat(str(led)).st_ino == ino, "the ledger was replaced"
+    ids = [l["id"] for l in read_jsonl(led)]
+    lost = ["p%d-%d" % (a, b) for a in range(k) for b in range(n) if "p%d-%d" % (a, b) not in ids]
+    assert not lost, "lines dropped by an overlapping publisher: %s" % lost[:5]
+    assert all("both-%d" % b in ids for b in range(n))
+    assert len(ids) == len(set(ids)) == 5 + k * n + n, (len(ids), len(set(ids)))
+    assert not list(race.glob("*.tmp*")), "a temp file was left behind"
+    print("t10 overlapping publishers: the lock comes before the read, a refused or slow lock "
+          "never blocks the append, and %d publishers x %d publishes lose no line and add "
+          "none twice (%s) OK" % (k, n, "flock" if rm.fcntl is not None else
+                                  "no fcntl here: a byte-range lock through the same calls"))
 
 
 # ---- the page ---------------------------------------------------------------------
@@ -704,6 +908,8 @@ if __name__ == "__main__":
     t5_orders_ledger_failure_is_alerted_once_a_day_and_the_order_is_unchanged()
     t6_nothing_that_places_orders_reaches_the_mirror()
     t7_the_committed_ledger_covers_bot_state()
+    t9_a_ticker_named_like_a_secret_stays_a_holding()
+    t10_overlapping_publishers_never_drop_each_others_lines()
     ran = t8_history_page_reads_the_full_ledger()
     print("ALL RECORDS MIRROR TESTS PASS" if ran else
           "ALL RECORDS MIRROR TESTS EXCEPT THE PAGE SCRIPT (t8: no node) - PARTIAL PASS")

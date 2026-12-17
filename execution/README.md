@@ -462,6 +462,13 @@ cannot leave the account locked.
   line is logged (`!! orders ledger NOT written`) and ONE alert goes out per UTC
   day (key `orders-ledger-unwritable-<date>`). The order is sent, or refused,
   exactly as before (`test_records_mirror.py` t5).
+  **Limit: a full disk can silence the alert too.** The alert is a small file
+  in the outbox (`/root/alert_outbox`), on the same disk as the ledger. When the
+  ledger cannot be written because the disk is full, the alert file usually
+  cannot be written either, so no Telegram message comes. The log line is then
+  the only trace, and only if the log's own disk has room. The backstop is the
+  hourly CI check above: it runs outside the VM, and a disk too full for a
+  ledger line usually stops the publishes too, so after 3 h CI warns.
 
 ## Public copies of the VM-only records (2026-12-16, owner's approval)
 
@@ -477,11 +484,27 @@ it only ever READS the VM files.
 | `data/activity_ledger.jsonl` | Add-only: every History row ever published. `bot_state.json` keeps only the last 100. The History tab reads this file, and uses bot_state's rows when it cannot be read. |
 
 **Sanitized** means that before anything is written, `records_mirror.sanitize`
-removes IBKR account ids, tokens and `key=value` secrets, session ids, e-mail
-addresses, IP addresses, this machine's hostname and cloud-internal hostnames.
-`/root` is written as `~`. Any value under a key named like a secret
-(`token`, `password`, `session`, `account`, `host`, `ip` and so on) becomes
-`[removed]`.
+removes IBKR account ids (also glued to other text, as in `U<digits>_main`),
+tokens and `key=value` secrets (the label quoted or not, camelCase too, as in
+`'token': '...'` or `"accessToken": "..."`), `Authorization` headers, Telegram
+tokens (also inside the API URL), session ids, e-mail addresses, IP addresses
+(also at the end of a sentence), this machine's hostname and cloud-internal
+hostnames. `/root` is written as `~`. Any value under a key named like a secret
+(`token`, `password`, `session`, `account`, `host`, `ip`, `sessionToken`,
+`x-api-key` and so on) becomes `[removed]`. One exception: in a dict keyed by
+symbol (`map`, `pos`, `_phone_sold`, `_v19_pending`, `_v19_whatif`, the V19
+book's ETF `files`), a ticker-shaped key is a ticker, so a holding in IP
+(International Paper) is kept. A secret-named key inside it still loses its
+value.
+
+**Two publishers at once.** The hourly publish and a phone command can
+overlap. New ledger lines are appended, never by rewriting the file. On the VM
+each publisher takes an exclusive `flock` on the ledger, then reads it and
+appends. So neither can drop the other's lines, and no line is added twice. If
+the lock is still held after 20 s, the publisher appends anyway: nothing is
+lost, but one line may appear twice (readers keep the first). Before
+2026-12-17 the file was read and then replaced whole, so overlapping
+publishers could drop each other's new lines.
 
 **The activity seed.** The ledger starts with the 202 distinct rows found in
 the 4,910 versions of `data/bot_state.json` on `main`, from 2026-07-20 09:00 UTC
