@@ -4860,7 +4860,13 @@ def _v19_execute(ib, state, held, open_syms, orders, ctx, dry, decide_now, run_s
                 log(f"  V19 skip {ysym}: {res['note']}")
                 continue
             n_rows = len(PLACED)
-            st = place(ib, c, "BUY", q, px_plan, dry, reason=why, quote=live)
+            # The limit is set on px - the price the order was sized, capped and
+            # funded on: never below the plan's price. A send-time quote that
+            # reads low (USDU, 16 Dec 2026: planned on IB's 28.38, the close; a
+            # second read seconds later gave 27.81) would otherwise re-base the
+            # limit under the market, and a DAY buy at the open would not fill.
+            # The limit is a ceiling: the fill is still the open's price.
+            st = place(ib, c, "BUY", q, px, dry, reason=why, quote=px)
             res.update(status=st or ("dry" if dry else "not sent"), qty=q)
             if st != "REJECTED":
                 entered.add(c.symbol)

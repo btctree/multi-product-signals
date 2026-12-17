@@ -924,6 +924,18 @@ def t6_v19_funding_quote_guard_and_value_cap():
     cap = 25000.0 * (1 + ib_bot.LIMIT_BUFFER) * 1.01
     assert q * 25.4 * 1.005 <= cap + 1e-6 and q == int(cap / (25.4 * 1.005)) and q < 1000, q
     assert any("above the planned" in l for l in lines), lines
+    # a send-time quote that reads LOW never re-bases the limit under the plan's
+    # price (USDU, 16 Dec 2026: planned 28.38, a second read 27.81 sent 27.95)
+    o = {"symbol": "USDU", "action": "BUY", "qty": 100, "px_local": 28.38,
+         "est_hkd": 100 * 28.38 * 7.78, "kind": "entry", "reason": "t"}
+    ib = FakeIB({"USD": 100000.0}, quotes={"USDU": 27.81})
+    with Patch(ib_bot, fx_rate=rate, lot_size=lots, min_tick=lambda i, c: 0.01,
+               confirm=lambda m: True, _now_utc=lambda: RUN_AT, log=lambda *a: None):
+        ib_bot._RESERVE_OK["ok"] = True
+        ib_bot._v19_execute(ib, {"map": {}, "pos": {}}, {}, set(), [o],
+                            {"targets": {"USDU": {"stop": None}}}, False, RUN_AT, "s", {})
+    c = [x for x in ib.calls if x[0] == "STK"][0]
+    assert c[4] == 100 and c[6] == ib_bot.snap_to_tick(28.38 * 1.005, 0.01), c
     # an unreserved working order (a hand MKT buy): no V19 buys this run, sells still go
     ib = v19_ib(working=[Working("7272", "JPY", "BUY", 100, None)])
     err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
