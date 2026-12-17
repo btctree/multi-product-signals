@@ -47,6 +47,14 @@ WHAT IT GUARANTEES
     0 when the request is out or was not needed.
   * --dry prints what it would write and commit, and changes nothing.
 
+WHO ELSE PUSHES THIS FILE (since 16 Dec 2026). The same push starts the V19
+book job (.github/workflows/v19-target-book.yml) and the original model's
+shadow-curve job: both build on a change to this file. When
+either result on main is still behind the last settled US close an hour on,
+the VM's :25 publish run pushes the request again (post_close_retry.py), with
+"attempt": n and a new requested_at, through commit_request below - the same
+one-file commit and push. This 22:40 request itself is unchanged.
+
 Python 3.9 compatible and standard library only, apart from gitpush, runlock
 and market_clock (itself stdlib only, and the one copy of the session table) -
 the VM runs it under /usr/bin/python3, which is 3.9.
@@ -224,6 +232,21 @@ def request_build(repo, now, dry=False, git=None, push=None, sleep=time.sleep):
             % (REL, json.dumps(doc), msg.splitlines()[0], BRANCH))
         return 0
 
+    if commit_request(repo, doc, msg, git, push, sleep) != 0:
+        return 1
+    log("requested: %s pushed for %s (%s) - GitHub builds on this push"
+        % (REL, day, doc["requested_at"]))
+    return 0
+
+
+def commit_request(repo, doc, msg, git, push, sleep=time.sleep):
+    """Write `doc` to data/post_close_build.json, commit that file alone with
+    `msg` as ib-bot, and push. 0 = pushed, 1 = failed (said in the log; nothing
+    more is pushed). The 22:40 request (request_build) and the hourly retry
+    (post_close_retry.py) both go through here, so both commit exactly one
+    file the same way. `msg` must carry none of SKIP_TOKENS - the push is the
+    trigger."""
+    repo = Path(repo)
     _write_atomic(repo / REL, doc)
     a = _git_retrying(git, ["add", "--", REL], sleep)
     if a.returncode != 0:
@@ -256,8 +279,6 @@ def request_build(repo, now, dry=False, git=None, push=None, sleep=time.sleep):
         # swallowed this trigger. Said, not retried - the alarm is the backstop.
         log("note: HEAD after the push is %r, not this request - if it carries "
             "[skip ci] GitHub may not build" % (h.stdout or "").strip()[:80])
-    log("requested: %s pushed for %s (%s) - GitHub builds on this push"
-        % (REL, day, doc["requested_at"]))
     return 0
 
 

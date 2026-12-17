@@ -65,6 +65,69 @@ def last_finished_close(now: dt.datetime) -> str:
     return d.isoformat()
 
 
+# ------------------------------------------------------------------ US close freshness
+# Owner, 16 Dec 2026: a refresh that does not reach the last US close must fail, not publish.
+# That night the 13:02 UTC run counted 987/987 tickers "updated" (update_live_cache counts a
+# ticker whose fetch overlapped the cache) while SPY's newest bar stayed at 14 Dec, and the
+# job went green with a 14 Dec book although the 15 Dec close had settled.
+MIN_US_AT_CLOSE = 0.95           # share of the US stocks Yahoo answered for that must have the close's bar
+US_CLOSE_ETF_STEMS = ("TBF", "USDU", "PDBC", "BIL")   # the real ETF CSVs priced on the US close
+_NYSE = {}
+
+
+def _nyse():
+    """engine/nyse_holidays.py, loaded once by path (standard library only). The data checks'
+    holiday table - not the bot's trading clock."""
+    if "m" not in _NYSE:
+        import importlib.util
+        path = Path(__file__).resolve().parent.parent / "nyse_holidays.py"
+        spec = importlib.util.spec_from_file_location("_mps_nyse_holidays", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _NYSE["m"] = mod
+    return _NYSE["m"]
+
+
+def settled_us_close(now: dt.datetime) -> str:
+    """The US close tonight's prices must reach: last_finished_close(now), stepped back over
+    NYSE full closures (engine/nyse_holidays.py). On a US holiday it is the session before,
+    so a holiday never fails the check."""
+    return _nyse().session_on_or_before(_iso(last_finished_close(now))).isoformat()
+
+
+def us_close_problems(required: str, spy_last, us_last: dict) -> list:
+    """Why the refreshed prices do not reach the US close `required` (empty list = they do).
+    spy_last: SPY's newest bar date ('YYYY-MM-DD' or None); us_last: {US stock: its newest
+    bar date} for every US stock Yahoo answered for tonight. Both must reach the close: SPY,
+    and at least MIN_US_AT_CLOSE of those stocks (a name or two can stop trading; most
+    cannot). A name Yahoo did not answer for (delisted or bought out in the frozen list) is
+    not in us_last: the refresh's coverage rule counts it (review M1, 16 Dec 2026)."""
+    bad = []
+    if not spy_last or str(spy_last)[:10] < required:
+        bad.append(f"SPY's newest bar is {spy_last or 'missing'}, older than the last settled US "
+                   f"close {required} - Yahoo has not published that close yet")
+    if not us_last:
+        bad.append("no US stocks came back from Yahoo")
+    else:
+        n = sum(1 for d in us_last.values() if d and str(d)[:10] >= required)
+        if n < MIN_US_AT_CLOSE * len(us_last):
+            bad.append(f"only {n} of the {len(us_last)} US stocks Yahoo answered for "
+                       f"({n / len(us_last):.1%}) have a bar for the {required} close "
+                       f"(need {MIN_US_AT_CLOSE:.0%})")
+    return bad
+
+
+def us_etf_close_problems(required: str, files: dict) -> list:
+    """The real ETF CSVs priced on the US close (US_CLOSE_ETF_STEMS) must reach `required`.
+    files: {stem: {"last": 'YYYY-MM-DD', ...}} as real_etfs.refresh reports them."""
+    bad = []
+    for stem in US_CLOSE_ETF_STEMS:
+        last = str((files.get(stem) or {}).get("last") or "")
+        if last[:10] < required:
+            bad.append(f"{stem}.csv ends {last or 'nowhere'}, before the last settled US close {required}")
+    return bad
+
+
 def make_curve(dates, values, *, as_of_bar: str, generated_utc: str, stock_list: str,
                start_capital_hkd: float = START_CAPITAL_HKD) -> dict:
     """model_curve/1 from the simulator's daily equity (one value per valued day)."""

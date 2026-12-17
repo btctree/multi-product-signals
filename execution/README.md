@@ -172,6 +172,36 @@ one-line check and the one-line removal, what to look at after the first
 live with the deploy (the 23:35 line pulls `ib_bot.py`), the request with this
 line; both are live since 2026-11-17.
 
+### The hourly post-close retry (2026-12-16, owner: "auto retry every hour until data updated")
+
+The 22:40 push also starts the V19 book job and the original model's shadow
+job (both build on a change to `data/post_close_build.json`), and both now fail
+red, committing nothing, when Yahoo's prices stop short of the last settled US
+close. `post_close_retry.py` runs inside the existing `:25` line, after
+`publish_web.py`'s own publish and push (`publish_web.publish_then_retry`; the
+crontab is unchanged). It waits for D, the last NYSE session whose 22:40 UTC
+request time has passed (`engine/nyse_holidays.py`: a US holiday is never D),
+reads `origin/main`'s V19 book (`decided_on_close`, `as_of_bar`) and the shadow
+curve's `as_of_bar`, and when either is short of D and the last request is at
+least 55 minutes old, pushes the request again through
+`post_close_build.commit_request` (the same one-file commit as `ib-bot`, under
+the same lock) with `"attempt": n` and a new `requested_at`. The first retry
+is 00:25 UTC after a 22:40 request that reached main, 23:25 when it did not;
+that 23:25 book lands at about 23:29-23:34, just before the 23:35 run, and if
+it lands after that run has read main it is never traded (the run saw a stale
+book: stop sells only, no buys; V19 orders go only at 23:35).
+No retry from 21:00 to 22:40 UTC on a weekday: from 22:00 the jobs take that
+day's close as settled, so a retry whose runs start then would book it early
+(21:25 is held too, for runs GitHub starts late). After 20 retries
+for a close (counted per close, through the request file's history on
+`origin/main`, so a US holiday's 22:40 request does not start the count
+again) it stops and queues one Telegram alert (`alerts.enqueue`, once).
+It only ever commits that file, so the V19 job's one-book-per-close rule
+decides what is published; it never raises into the publish run. Log:
+`/root/publish.log` (`current:`, `wait:`, `retry:`, `exhausted:`). Tests:
+`test_post_close_retry.py`. More: `engine/v19_runtime/README.md`, "Fresh
+prices and the hourly retry".
+
 ## What it does each run
 1. Pulls `data.json` (today's D3+E1 signals, and `market_trend` for the shadow
    market filter) + each held product's card.

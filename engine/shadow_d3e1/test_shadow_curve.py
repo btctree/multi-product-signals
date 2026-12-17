@@ -8,11 +8,13 @@ What must stay true:
   * it starts on the first US session on or after 2015-05-04 with HK$200,000, while the frozen settings still say HK$222,000:
     the capital is passed in, never written, and nothing frozen has moved;
   * a curve whose E1 did not run (switched off, or SEC out of reach) can never reach data/d3e1_shadow_curve.json;
-  * stale or broken data stop the run and nothing is written;
+  * stale or broken data stop the run and nothing is written; the prices must reach the last settled US close (NYSE holidays
+    excepted, engine/nyse_holidays.py), not just a US bar up to 4 days old (16 Dec 2026);
   * a warm night (35-day overlap fetch) gives the same curve as a cold build, across a split and a dividend;
   * the SEC cache asks again only when it must, and falls back to its copy, said out loud, when SEC cannot be asked;
   * the workflow keeps its shape: schedule, pins, cache, least privilege, one file committed with [skip ci], rebase before push;
-  * nothing under execution/ reads any of it; no machine path, address or chat-app link in what this adds;
+  * nothing under execution/ reads any of it but the VM's hourly post-close retry, which reads the curve's as_of_bar alone and
+    which no trading module imports; no machine path, address or chat-app link in what this adds;
   * the market-filter variant: the rule is market_trend's (same indices, close < 100-day mean including the bar, bar for bar);
     no new buy in a market judged below on its decision bar, not a bar early or late; exits never gated; a skipped candidate
     leaves its slot to the next one; with every index above, the same curve; the original model's curve is the same with or
@@ -668,15 +670,26 @@ def t13_no_log_row_from_an_e1_off_run():
 
 def t8_offline_isolated_and_clean():
     pat = re.compile(r"shadow_d3e1|d3e1_shadow_curve|d3e1_forward_log|d3e1_mf_|d3e1-shadow", re.I)
-    hits = []
+    hits = {}
     for root, _, files in os.walk(REPO / "execution"):
         for f in files:
             p = Path(root) / f
             if "__pycache__" in str(p) or f.startswith("test_"):      # page tests may name the file; the bot's code may not
                 continue
-            if pat.search(p.read_bytes().decode("utf-8", "replace")):
-                hits.append(p.name)
-    assert not hits, hits
+            found = pat.findall(p.read_bytes().decode("utf-8", "replace"))
+            if found:
+                hits[p.name] = found
+    # One reader, approved 16 Dec 2026: the VM's hourly post-close retry reads the curve's as_of_bar to decide whether to ask
+    # GitHub again. It names the file once (its path constant), reads nothing else from it, and no trading module imports it.
+    assert hits == {"post_close_retry.py": ["d3e1_shadow_curve"]}, hits
+    retry = (REPO / "execution" / "post_close_retry.py").read_text(encoding="utf-8")
+    assert 'SHADOW = "data/d3e1_shadow_curve.json"' in retry and len(re.findall(r"\bSHADOW\b", retry)) == 2
+    assert 'return _day(curve.get("as_of_bar")) if isinstance(curve, dict) else ""' in retry
+    assert len(re.findall(r"curve\.get\(|curve\[", retry)) == 1
+    for name in ("ib_bot.py", "ib_orders.py", "ib_commands.py", "v19_adapter.py", "daily_signal.py", "market_clock.py",
+                 "broker.py", "telegram_poll.py"):
+        src = (REPO / "execution" / name).read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(import|from)\s+post_close_retry\b", src, re.M), name
     bad = re.compile(r"[A-Za-z]:[\\/]Users|/Users/|/home/|claude\.ai")
     email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
     bot = "actions" + "@" + "users.noreply.github.com"            # the repo's generic commit identity, as in daily.yml
@@ -695,7 +708,8 @@ def t8_offline_isolated_and_clean():
     # the checker needs nothing outside the standard library
     imports = re.findall(r"^(?:from|import)\s+(\w+)", (HERE / "check_curve.py").read_text(encoding="utf-8"), re.M)
     assert set(imports) <= {"argparse", "datetime", "json", "math", "os", "re", "subprocess", "sys"}, imports
-    print("t8 nothing under execution/ reads it; no machine path or link; the only address is the bot identity; checker is stdlib OK")
+    print("t8 under execution/ only the post-close retry reads it (as_of_bar); no machine path or link; the only address is the bot "
+          "identity; checker is stdlib OK")
 
 
 def t9_the_workflow_keeps_its_shape():
@@ -705,9 +719,14 @@ def t9_the_workflow_keeps_its_shape():
     on = w.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", on, re.M) == ["schedule", "push", "workflow_dispatch"], on
     push = on.split("  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+    # 16 Dec 2026 (owner's approval): also the VM's 22:40 post-close request and its hourly re-pushes - that one data file only
     assert [x.strip() for x in push.strip().splitlines()] == [
-        "branches: [main]", 'paths: [".github/workflows/d3e1-shadow-curve.yml", "engine/shadow_d3e1/**"]'], push
-    assert "data/" not in push and "tags" not in push and "pull_request" not in on
+        "branches: [main]",
+        'paths: ["data/post_close_build.json", ".github/workflows/d3e1-shadow-curve.yml", "engine/shadow_d3e1/**"]'], push
+    assert re.findall(r"data/[\w.*-]+", push) == ["data/post_close_build.json"]       # never a file this job commits
+    assert "tags" not in push and "pull_request" not in on
+    v19 = (REPO / ".github" / "workflows" / "v19-target-book.yml").read_text(encoding="utf-8")
+    assert "- data/post_close_build.json" in v19.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]   # the same push starts both
     assert "${{ inputs.cold_build && '--cold' || '' }}" in w                 # no input on a push or schedule: a warm run
     assert re.search(r"^permissions:\n  contents: read$", w, re.M)
     assert w.count("contents: write") == 1                                     # the commit job only
@@ -1019,6 +1038,50 @@ def mf_only_refused(out, alone_doc=None):
     return mrep["refused"]
 
 
+def t24_the_last_settled_us_close():
+    """Owner's approval, 16 Dec 2026: the run needs the last settled US close (NYSE holidays excepted); it used to take a newest
+    US bar up to 4 days old, so a run a session short was published."""
+    from forward import scoreboard as SB
+    fz = make_fz()
+    s = fz.settings
+    others = list(s["fx_tickers"].values()) + [s["rate_ticker"]]
+
+    def gate(now, last, overrides=None, carried=()):
+        end = SB.last_finished_close(now)
+        bars = {}
+        for t in list(fz.sim_tickers) + others:
+            day = (overrides or {}).get(t, last.get(fz.market_of.get(t), last["other"]))
+            bars[t] = pd.DataFrame({"Close": 1.0}, index=pd.bdate_range(end=day, periods=5))
+        info = {"download_failures": {}, "carried": {t: "cache" for t in carried}}
+        return lambda: R.data_gates(fz, bars, info, end, offline=False)
+
+    assert not hasattr(R, "STALE_US_DAYS") and R.MIN_US_AT_CLOSE == 0.95
+    u16 = dt.datetime(2026, 12, 16, 13, 2, 55, tzinfo=UTC)                    # the run that booked 14 Dec on the V19 side
+    short = {"US": "2026-12-14", "other": "2026-12-15"}
+    why = refused(gate(u16, short))
+    assert why.startswith("stale data: the newest US bar is 2026-12-14, before the last settled US close 2026-12-15"), why
+    assert gate(u16, {"other": "2026-12-15"})() == []
+    # US holidays are not a missing close: Christmas (Asia open), Thanksgiving, Good Friday, New Year's Day
+    for now, us, other in ((dt.datetime(2026, 12, 25, 22, 41, tzinfo=UTC), "2026-12-24", "2026-12-25"),
+                           (dt.datetime(2026, 12, 28, 2, 30, tzinfo=UTC), "2026-12-24", "2026-12-25"),
+                           (dt.datetime(2026, 11, 26, 22, 41, tzinfo=UTC), "2026-11-25", "2026-11-26"),
+                           (dt.datetime(2027, 3, 26, 22, 41, tzinfo=UTC), "2027-03-25", "2027-03-26"),
+                           (dt.datetime(2027, 1, 1, 22, 41, tzinfo=UTC), "2026-12-31", "2026-12-31")):
+        assert gate(now, {"US": us, "other": other})() == [], now
+    # ... but the session after one is required again
+    why = refused(gate(dt.datetime(2026, 12, 28, 22, 41, tzinfo=UTC), {"US": "2026-12-24", "other": "2026-12-28"}))
+    assert "before the last settled US close 2026-12-28" in why, why
+    # a weekend asks for Friday
+    assert gate(dt.datetime(2026, 12, 19, 12, 0, tzinfo=UTC), {"other": "2026-12-18"})() == []
+    # most US names must reach it, not just the newest one: one of the six short is 83% < 95%
+    why = refused(gate(u16, {"other": "2026-12-15"}, overrides={US[0]: "2026-12-14"}))
+    assert why.startswith("stale data: only 5 of 6 US names reach the last settled US close 2026-12-15 (need 95%), for "
+                          "example AAA"), why
+    # a name served from the cache (Yahoo did not answer for it) is not counted
+    assert gate(u16, {"other": "2026-12-15"}, overrides={US[0]: "2026-12-14"}, carried=(US[0],))() == []
+    print("t24 the last settled US close is required, NYSE holidays excepted; 95% of the US names must reach it OK")
+
+
 def t19_index_data_gates():
     with tempfile.TemporaryDirectory(prefix="d3e1-") as d:
         p = with_indices()
@@ -1301,4 +1364,5 @@ if __name__ == "__main__":
         t21_mf_forward_log_is_add_only_and_written_with_the_other()
         t22_backfilled_rows_on_the_filter_logs_first_run()
         t23_the_command_line_writes_the_line_that_passed()
+        t24_the_last_settled_us_close()
     print("ALL D3+E1 SHADOW CURVE TESTS PASS")

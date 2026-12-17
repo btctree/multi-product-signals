@@ -31,8 +31,14 @@ Deliberately preserved from ib_bot.py's publish_state():
   - each position's stop and "model" as ib_bot.publish_state shows them: V19's
     stop ("v19_stop") when the last trading run ran V19, else the D3+E1 stop
 
+After the publish, whatever it did, the same run asks GitHub again for the
+post-close builds when the V19 book or the original model's shadow curve on
+main is still behind the last settled US close (post_close_retry.py, owner
+16 Dec 2026: "auto retry every hour until data updated"). It rides this hourly
+line because the VM's crontab cannot change; it never raises into it.
+
 Run:  python3 publish_web.py            publish
-      python3 publish_web.py --dry      print, write nothing
+      python3 publish_web.py --dry      print, write nothing (the retry only logs)
       python3 publish_web.py --backfill apply the one-time manual-trade backfill
 """
 import json
@@ -269,9 +275,34 @@ def main():
     return 0
 
 
-if __name__ == "__main__":
+def retry_post_close(dry=False):
+    """The hourly post-close retry (post_close_retry.py), after this run's own
+    publish and push so its request is the newest commit of its push (GitHub
+    reads only that one for [skip ci]). Imported here, not at the top: a
+    broken retry module must not stop the publish. Never raises."""
     try:
-        sys.exit(main())
+        import post_close_retry
+        return post_close_retry.run_safely(REPO, say=log, dry=dry)
+    except Exception as e:
+        try:
+            log("post-close retry not run (%r)" % (e,))
+        except Exception:
+            pass
+        return "error"
+
+
+def publish_then_retry(argv=None):
+    """The cron line's whole run: main(), then the retry whatever main did.
+    The exit code is main()'s."""
+    argv = sys.argv if argv is None else argv
+    try:
+        rc = main()
     except Exception as e:
         log("FAILED: %r" % e)
-        sys.exit(1)
+        rc = 1
+    retry_post_close(dry="--dry" in argv)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(publish_then_retry())
