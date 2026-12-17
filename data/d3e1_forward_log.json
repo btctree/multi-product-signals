@@ -4,6 +4,7 @@
   "forward_start": "2026-12-16",
   "method": "each night appends the day return that night's full run reports for every new trading date after the last logged date; a logged row is never changed",
   "rows": [
-    {"date": "2026-12-16", "ret": 0.0027815624, "nav_run": 1416008.26, "history_moved_pct": 0.0, "logged_utc": "2026-12-17T08:41:17Z", "run": "50012531995"}
+    {"date": "2026-12-16", "ret": 0.0027815624, "nav_run": 1416008.26, "history_moved_pct": 0.0, "logged_utc": "2026-12-17T08:41:17Z", "run": "50012531995"},
+    {"date": "2026-12-17", "ret": 0.0001009747, "nav_run": 1415051.18, "history_moved_pct": -0.07768, "logged_utc": "2026-12-17T22:40:42Z", "run": "50175179664"}
   ]
 }
