@@ -191,6 +191,7 @@ _TEXT_RULES = (
     (re.compile(r"(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:oraclevcn\.com|oraclecloud\.com|"
                 r"compute\.internal|cloudapp\.net|amazonaws\.com|googleusercontent\.com)\b"),
      "[host]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), REMOVED),  # JWT
     (re.compile(r"\b[0-9a-fA-F]{32,}\b"), REMOVED),                         # hex secrets
     # long opaque tokens: 40+ base64/url-safe characters with a letter and a digit
     (re.compile(r"(?<![A-Za-z0-9_+=-])(?=[A-Za-z0-9_+=-]*\d)(?=[A-Za-z0-9_+=-]*[A-Za-z])"

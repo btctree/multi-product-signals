@@ -72,6 +72,7 @@ def last_finished_close(now: dt.datetime) -> str:
 # job went green with a 14 Dec book although the 15 Dec close had settled.
 MIN_US_AT_CLOSE = 0.95           # share of the US stocks Yahoo answered for that must have the close's bar
 US_CLOSE_ETF_STEMS = ("TBF", "USDU", "PDBC", "BIL")   # the real ETF CSVs priced on the US close
+CACHE_US_ETFS = ("GLD", "SLV", "TLT", "QQQ", "SMH", "XLK", "SHY")  # cache-priced V19 ETFs (must each reach US close)
 _NYSE = {}
 
 
@@ -95,7 +96,7 @@ def settled_us_close(now: dt.datetime) -> str:
     return _nyse().session_on_or_before(_iso(last_finished_close(now))).isoformat()
 
 
-def us_close_problems(required: str, spy_last, us_last: dict) -> list:
+def us_close_problems(required: str, spy_last, us_last: dict, cache_etf_last: dict | None = None) -> list:
     """Why the refreshed prices do not reach the US close `required` (empty list = they do).
     spy_last: SPY's newest bar date ('YYYY-MM-DD' or None); us_last: {US stock: its newest
     bar date} for every US stock Yahoo answered for tonight. Both must reach the close: SPY,
@@ -114,6 +115,11 @@ def us_close_problems(required: str, spy_last, us_last: dict) -> list:
             bad.append(f"only {n} of the {len(us_last)} US stocks Yahoo answered for "
                        f"({n / len(us_last):.1%}) have a bar for the {required} close "
                        f"(need {MIN_US_AT_CLOSE:.0%})")
+    if cache_etf_last is not None:
+        for sym in CACHE_US_ETFS:
+            d = str(cache_etf_last.get(sym) or "")[:10]
+            if d < required:
+                bad.append(f"cache-priced V19 ETF {sym} ends {d or 'missing'}, before US close {required}")
     return bad
 
 

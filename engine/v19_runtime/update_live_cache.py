@@ -424,10 +424,14 @@ def us_close_check(data: dict, required: str, answered) -> dict:
     spy_last = str(spy.index.max().date()) if spy is not None and len(spy) else None
     us = {t: df for t, df in data.items() if market_of(t) == "US" and df is not None and len(df)}
     us_last = {t: str(df.index.max().date()) for t, df in us.items() if t in answered}
+    etf_last = {
+        sym: (str(data[sym].index.max().date()) if sym in data and data[sym] is not None and len(data[sym]) else None)
+        for sym in BC.CACHE_US_ETFS
+    } if any(sym in data for sym in BC.CACHE_US_ETFS) else None
     return {"required": required, "spy_last": spy_last, "us_stocks": len(us_last),
             "us_at_close": sum(1 for d in us_last.values() if d >= required),
             "us_not_answered": len(us) - len(us_last),
-            "problems": BC.us_close_problems(required, spy_last, us_last)}
+            "problems": BC.us_close_problems(required, spy_last, us_last, cache_etf_last=etf_last)}
 
 
 def update_all(batch_size: int = 80, force_fred: bool = True, now=None) -> dict:

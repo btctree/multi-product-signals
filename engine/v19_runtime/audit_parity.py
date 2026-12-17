@@ -67,7 +67,8 @@ def run() -> dict:
                          == (AUDITED["first_bar"], AUDITED["as_of_bar"], AUDITED["bars"]),
     }
     exact = abs(gap["end_hkd"]) <= 1.0 and gap["trades_n"] == 0
-    return {"status": "ok", "reproduces_audit": exact, "audited": AUDITED, "this_cache": mine,
+    status = "ok" if (abs(gap["end_pct"]) <= 10.0 and gap["same_open_tickers"]) else "drift"
+    return {"status": status, "reproduces_audit": exact, "audited": AUDITED, "this_cache": mine,
             "gap": gap, "seconds": round(time.time() - t0, 1)}
 
 
