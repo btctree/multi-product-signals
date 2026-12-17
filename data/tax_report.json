@@ -1,25 +1,25 @@
 {
- "generated": "2026-12-17 06:50 UTC",
+ "generated": "2026-12-17 10:00 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
-   "disposals": 61,
-   "proceeds_gbp": 63430.74,
-   "gains_gbp": 2548.4,
+   "disposals": 62,
+   "proceeds_gbp": 65164.95,
+   "gains_gbp": 2699.73,
    "losses_gbp": 2425.72,
    "excluded_estimated": 12,
    "excluded_est_net_gbp": -1297.58,
-   "all_proceeds_gbp": 80377.79,
-   "all_gains_gbp": 3101.78,
+   "all_proceeds_gbp": 82112.0,
+   "all_gains_gbp": 3253.11,
    "all_losses_gbp": 4276.68,
    "proceeds_estimated": 3,
    "proceeds_unvalued": 0,
    "cost_unknown": 0,
-   "in_gains": 61,
+   "in_gains": 62,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
-   "net_gain_gbp": 122.68,
-   "all_net_gain_gbp": -1174.9
+   "net_gain_gbp": 274.01,
+   "all_net_gain_gbp": -1023.57
   }
  },
  "disposals": [
@@ -2134,6 +2134,42 @@
    "fills": 1
   },
   {
+   "symbol": "WKL",
+   "name": "",
+   "ccy": "EUR",
+   "date": "2026-12-17",
+   "tax_year": "2026/27",
+   "qty": 22.0,
+   "price_local": 94.16,
+   "proceeds_local": 2071.52,
+   "gbp_rate": 0.83717,
+   "proceeds_gbp": 1734.21,
+   "sell_fee_gbp": 2.51,
+   "cost_gbp": 1580.37,
+   "gain_gbp": 151.33,
+   "rules": [
+    "s104_pool"
+   ],
+   "slices": [
+    {
+     "rule": "s104_pool",
+     "qty": 22.0,
+     "acq_date": "S104 pool",
+     "cost_gbp": 1580.37,
+     "estimated": false,
+     "cost_unknown": false,
+     "acq_price": null,
+     "acq_rate": null
+    }
+   ],
+   "basis_quality": "captured",
+   "proceeds_estimated": false,
+   "proceeds_unvalued": false,
+   "cost_unknown": false,
+   "provisional_until": "2027-01-17",
+   "fills": 1
+  },
+  {
    "symbol": "WST",
    "name": "West Pharmaceutical",
    "ccy": "USD",
@@ -2385,12 +2421,6 @@
    "symbol": "TYL",
    "qty": 4.0,
    "cost_gbp": 1294.62,
-   "estimated": false
-  },
-  {
-   "symbol": "WKL",
-   "qty": 22.0,
-   "cost_gbp": 1580.37,
    "estimated": false
   }
  ],

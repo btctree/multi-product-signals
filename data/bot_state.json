@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-17 09:25 UTC",
- "netliq": 200339,
+ "updated": "2026-12-17 10:00 UTC",
+ "netliq": 200392,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
@@ -1202,9 +1202,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-16 23:35 UTC",
+  "at": "2026-12-17 10:00 UTC",
   "dry": false,
-  "commit": "c64c8fea2351",
+  "commit": "e5297b518d30",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1240,7 +1240,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-16 23:35 UTC",
+  "at": "2026-12-17 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1263,11 +1263,11 @@
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 58033.11,
-    "sma100": 63750.89,
-    "pct_vs_sma100": -8.97,
+    "close": 59765.96,
+    "sma100": 63686.23,
+    "pct_vs_sma100": -6.16,
     "below": true,
-    "bar": "2026-12-16"
+    "bar": "2026-12-17"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1410,19 +1410,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-16 23:35 UTC",
+  "at": "2026-12-17 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-16",
   "first_day": "2026-07-20",
-  "netliq": 200515,
+  "netliq": 200392,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.25,
+  "fall_pct": 5.31,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1442,269 +1442,99 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-16 23:35 UTC",
+  "at": "2026-12-17 10:00 UTC",
   "book_as_of": "2026-12-16",
   "book_generated_utc": "2026-12-16T22:43:10Z",
   "book_source": "file",
   "settled_close": "2026-12-16",
   "stale": false,
-  "trading_nav_hkd": 198853.8,
-  "orders": [
-   {
-    "symbol": "9843.T",
-    "action": "SELL",
-    "qty": 100,
-    "ccy": "JPY",
-    "px_local": 3321.0,
-    "est_hkd": 16048.91,
-    "max_hkd": null,
-    "lot": 100,
-    "kind": "exit",
-    "reason": "V19's 4.66% is below one lot at this account size"
-   },
-   {
-    "symbol": "WKL.AS",
-    "action": "SELL",
-    "qty": 22,
-    "ccy": "EUR",
-    "px_local": 85.916364,
-    "est_hkd": 15805.15,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "TYL",
-    "action": "SELL",
-    "qty": 4,
-    "ccy": "USD",
-    "px_local": 415.95,
-    "est_hkd": 13036.17,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "HAS",
-    "action": "SELL",
-    "qty": 13,
-    "ccy": "USD",
-    "px_local": 117.846923,
-    "est_hkd": 12003.57,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "RVTY",
-    "action": "SELL",
-    "qty": 10,
-    "ccy": "USD",
-    "px_local": 149.32,
-    "est_hkd": 11699.49,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "ACN",
-    "action": "SELL",
-    "qty": 6,
-    "ccy": "USD",
-    "px_local": 245.126667,
-    "est_hkd": 11523.67,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "TMO",
-    "action": "SELL",
-    "qty": 2,
-    "ccy": "USD",
-    "px_local": 690.51,
-    "est_hkd": 10820.54,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "REGN",
-    "action": "SELL",
-    "qty": 1,
-    "ccy": "USD",
-    "px_local": 928.96,
-    "est_hkd": 7278.57,
-    "max_hkd": null,
-    "lot": 1,
-    "kind": "exit",
-    "reason": "not in V19's book"
-   },
-   {
-    "symbol": "TBF",
-    "action": "BUY",
-    "qty": 263,
-    "ccy": "USD",
-    "px_local": 25.5,
-    "est_hkd": 52546.63,
-    "max_hkd": 53072.1,
-    "lot": 1,
-    "kind": "entry",
-    "reason": "catch up to V19's book",
-    "min_hkd": 199.8,
-    "min_qty": 1
-   },
-   {
-    "symbol": "USDU",
-    "action": "BUY",
-    "qty": 211,
-    "ccy": "USD",
-    "px_local": 28.38,
-    "est_hkd": 46918.47,
-    "max_hkd": 47387.65,
-    "lot": 1,
-    "kind": "entry",
-    "reason": "catch up to V19's book - cut for cash to 211 of 268",
-    "min_hkd": 222.36,
-    "min_qty": 1
-   }
-  ],
+  "trading_nav_hkd": 200415.05,
+  "orders": [],
   "skips": [
    {
     "symbol": "4307.T",
-    "reason": "one lot of 100 costs HK$33,963, target is only HK$9,809 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$33,993, target is only HK$9,886 - skipped, never rounded up"
    },
    {
     "symbol": "6532.T",
-    "reason": "one lot of 100 costs HK$69,661, target is only HK$5,030 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$69,722, target is only HK$5,069 - skipped, never rounded up"
    },
    {
     "symbol": "7832.T",
-    "reason": "one lot of 100 costs HK$33,509, target is only HK$7,259 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$33,538, target is only HK$7,316 - skipped, never rounded up"
+   },
+   {
+    "symbol": "9843.T",
+    "reason": "one lot of 100 costs HK$16,063, target is only HK$9,343 - skipped, never rounded up"
    },
    {
     "symbol": "PANW",
-    "reason": "one lot of 1 costs HK$3,567, target is only HK$1,288 - skipped, never rounded up"
+    "reason": "one lot of 1 costs HK$3,566, target is only HK$1,298 - skipped, never rounded up"
    },
    {
     "symbol": "USDU",
-    "reason": "backstop: target 280 cut to 268 (no position above 30% of trading NAV)"
+    "reason": "backstop: target 283 cut to 270 (no position above 30% of trading NAV)"
    }
   ],
   "refused": null,
   "whatif": [],
   "nav_parts": {
-   "holdings": 98216,
-   "free_cash": 100638,
-   "working_buys": 0,
+   "holdings": 66350,
+   "free_cash": 45570,
+   "working_buys": 88495,
    "free_cash_parts": [
-    "EUR 10,735",
-    "JPY 11,040",
-    "USD 78,863"
+    "EUR 28,104",
+    "HKD owed -0",
+    "JPY 16,730",
+    "USD 737"
    ],
-   "free_cash_exact": 100637.73
+   "free_cash_exact": 45570.38
   },
-  "preflight": [
-   {
-    "symbol": "TBF",
-    "qty": 263,
-    "limit": 25.63,
-    "ok": true,
-    "amount": "6,740.69 USD (263 Shares)",
-    "commission": "1.13 ... 1.32 USD",
-    "total": "~ 6,741.91 USD",
-    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
-    "verdict": "ok"
-   },
-   {
-    "symbol": "USDU",
-    "qty": 211,
-    "limit": 28.52,
-    "ok": true,
-    "amount": "6,013.50 USD (211 Shares)",
-    "commission": "1.00 ... 1.06 USD",
-    "total": "~ 6,014.53 USD",
-    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
-    "verdict": "ok"
-   }
-  ],
-  "results": [
-   {
-    "symbol": "9843.T",
-    "action": "SELL",
-    "qty": 100,
-    "status": "sent",
-    "note": ""
-   },
-   {
-    "symbol": "WKL.AS",
-    "action": "SELL",
-    "qty": 22,
-    "status": "sent",
-    "note": ""
-   },
-   {
-    "symbol": "TYL",
-    "action": "SELL",
-    "qty": 4,
-    "status": "sent",
-    "note": ""
-   },
-   {
-    "symbol": "HAS",
-    "action": "SELL",
-    "qty": 13,
-    "status": "sent",
-    "note": ""
-   },
-   {
-    "symbol": "RVTY",
-    "action": "SELL",
-    "qty": 10,
-    "status": "sent",
-    "note": ""
-   },
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
    {
     "symbol": "ACN",
-    "action": "SELL",
-    "qty": 6,
-    "status": "sent",
-    "note": ""
-   },
-   {
-    "symbol": "TMO",
-    "action": "SELL",
-    "qty": 2,
-    "status": "sent",
-    "note": ""
+    "stop_from": "stored D3+E1 stop",
+    "stop": 220.259589,
+    "close": 220.9,
+    "note": "above the stop"
    },
    {
     "symbol": "REGN",
-    "action": "SELL",
-    "qty": 1,
-    "status": "sent",
-    "note": ""
+    "stop_from": "stored D3+E1 stop",
+    "stop": 1006.133444,
+    "close": 1022.52,
+    "note": "above the stop"
    },
    {
-    "symbol": "TBF",
-    "action": "BUY",
-    "qty": 263,
-    "status": "sent",
-    "note": ""
+    "symbol": "RVTY",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 138.7410935,
+    "close": 156.16,
+    "note": "above the stop"
    },
    {
-    "symbol": "USDU",
-    "action": "BUY",
-    "qty": 163,
-    "status": "sent",
-    "note": ""
+    "symbol": "TMO",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 649.7270225,
+    "close": 698.45,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "HAS",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 108.5344125,
+    "close": 117.9,
+    "note": "above the stop"
+   },
+   {
+    "symbol": "TYL",
+    "stop_from": "stored D3+E1 stop",
+    "stop": 372.7297035,
+    "close": 402.98,
+    "note": "above the stop"
    }
-  ]
+  ],
+  "results": []
  }
 }
