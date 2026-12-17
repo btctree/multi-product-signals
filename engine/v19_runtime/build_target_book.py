@@ -20,8 +20,10 @@ Usage:
                                 [--log-out PATH] [--etf-dir DIR]
       --refresh   pull new bars into the price cache (fails closed) and re-download the seven
                   real ETF/FX CSVs V19 reads into <cache>/real_etfs; the model then reads those.
-                  Fails, writing nothing, when SPY, 95% of the US stocks, the four US-priced
-                  ETF files or the book itself stop short of the last settled US close
+                  Fails, writing nothing, when SPY, 95% of the US stocks, each of the seven
+                  cache-priced V19 ETFs (book_checks.CACHE_US_ETFS; SPY and each ETF short of
+                  the close are asked for once more first), the four US-priced ETF files or
+                  the book itself stop short of the last settled US close
                   (book_checks.settled_us_close: NYSE holidays stepped over)
       --parity    also run V19 to 2026-12-11 on this cache with the audited ETF CSVs and
                   record the gap to the audited run in the book (never fails on the gap)
