@@ -42,8 +42,12 @@ HOW THE BOT CALLS plan_v19 (builder B: this is the whole interface)
   * blocked: symbols the owner sold by phone. plan_v19 never BUYs them (skip reason "sold by
     the owner; waits for V19 to exit and re-enter it"); the bot decides when to unblock.
   * plan_v19 does NO FX and no funding: the bot's ensure_ccy / stamped-HKD-pocket rule pays
-    for the BUYs. Sale proceeds are not cash until they settle, so buys a run cannot fund
-    are simply re-planned by the next run (they are not working orders, so not netted).
+    for the BUYs. The cash a run can spend (spendable_hkd) is the bot's free cash from IB's
+    ledger cashbalance (ib_web.netliq_and_cash), which already counts the proceeds of a
+    filled sale that has not settled yet; the SELLs this run sends have not filled when it
+    sizes its BUYs (both go to the next open), so their proceeds are not in it. Buys a run
+    cannot fund are simply re-planned by the next run (they are not working orders, so not
+    netted).
   * It reads one file itself: data/hk_board_lots.json (HK board lots, incl. 3042.HK/3046.HK).
   * Pure function: no IB, no network, no writes; safe under Python 3.9 (VM).
 
