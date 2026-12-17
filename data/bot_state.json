@@ -1,71 +1,16 @@
 {
- "updated": "2026-12-17 14:25 UTC",
- "netliq": 200978,
+ "updated": "2026-12-17 15:25 UTC",
+ "netliq": 200890,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
   "EUR": 3352,
-  "USD": 11391
+  "USD": 19900
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
  "earmark_bot_hkd": 0,
- "positions": [
-  {
-   "symbol": "ACN",
-   "ib_symbol": "ACN",
-   "qty": 6.0,
-   "avg_cost": 245.1267,
-   "ccy": "USD",
-   "entry": 247.7,
-   "stop": 220.259589
-  },
-  {
-   "symbol": "REGN",
-   "ib_symbol": "REGN",
-   "qty": 1.0,
-   "avg_cost": 928.96,
-   "ccy": "USD",
-   "entry": 923.34,
-   "stop": 1006.133444
-  },
-  {
-   "symbol": "RVTY",
-   "ib_symbol": "RVTY",
-   "qty": 10.0,
-   "avg_cost": 149.32,
-   "ccy": "USD",
-   "entry": 148.85,
-   "stop": 138.7410935
-  },
-  {
-   "symbol": "TMO",
-   "ib_symbol": "TMO",
-   "qty": 2.0,
-   "avg_cost": 690.51,
-   "ccy": "USD",
-   "entry": 691.33,
-   "stop": 640.524
-  },
-  {
-   "symbol": "HAS",
-   "ib_symbol": "HAS",
-   "qty": 13.0,
-   "avg_cost": 117.8469,
-   "ccy": "USD",
-   "entry": 118.35,
-   "stop": 108.5344125
-  },
-  {
-   "symbol": "TYL",
-   "ib_symbol": "TYL",
-   "qty": 4.0,
-   "avg_cost": 415.95,
-   "ccy": "USD",
-   "entry": 413.63,
-   "stop": 372.7297035
-  }
- ],
+ "positions": [],
  "activity": [
   {
    "time": "2026-09-24 09:00 UTC",
