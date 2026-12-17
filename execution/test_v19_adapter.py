@@ -773,8 +773,13 @@ def t_v19_option_a_first_run():
                     managed=set(after), settled_close=b["as_of_bar"], now_utc=b["generated_utc"])
     check("option A: once filled, the next run sends nothing", p2["ok"] and p2["orders"] == [],
           [(o["symbol"], o["action"], o["qty"]) for o in p2["orders"]])
+    # a settled close after the committed book's (whatever day that book is for)
+    nxt = dt.date.fromisoformat(str(b["as_of_bar"])) + dt.timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += dt.timedelta(days=1)
     p3 = A.plan_v19(b, positions=pos, prices=prices, fx_to_hkd=fx, trading_nav_hkd=nav, working=[],
-                    managed=set(pos), settled_close="2026-12-15", now_utc="2026-12-15T23:35:00Z")
+                    managed=set(pos), settled_close=nxt.isoformat(),
+                    now_utc=nxt.isoformat() + "T23:35:00Z")
     check("option A on a stale book buys nothing", p3["stale"] and all(o["action"] == "SELL" for o in p3["orders"]))
 
 
