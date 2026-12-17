@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-17 07:25 UTC",
- "netliq": 200473,
+ "updated": "2026-12-17 08:25 UTC",
+ "netliq": 200488,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
-  "EUR": 1284,
+  "EUR": 3352,
   "USD": 11391
  },
  "excluded_cash": 0,
@@ -46,15 +46,6 @@
    "ccy": "USD",
    "entry": 691.33,
    "stop": 640.524
-  },
-  {
-   "symbol": "WKL.AS",
-   "ib_symbol": "WKL",
-   "qty": 22.0,
-   "avg_cost": 85.9164,
-   "ccy": "EUR",
-   "entry": 85.66,
-   "stop": 90.960598
   },
   {
    "symbol": "HAS",
