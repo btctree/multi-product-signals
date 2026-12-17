@@ -27,11 +27,15 @@ Vendored from Antigravity's engine/update_live_cache.py. `ccy_of` and
     days; when they disagree by more than STEP_TOL the ticker's FULL history is
     downloaded again (same recipe as the cold build) and replaces the cached one.
   - Fails closed, too, when the refreshed prices do not reach the last settled US close
-    (us_close_check: SPY and MIN_US_AT_CLOSE of the US stocks Yahoo answered for; NYSE
-    holidays stepped over). The 7-day overlap makes every ticker count as "updated" even
-    when its newest bar did not move, so the coverage rule alone let a 14 Dec book through
-    on 16 Dec. The close is fixed once, from the clock the run started on (--now, passed by
-    build_target_book.py), so a run that crosses 22:00 UTC checks the close it books.
+    (us_close_check: SPY, MIN_US_AT_CLOSE of the US stocks Yahoo answered for, and each of
+    the seven cache-priced V19 ETFs, book_checks.CACHE_US_ETFS; NYSE holidays stepped over).
+    The 7-day overlap makes every ticker count as "updated" even when its newest bar did not
+    move, so the coverage rule alone let a 14 Dec book through on 16 Dec. Before it fails,
+    SPY and those ETFs, if short of the close, are asked for once more, one ticker per
+    request (refetch_close_laggards): a batch answer can lack one name's newest bar, and
+    the hourly retry comes after the 23:35 UTC trading run. The close is fixed once, from
+    the clock the run started on (--now, passed by build_target_book.py), so a run that
+    crosses 22:00 UTC checks the close it books.
   - A report of what happened is written to <cache>/refresh_report.json.
 """
 import datetime as dt
@@ -407,38 +411,80 @@ def splice_or_flag(old: pd.DataFrame, sub: pd.DataFrame, tol: float = STEP_TOL):
     return merged, None
 
 
+def _last_bar(data: dict, sym: str):
+    """'YYYY-MM-DD' of sym's newest bar in `data`; None when it has none."""
+    df = data.get(sym)
+    return str(df.index.max().date()) if df is not None and len(df) else None
+
+
+# The names the close check reads one by one (not as a share): SPY and V19's cache-priced ETFs.
+CLOSE_NAMES = ("SPY",) + tuple(BC.CACHE_US_ETFS)
+
+
+def refetch_close_laggards(data: dict, required: str, start: str, end: str, updated: set) -> dict:
+    """One more try, one ticker per Yahoo request, for each CLOSE_NAMES ticker in the cache
+    whose newest bar is before `required`; what comes back is spliced exactly as the batch is
+    (splice_or_flag). A batch answer can lack one name's newest bar while the others have
+    theirs, and a red 22:40 UTC build costs that night's V19 rebalance: the hourly retry
+    first runs at 00:25 UTC, after the 23:35 trading run. Changes `data` and `updated` in
+    place. Returns {ticker: its newest bar after the try, or why nothing was merged};
+    {} when none lags. A name absent from the cache is left to us_close_check ("missing")."""
+    lagging = [s for s in CLOSE_NAMES if s in data and (_last_bar(data, s) or "") < required]
+    if not lagging:
+        return {}
+    print(f"[live-cache] {', '.join(lagging)} short of the {required} close; "
+          f"asking Yahoo once more, one ticker at a time", flush=True)
+    again = Y.fetch_recent(lagging, start, end, batch=1)
+    out = {}
+    for tk in lagging:
+        sub = again.get(tk)
+        if sub is None or sub.empty:
+            out[tk] = f"no answer; still {_last_bar(data, tk)}"
+            continue
+        merged, why = splice_or_flag(data[tk], sub)
+        if merged is None:
+            out[tk] = f"not merged ({why}); still {_last_bar(data, tk)}"
+            continue
+        data[tk] = merged
+        updated.add(tk)
+        out[tk] = _last_bar(data, tk)
+    return out
+
+
 def us_close_check(data: dict, required: str, answered) -> dict:
     """Do the refreshed prices reach `required`, the last settled US close
     (book_checks.settled_us_close: the weekday rule, NYSE holidays stepped over)? SPY's newest
-    bar must, and so must MIN_US_AT_CLOSE of the US stocks Yahoo answered for tonight
-    (`answered`: the tickers update_all refreshed). Counting a ticker as "updated" is not
+    bar must, so must MIN_US_AT_CLOSE of the US stocks Yahoo answered for tonight
+    (`answered`: the tickers update_all refreshed), and so must each of the seven
+    cache-priced V19 ETFs (book_checks.CACHE_US_ETFS; market_of classes them "ETF"/"BOND", so
+    the stock share never counted them). Counting a ticker as "updated" is not
     enough: the fetch window overlaps the cache by 7 days, so a ticker whose newest bar did not
     move still counts (16 Dec 2026, 13:02 UTC: 987/987 "updated", newest bar 14 Dec, and a
     green job published a 14 Dec book). A US name Yahoo did not answer for at all (delisted,
     renamed or bought out in the frozen list) is left to the coverage rule (MIN_COVERAGE of
     every ticker): counted here too, a couple of dozen dead names would fail every night
-    (review M1). Returns {"required", "spy_last", "us_stocks" (answered for), "us_at_close",
-    "us_not_answered", "problems"}."""
+    (review M1). The ETFs are always checked: one absent from the cache is "missing".
+    Returns {"required", "spy_last", "us_stocks" (answered for), "us_at_close",
+    "us_not_answered", "cache_etf_last" ({ETF: newest bar or None}), "problems"}."""
     answered = set(answered)
-    spy = data.get("SPY")
-    spy_last = str(spy.index.max().date()) if spy is not None and len(spy) else None
+    spy_last = _last_bar(data, "SPY")
     us = {t: df for t, df in data.items() if market_of(t) == "US" and df is not None and len(df)}
     us_last = {t: str(df.index.max().date()) for t, df in us.items() if t in answered}
-    etf_last = {
-        sym: (str(data[sym].index.max().date()) if sym in data and data[sym] is not None and len(data[sym]) else None)
-        for sym in BC.CACHE_US_ETFS
-    } if any(sym in data for sym in BC.CACHE_US_ETFS) else None
+    etf_last = {sym: _last_bar(data, sym) for sym in BC.CACHE_US_ETFS}
     return {"required": required, "spy_last": spy_last, "us_stocks": len(us_last),
             "us_at_close": sum(1 for d in us_last.values() if d >= required),
             "us_not_answered": len(us) - len(us_last),
+            "cache_etf_last": etf_last,
             "problems": BC.us_close_problems(required, spy_last, us_last, cache_etf_last=etf_last)}
 
 
 def update_all(batch_size: int = 80, force_fred: bool = True, now=None) -> dict:
     """Incrementally fetch latest bars for all cached tickers + FRED and rebuild aligned_panel.pkl.
     Fails closed: on any failed check nothing is written and report["ok"] is False - among
-    them, prices that do not reach the last settled US close (us_close_check). `now` (aware
-    UTC, default the clock at the start) fixes that close before anything is fetched."""
+    them, prices that do not reach the last settled US close (us_close_check: SPY, the US
+    stocks' share, each cache-priced V19 ETF). SPY or such an ETF short of the close is first
+    asked for once more on its own (refetch_close_laggards; report["close_refetch"]). `now`
+    (aware UTC, default the clock at the start) fixes that close before anything is fetched."""
     t0 = time.time()
     us_required = BC.settled_us_close(now or dt.datetime.now(dt.timezone.utc))
     with open(CACHE_PKL, "rb") as f:
@@ -477,6 +523,8 @@ def update_all(batch_size: int = 80, force_fred: bool = True, now=None) -> dict:
             else:
                 redownload_failed[tk] = flagged[tk]   # keeps its old rows, counts as not updated
 
+    close_refetch = refetch_close_laggards(data, us_required, fetch_start, today_str, updated)
+
     fred_status = update_fred_cache() if force_fred else {}
     problems = []
     coverage = len(updated) / max(1, len(tickers))
@@ -501,6 +549,7 @@ def update_all(batch_size: int = 80, force_fred: bool = True, now=None) -> dict:
         "not_updated": sorted(set(tickers) - updated),
         "redownloaded_full_history": redownloaded,
         "redownload_failed": redownload_failed,
+        "close_refetch": close_refetch,
         "fred": fred_status,
         "old_max": str(spy_max.date()), "new_max": str(new_spy_max.date()),
         "us_close": {k: v for k, v in us_close.items() if k != "problems"},
@@ -520,6 +569,9 @@ def update_all(batch_size: int = 80, force_fred: bool = True, now=None) -> dict:
     print(f"[live-cache] last settled US close {us_close['required']}: SPY {us_close['spy_last']}, "
           f"{us_close['us_at_close']}/{us_close['us_stocks']} US stocks Yahoo answered for have its bar "
           f"({us_close['us_not_answered']} not answered: the coverage rule's)", flush=True)
+    etfs = ", ".join("%s %s" % kv for kv in us_close["cache_etf_last"].items())
+    print(f"[live-cache] cache-priced V19 ETFs' newest bars: {etfs}"
+          + (f" | asked again: {close_refetch}" if close_refetch else ""), flush=True)
     for p in problems:
         print(f"[live-cache] FAIL: {p}", file=sys.stderr, flush=True)
     return report

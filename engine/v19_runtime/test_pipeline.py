@@ -1180,13 +1180,20 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         c = 100.0 + np.arange(len(idx), dtype=float)
         return pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=idx)
 
-    def _run(self, cached_to, fresh_to, now, silent=(), fresh_of=None):
-        """silent: names Yahoo does not answer for; fresh_of: {name: its own fresh end}."""
+    def _run(self, cached_to, fresh_to, now, silent=(), fresh_of=None, again_of=None, again_silent=None,
+             calls=None):
+        """silent: names Yahoo does not answer for; fresh_of: {name: its own fresh end}. The
+        batch is the first fetch_recent call; later calls (the one-ticker second try) answer
+        with again_of over fresh_of, and again_silent (default: silent). calls gets
+        (tickers, batch) for every call."""
         import pickle
         U = self.U
         names = list(U.REQUIRED_SYMBOLS) + [f"ZZ{i:02d}" for i in range(40)] + ["7203.T"]
         cached = {t: self._frame(cached_to) for t in names}
         fresh_of = fresh_of or {}
+        again_of = dict(fresh_of, **(again_of or {}))
+        again_silent = silent if again_silent is None else again_silent
+        calls = [] if calls is None else calls
         with tempfile.TemporaryDirectory() as td:
             saved = (U.CACHE_PKL, U.FAST_PKL, U.REPORT_JSON, U.Y.fetch_recent, U.rebuild_aligned_panel)
             rebuilt = []
@@ -1198,8 +1205,11 @@ class RefreshReachesTheUsClose(unittest.TestCase):
                 before = U.CACHE_PKL.read_bytes()
 
                 def fetch_recent(tickers, start, end, batch=80):       # the overlap window, as Yahoo sends it
-                    return {t: self._frame(fresh_of.get(t, fresh_to)).loc[start:] for t in tickers
-                            if t not in silent}
+                    first = not calls
+                    calls.append((list(tickers), batch))
+                    ends, quiet = (fresh_of, silent) if first else (again_of, again_silent)
+                    return {t: self._frame(ends.get(t, fresh_to)).loc[start:] for t in tickers
+                            if t not in quiet}
                 U.Y.fetch_recent = fetch_recent
                 U.rebuild_aligned_panel = lambda data: rebuilt.append(len(data))
                 rep = U.update_all(force_fred=False, now=now)
@@ -1208,23 +1218,105 @@ class RefreshReachesTheUsClose(unittest.TestCase):
                 U.CACHE_PKL, U.FAST_PKL, U.REPORT_JSON, U.Y.fetch_recent, U.rebuild_aligned_panel = saved
 
     def test_the_16_dec_1302_shape_fails_and_writes_nothing(self):
-        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-14", U16_1302)
+        calls = []
+        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-14", U16_1302, calls=calls)
         self.assertEqual((rep["updated"], rep["total"], rep["coverage_pct"]), (rep["total"], rep["total"], 100.0))
         self.assertFalse(rep["ok"])
         self.assertTrue(any("SPY's newest bar is 2026-12-14" in p for p in rep["problems"]), rep["problems"])
         self.assertTrue(any("only 0 of the 40 US stocks Yahoo answered for" in p for p in rep["problems"]),
                         rep["problems"])
         self.assertEqual(rep["us_close"], {"required": "2026-12-15", "spy_last": "2026-12-14",
-                                           "us_stocks": 40, "us_at_close": 0, "us_not_answered": 0})
+                                           "us_stocks": 40, "us_at_close": 0, "us_not_answered": 0,
+                                           "cache_etf_last": {s: "2026-12-14" for s in BC.CACHE_US_ETFS}})
+        # SPY and the seven ETFs were asked for once more, one at a time, and are still short
+        self.assertEqual(calls[1:], [(list(self.U.CLOSE_NAMES), 1)])
+        self.assertEqual(rep["close_refetch"], {s: "2026-12-14" for s in self.U.CLOSE_NAMES})
         self.assertTrue(unchanged)
         self.assertEqual(rebuilt, [])
 
     def test_prices_that_reach_the_close_pass(self):
-        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302)
+        calls = []
+        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302, calls=calls)
         self.assertTrue(rep["ok"], rep["problems"])
         self.assertEqual(rep["us_close"]["us_at_close"], 40)
+        self.assertEqual(rep["us_close"]["cache_etf_last"], {s: "2026-12-15" for s in BC.CACHE_US_ETFS})
+        self.assertEqual((len(calls), rep["close_refetch"]), (1, {}))        # nothing asked for twice
         self.assertFalse(unchanged)
         self.assertEqual(len(rebuilt), 1)
+
+    def test_an_etf_or_spy_short_in_the_batch_is_asked_for_again(self):
+        """Review of patch 04: one name the batch answered for without its newest bar (or left
+        out) costs the night's V19 rebalance if the 22:40 build fails on it - the hourly retry
+        first runs at 00:25 UTC, after the 23:35 trading run. One request for that name alone
+        comes first; when it brings the close, the build goes on."""
+        for short in ("SHY", "TLT", "SPY"):
+            with self.subTest(short=short):
+                calls = []
+                rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302, calls=calls,
+                                                    fresh_of={short: "2026-12-14"},
+                                                    again_of={short: "2026-12-15"})
+                self.assertTrue(rep["ok"], rep["problems"])
+                self.assertEqual(calls[1:], [([short], 1)])
+                self.assertEqual(rep["close_refetch"], {short: "2026-12-15"})
+                self.assertEqual(rep["us_close"]["cache_etf_last"], {s: "2026-12-15" for s in BC.CACHE_US_ETFS})
+                self.assertEqual(rep["us_close"]["spy_last"], "2026-12-15")
+                self.assertFalse(unchanged)
+                self.assertEqual(len(rebuilt), 1)
+        # left out of the batch altogether, answered on its own: refreshed, and counted so
+        rep, unchanged, _ = self._run("2026-12-14", "2026-12-15", U16_1302, silent=("SHY",), again_silent=())
+        self.assertTrue(rep["ok"], rep["problems"])
+        self.assertNotIn("SHY", rep["not_updated"])
+        self.assertEqual(rep["close_refetch"], {"SHY": "2026-12-15"})
+        self.assertFalse(unchanged)
+
+    def test_an_etf_still_short_fails_and_names_it(self):
+        calls = []
+        rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302, calls=calls,
+                                            fresh_of={"TLT": "2026-12-14", "SHY": "2026-12-14"})
+        self.assertFalse(rep["ok"])
+        self.assertEqual(rep["problems"], [
+            "cache-priced V19 ETF TLT ends 2026-12-14, before US close 2026-12-15",
+            "cache-priced V19 ETF SHY ends 2026-12-14, before US close 2026-12-15"])
+        self.assertEqual(calls[1:], [(["TLT", "SHY"], 1)])                   # asked once, not more
+        self.assertEqual(rep["close_refetch"], {"TLT": "2026-12-14", "SHY": "2026-12-14"})
+        self.assertEqual(rep["us_close"]["cache_etf_last"],
+                         dict({s: "2026-12-15" for s in BC.CACHE_US_ETFS}, TLT="2026-12-14", SHY="2026-12-14"))
+        self.assertTrue(unchanged)
+        self.assertEqual(rebuilt, [])
+        # no answer for SHY on either try: the required-ticker rule and the close check both say so
+        rep, unchanged, _ = self._run("2026-12-14", "2026-12-15", U16_1302, silent=("SHY",))
+        self.assertFalse(rep["ok"])
+        self.assertIn("required tickers not refreshed: ['SHY']", rep["problems"])
+        self.assertIn("cache-priced V19 ETF SHY ends 2026-12-14, before US close 2026-12-15", rep["problems"])
+        self.assertEqual(rep["close_refetch"], {"SHY": "no answer; still 2026-12-14"})
+        self.assertTrue(unchanged)
+
+    def test_an_etf_missing_from_the_cache_is_reported_not_skipped(self):
+        """The patch skipped the ETF check when none of the seven was in the cache. Now each
+        absent one is 'missing' (REQUIRED_SYMBOLS fails such a refresh as well)."""
+        data = {t: self._frame("2026-12-15") for t in ("SPY", "ZZ01", "ZZ02")}
+        chk = self.U.us_close_check(data, "2026-12-15", answered=set(data))
+        self.assertEqual(chk["cache_etf_last"], {s: None for s in BC.CACHE_US_ETFS})
+        self.assertEqual(chk["problems"], [f"cache-priced V19 ETF {s} ends missing, before US close 2026-12-15"
+                                           for s in BC.CACHE_US_ETFS])
+        data["GLD"] = self._frame("2026-12-15")                              # one present: the rest still missing
+        self.assertEqual(len(self.U.us_close_check(data, "2026-12-15", answered=set(data))["problems"]), 6)
+        # and the refresh's second try never asks for a name the cache does not have
+        saved = self.U.Y.fetch_recent
+        try:
+            self.U.Y.fetch_recent = lambda *a, **k: self.fail(f"asked Yahoo for {a[0]}")
+            self.assertEqual(self.U.refetch_close_laggards(data, "2026-12-15", "2026-12-08", "2026-12-19", set()), {})
+        finally:
+            self.U.Y.fetch_recent = saved
+
+    def test_the_seven_are_v19s_cache_priced_etfs(self):
+        """CACHE_US_ETFS = V19's ETF universe minus the four real CSVs checked by file, and all of
+        them are REQUIRED_SYMBOLS (a refresh without one fails anyway)."""
+        import v19_live_engine as V19
+        self.assertEqual(sorted(BC.CACHE_US_ETFS),
+                         sorted(set(V19.ALL_ETFS_V19) - set(BC.US_CLOSE_ETF_STEMS)))
+        self.assertTrue(set(BC.CACHE_US_ETFS) <= set(self.U.REQUIRED_SYMBOLS))
+        self.assertEqual(self.U.CLOSE_NAMES, ("SPY",) + tuple(BC.CACHE_US_ETFS))
 
     def test_names_yahoo_does_not_answer_for_are_the_coverage_rules(self):
         """Review M1: delisted or bought-out names in the frozen list come back empty every
@@ -1235,7 +1327,8 @@ class RefreshReachesTheUsClose(unittest.TestCase):
         rep, unchanged, rebuilt = self._run("2026-12-14", "2026-12-15", U16_1302, silent=dead)
         self.assertTrue(rep["ok"], rep["problems"])
         self.assertEqual(rep["us_close"], {"required": "2026-12-15", "spy_last": "2026-12-15",
-                                           "us_stocks": 37, "us_at_close": 37, "us_not_answered": 3})
+                                           "us_stocks": 37, "us_at_close": 37, "us_not_answered": 3,
+                                           "cache_etf_last": {s: "2026-12-15" for s in BC.CACHE_US_ETFS}})
         self.assertEqual(sorted(set(rep["not_updated"]) & set(dead)), list(dead))
         self.assertFalse(unchanged)
         # ... while names that DID answer but stop short still count: 35 of 37 is 94.6%

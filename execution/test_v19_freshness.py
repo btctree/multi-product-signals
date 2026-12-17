@@ -34,6 +34,13 @@ def main():
     etf_stale["TLT"] = "2026-12-16"
     assert BC.us_close_problems("2026-12-16", "2026-12-16", us_ok, cache_etf_last=etf_stale) == []
 
+    # 1b. One absent from the dict, or None, is "missing" - never skipped
+    del etf_stale["SHY"]
+    etf_stale["GLD"] = None
+    probs = BC.us_close_problems("2026-12-16", "2026-12-16", us_ok, cache_etf_last=etf_stale)
+    assert probs == ["cache-priced V19 ETF GLD ends missing, before US close 2026-12-16",
+                     "cache-priced V19 ETF SHY ends missing, before US close 2026-12-16"], probs
+
     # 2. JWT tokens redacted even outside Authorization headers
     jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV"
     cleaned = RM.clean_text(f"err payload {jwt} end")

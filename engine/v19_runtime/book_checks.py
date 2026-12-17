@@ -72,7 +72,10 @@ def last_finished_close(now: dt.datetime) -> str:
 # job went green with a 14 Dec book although the 15 Dec close had settled.
 MIN_US_AT_CLOSE = 0.95           # share of the US stocks Yahoo answered for that must have the close's bar
 US_CLOSE_ETF_STEMS = ("TBF", "USDU", "PDBC", "BIL")   # the real ETF CSVs priced on the US close
-CACHE_US_ETFS = ("GLD", "SLV", "TLT", "QQQ", "SMH", "XLK", "SHY")  # cache-priced V19 ETFs (must each reach US close)
+# V19's other ETFs, priced from the Yahoo cache (ALL_ETFS_V19 minus the four CSVs above).
+# market_of() classes them "ETF"/"BOND", so the US-stock share never counted them: each must
+# reach the close on its own (Antigravity patch 04, 17 Dec 2026).
+CACHE_US_ETFS = ("GLD", "SLV", "TLT", "QQQ", "SMH", "XLK", "SHY")
 _NYSE = {}
 
 
@@ -99,10 +102,14 @@ def settled_us_close(now: dt.datetime) -> str:
 def us_close_problems(required: str, spy_last, us_last: dict, cache_etf_last: dict | None = None) -> list:
     """Why the refreshed prices do not reach the US close `required` (empty list = they do).
     spy_last: SPY's newest bar date ('YYYY-MM-DD' or None); us_last: {US stock: its newest
-    bar date} for every US stock Yahoo answered for tonight. Both must reach the close: SPY,
-    and at least MIN_US_AT_CLOSE of those stocks (a name or two can stop trading; most
-    cannot). A name Yahoo did not answer for (delisted or bought out in the frozen list) is
-    not in us_last: the refresh's coverage rule counts it (review M1, 16 Dec 2026)."""
+    bar date} for every US stock Yahoo answered for tonight; cache_etf_last: {ETF: its newest
+    bar date or None} for the CACHE_US_ETFS. All must reach the close: SPY, at least
+    MIN_US_AT_CLOSE of those stocks (a name or two can stop trading; most cannot), and EACH
+    of the seven cache-priced ETFs - one absent from the dict, or None, is reported as
+    "missing". A name Yahoo did not answer for (delisted or bought out in the frozen list) is
+    not in us_last: the refresh's coverage rule counts it (review M1, 16 Dec 2026).
+    cache_etf_last=None skips the ETF part; update_live_cache.us_close_check always passes
+    the dict, so the nightly refresh never skips it."""
     bad = []
     if not spy_last or str(spy_last)[:10] < required:
         bad.append(f"SPY's newest bar is {spy_last or 'missing'}, older than the last settled US "
