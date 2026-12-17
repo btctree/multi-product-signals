@@ -211,3 +211,5 @@
 {"id": "a-175d6555787cc913", "time": "2026-12-16 23:36 UTC", "action": "BUY", "qty": 263, "symbol": "TBF", "limit": 25.63, "ccy": "USD", "reason": "V19 entry: catch up to V19's book", "status": "sent", "error": ""}
 {"id": "a-6ff94b074eddb58b", "time": "2026-12-16 23:36 UTC", "action": "FX BUY", "qty": 1327, "symbol": "USD.JPY", "limit": "MKT", "ccy": "JPY", "reason": "JPY->USD", "status": "filled", "error": ""}
 {"id": "a-01d1d8a7d77738e0", "time": "2026-12-16 23:36 UTC", "action": "BUY", "qty": 163, "symbol": "USDU", "limit": 27.95, "ccy": "USD", "reason": "V19 entry: catch up to V19's book - cut for cash to 211 of 268", "status": "sent", "error": ""}
+{"id": "a-986d8a537af848aa", "time": "2026-12-17 23:35 UTC", "action": "BUY", "qty": 259, "symbol": "TBF", "limit": 25.96, "ccy": "USD", "reason": "V19 entry: catch up to V19's book", "status": "sent", "error": ""}
+{"id": "a-a268ad1dd3b22b6e", "time": "2026-12-17 23:35 UTC", "action": "BUY", "qty": 271, "symbol": "USDU", "limit": 28.42, "ccy": "USD", "reason": "V19 entry: catch up to V19's book", "status": "sent", "error": ""}
