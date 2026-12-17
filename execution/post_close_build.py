@@ -80,6 +80,7 @@ REL = "data/post_close_build.json"
 BRANCH = gitpush.BRANCH
 REASON = "post-close signals build"
 LOCK_NAME = "mps-post-close.lock"                  # inside the checkout's .git
+REQUEST_LOCK_WAIT_S = 120    # seconds the 22:40 request waits for the hourly retry's lock
 # Strings GitHub reads in a commit message as "do not run push workflows".
 # None may appear in ours - the whole point of the commit is to start a build.
 SKIP_TOKENS = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]",
@@ -297,7 +298,9 @@ def main(argv=None, now=None, repo=None):
         lock = gitdir / LOCK_NAME if gitdir.is_dir() else None
         if lock is None:
             return request_build(repo, now, dry="--dry" in argv)
-        with runlock.hold("post_close_build", wait_s=0, path=str(lock)) as got:
+        # wait a little for the hourly retry (it shares this lock); a request
+        # already on origin is then seen and nothing is pushed twice
+        with runlock.hold("post_close_build", wait_s=REQUEST_LOCK_WAIT_S, path=str(lock)) as got:
             if not got:
                 log("another post_close_build is running - this one does nothing")
                 return 0

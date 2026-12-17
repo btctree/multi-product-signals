@@ -519,8 +519,20 @@ def t6_never_raises():
     lines = []
     with runlock.hold("test", wait_s=0, path=str(repo / ".git" / P.LOCK_NAME)) as got:
         assert got
-        assert Q.run_safely(repo, say=lines.append) == "skip"
+        assert Q.run_safely(repo, say=lines.append, now=at(2026, 12, 16, 0, 25)) == "skip"
     assert [l for l in lines if "a post-close request is running" in l], lines
+    # in the weekday hold the answer is "wait" WITHOUT touching the lock, so a
+    # slow 22:25 publish line can never block the 22:40 request
+    taken = []
+    real_hold = runlock.hold
+    try:
+        runlock.hold = lambda *a, **k: taken.append(a) or real_hold(*a, **k)
+        lines = []
+        assert Q.run_safely(repo, say=lines.append, now=at(2026, 12, 16, 22, 25)) == "wait"
+        assert Q.run_safely(repo, say=lines.append, now=at(2026, 12, 16, 21, 25)) == "wait"
+    finally:
+        runlock.hold = real_hold
+    assert taken == [], taken
     print("t6 run_safely never raises (git, logging) and skips while the 22:40 lock is held OK")
 
 

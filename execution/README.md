@@ -196,6 +196,14 @@ day's close as settled, so a retry whose runs start then would book it early
 for a close (counted per close, through the request file's history on
 `origin/main`, so a US holiday's 22:40 request does not start the count
 again) it stops and queues one Telegram alert (`alerts.enqueue`, once).
+In the hold the retry answers "wait" before it takes the shared lock, so a
+slow 22:25 publish line never blocks the 22:40 request; the 22:40 request
+itself waits up to `REQUEST_LOCK_WAIT_S` (120 s) for that lock.
+Known side effect, accepted: a retry push starts `daily.yml`, whose
+`signals` concurrency group cancels a run in progress - on a night with
+retries at 00:25/01:25 that can be the late-starting 00:20 daily universe
+refresh, which is then lost for that day (the next day's runs it again).
+V19 trading does not read it.
 It only ever commits that file, so the V19 job's one-book-per-close rule
 decides what is published; it never raises into the publish run. Log:
 `/root/publish.log` (`current:`, `wait:`, `retry:`, `exhausted:`). Tests:

@@ -394,9 +394,13 @@ def t10_real_git_origin_moved_and_the_lock():
     # another copy holds the lock: this one does nothing, exit 0
     origin, vm = world("lock")
     head0 = out(origin, "rev-parse", "main")
-    with runlock.hold("test", wait_s=0, path=str(vm / ".git" / P.LOCK_NAME)) as got:
-        assert got
-        rc, lines = run_main(vm, MON_2240)
+    old_wait, P.REQUEST_LOCK_WAIT_S = P.REQUEST_LOCK_WAIT_S, 0
+    try:
+        with runlock.hold("test", wait_s=0, path=str(vm / ".git" / P.LOCK_NAME)) as got:
+            assert got
+            rc, lines = run_main(vm, MON_2240)
+    finally:
+        P.REQUEST_LOCK_WAIT_S = old_wait
     assert rc == 0 and out(origin, "rev-parse", "main") == head0, lines
     assert [l for l in lines if "another post_close_build is running" in l], lines
     print("t10 real git: replayed over an operator's deploy; a held lock does nothing OK")

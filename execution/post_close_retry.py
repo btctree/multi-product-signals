@@ -357,6 +357,14 @@ def run_safely(repo, say=None, dry=False, now=None):
     say = say or log
     try:
         repo = Path(repo)
+        # In the hold (21:00-22:40 UTC, weekdays) the answer can only be "wait":
+        # given before the lock, so a slow 22:25 publish line never holds the
+        # lock the 22:40 request needs (review, 17 Dec 2026).
+        t = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        if in_hold(t):
+            say("post-close retry: wait (no retry 21:00-22:40 UTC on a weekday; "
+                "the 22:40 request is next)")
+            return "wait"
         gitdir = repo / ".git"
         if not gitdir.is_dir():
             return run(repo, now=now, dry=dry, say=say)
