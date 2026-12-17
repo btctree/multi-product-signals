@@ -1027,7 +1027,8 @@ def t12_stops_only_runs_and_the_newer_word(R):
     assert "constv19m=v19Managed(x._bp),v19s=v19m?v19StopOf(x._bp):null;" \
            "if(v19s!=null)x=Object.assign({},x,{stop:v19s});" \
            "conststop=(x.stop!=null&&isFinite(+x.stop)&&+x.stop>0)?+x.stop:null;" in flat
-    assert "if(v19m)meta.push('runbyV19:itscut-loss,notimelimit');" \
+    # (review 2026-12-16: no 60-day limit, but V19's own 180-day exit is named)
+    assert "if(v19m)meta.push('runbyV19:itscut-loss,no60-daylimit;V19sellsafter180tradingdays');" \
            "elseif(liveModel()==='V19'&&botLiveModel()==='V19')" \
            "meta.push('soldbyV19atitsnexteveningrunifV19doesnotholdit');" \
            "elseif(maxBars&&held!=null)meta.push(`held${held}ofmax${maxBars}tradingdays`);" in flat
