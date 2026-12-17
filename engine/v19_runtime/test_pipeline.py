@@ -1452,5 +1452,55 @@ class BuildRefusesAShortBook(unittest.TestCase):
         self.assertEqual((rc, wrote), (0, True))
 
 
+class AuditParityLabel(unittest.TestCase):
+    """audit_parity's status (Antigravity patch 04): "drift" with drift_reasons when the end NAV
+    is more than 10% from the audited run or the open tickers differ. A label only: the book
+    passes its checks the same either way. v19_run is replaced by a stub, so nothing runs."""
+
+    def _parity(self, end_mult, open_tickers=None):
+        import pandas as pd
+        import audit_parity as AP
+        A = AP.AUDITED
+        fake = types.ModuleType("v19_run")
+        fake.FROZEN_ETF_DIR = Path("frozen")
+        fake.load_market = lambda cal_end: (pd.bdate_range(A["first_bar"], cal_end), {}, {}, {})
+        fake.point_engine_at = lambda d: None
+        r = {"eq": pd.Series([A["end_hkd"], A["end_hkd"] * end_mult]),
+             "closed_trades": [None] * A["trades_n"],
+             "open_holdings": [{"tk": t} for t in (A["open_tickers"] if open_tickers is None else open_tickers)]}
+        fake.run_canonical = lambda *a: (r, {"cagr": A["cagr_pct"], "dd": A["max_dd_pct"]}, None)
+        saved = sys.modules.get("v19_run")
+        sys.modules["v19_run"] = fake
+        try:
+            return AP.run()
+        finally:
+            if saved is None:
+                sys.modules.pop("v19_run", None)
+            else:
+                sys.modules["v19_run"] = saved
+
+    def test_gap_and_tickers(self):
+        res = self._parity(1.05)                                           # 5%, same open tickers
+        self.assertEqual((res["status"], res["drift_reasons"], res["gap"]["end_pct"]), ("ok", [], 5.0))
+        self.assertEqual(self._parity(0.9001)["status"], "ok")             # -9.99%
+        res = self._parity(1.12)                                           # 12%
+        self.assertEqual(res["status"], "drift")
+        self.assertEqual(res["drift_reasons"], ["end NAV +12.00% from the audited run (more than 10%)"])
+        res = self._parity(0.7403)                                         # tonight's size, -25.97%
+        self.assertEqual(res["drift_reasons"], ["end NAV -25.97% from the audited run (more than 10%)"])
+        res = self._parity(1.05, ["4661.T", "BDX", "COP"])                 # 5%, other open tickers
+        self.assertEqual(res["status"], "drift")
+        self.assertEqual(res["drift_reasons"], ["open tickers differ from the audited run's"])
+        res = self._parity(0.7403, ["4661.T", "BDX", "COP"])               # both
+        self.assertEqual((res["status"], len(res["drift_reasons"])), ("drift", 2))
+
+    def test_the_label_never_blocks_or_changes_the_book(self):
+        """Nothing reads status: the book's checks pass a drift book exactly as an ok one."""
+        drift = self._parity(0.7403, ["4661.T", "BDX", "COP"])
+        for par in ({"status": "ok"}, drift, {"status": "error", "rc": 1, "detail": []}):
+            with self.subTest(status=par["status"]):
+                self.assertEqual(BC.validate_book(dict(copy.deepcopy(GOOD_BOOK), audit_parity=par)), [])
+
+
 if __name__ == "__main__":
     unittest.main()

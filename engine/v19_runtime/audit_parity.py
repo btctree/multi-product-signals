@@ -14,6 +14,14 @@ dividend, while Antigravity's was spliced together over months.
 It never fails on a gap - the book records it so the owner can see it. On Antigravity's
 own cache it must report a gap of exactly zero (that is how this script was checked).
 
+"status" (Antigravity patch 04, 17 Dec 2026) labels the gap: "drift" when the end NAV is
+more than DRIFT_END_PCT from the audited run's or the open tickers differ, with
+"drift_reasons" saying which; "ok" otherwise. It is a label only: it never fails the build,
+blocks or changes the book, and nothing reads it (book_checks checks only that the
+audit_parity block is there). A CI cache is downloaded fresh and lands about 26% below the
+audited end NAV with other open tickers (README, "A CI rebuild does not reproduce ..."),
+so expect "drift" every night; it is news only if it ever turns "ok" or the gap jumps.
+
     python audit_parity.py [--out parity.json]
 """
 from __future__ import annotations
@@ -40,6 +48,18 @@ AUDITED = {
     "cagr_pct": 28.06,
     "max_dd_pct": -13.91,
 }
+DRIFT_END_PCT = 10.0     # |end NAV gap| in % above which (or other open tickers) the label is "drift"
+
+
+def parity_status(gap: dict) -> tuple:
+    """("ok" | "drift", [why]) for a gap as run() builds it: drift when |end_pct| is above
+    DRIFT_END_PCT or the open tickers differ from the audited run's."""
+    why = []
+    if abs(gap["end_pct"]) > DRIFT_END_PCT:
+        why.append(f"end NAV {gap['end_pct']:+.2f}% from the audited run (more than {DRIFT_END_PCT:g}%)")
+    if not gap["same_open_tickers"]:
+        why.append("open tickers differ from the audited run's")
+    return ("drift" if why else "ok"), why
 
 
 def run() -> dict:
@@ -67,9 +87,9 @@ def run() -> dict:
                          == (AUDITED["first_bar"], AUDITED["as_of_bar"], AUDITED["bars"]),
     }
     exact = abs(gap["end_hkd"]) <= 1.0 and gap["trades_n"] == 0
-    status = "ok" if (abs(gap["end_pct"]) <= 10.0 and gap["same_open_tickers"]) else "drift"
-    return {"status": status, "reproduces_audit": exact, "audited": AUDITED, "this_cache": mine,
-            "gap": gap, "seconds": round(time.time() - t0, 1)}
+    status, drift_reasons = parity_status(gap)
+    return {"status": status, "drift_reasons": drift_reasons, "reproduces_audit": exact,
+            "audited": AUDITED, "this_cache": mine, "gap": gap, "seconds": round(time.time() - t0, 1)}
 
 
 def main() -> int:
@@ -83,7 +103,8 @@ def main() -> int:
     print(f"[parity] this cache: HK${res['this_cache']['end_hkd']:,.2f}, {res['this_cache']['trades_n']} trades"
           f" | audited HK${AUDITED['end_hkd']:,.2f}, {AUDITED['trades_n']} trades"
           f" | gap {res['gap']['end_pct']:+.3f}% / {res['gap']['trades_n']:+d} trades"
-          f" | reproduces audit: {res['reproduces_audit']}", flush=True)
+          f" | reproduces audit: {res['reproduces_audit']} | {res['status']}"
+          + (f" ({'; '.join(res['drift_reasons'])})" if res["drift_reasons"] else ""), flush=True)
     return 0
 
 
