@@ -1,15 +1,27 @@
-"""Tests for Patch 04: cache ETF freshness, parity drift status, JWT redaction."""
+#!/usr/bin/env python3
+"""From Antigravity's patch 04 (17 Dec 2026): the cache-priced V19 ETFs must reach the
+settled US close, and a bare JWT never reaches a published copy.
+
+Run from this directory:  python test_v19_freshness.py
+
+Was test_v19_fixes_04.py. It imported bot modules without testenv.isolate(), so
+run_all_tests.py failed it as "FAIL (/root default)". Nothing touches /root, the
+network or the repo's data/.
+"""
 import os
 import sys
 from pathlib import Path
 
 os.environ.setdefault("IB_BACKEND", "web")
+import testenv                                     # noqa: E402
+_TMP = testenv.isolate("mps-v19-fresh-")
+
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "execution"))
 sys.path.insert(0, str(ROOT / "engine" / "v19_runtime"))
 
-import book_checks as BC
-import records_mirror as RM
+import book_checks as BC                           # noqa: E402
+import records_mirror as RM                        # noqa: E402
+testenv.assert_isolated()
 
 
 def main():
