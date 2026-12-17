@@ -487,6 +487,65 @@ cannot leave the account locked.
   `data/bot_state.json` and warns (and messages Telegram) when it is more than
   3 h old — at least two missed publishes. While the VM is down, no stops and
   no exits run.
+- **An orders-ledger line that cannot be written is said** (2026-12-16). The
+  write in `ib_orders._record` used to fail without a word. Now every failed
+  line is logged (`!! orders ledger NOT written`) and ONE alert goes out per UTC
+  day (key `orders-ledger-unwritable-<date>`). The order is sent, or refused,
+  exactly as before (`test_records_mirror.py` t5).
+  **Limit: a full disk can silence the alert too.** The alert is a small file
+  in the outbox (`/root/alert_outbox`), on the same disk as the ledger. When the
+  ledger cannot be written because the disk is full, the alert file usually
+  cannot be written either, so no Telegram message comes. The log line is then
+  the only trace, and only if the log's own disk has room. The backstop is the
+  hourly CI check above: it runs outside the VM, and a disk too full for a
+  ledger line usually stops the publishes too, so after 3 h CI warns.
+
+## Public copies of the VM-only records (2026-12-16, owner's approval)
+
+Both publishers (`ib_bot.publish_state` and `publish_web.py`) call
+`execution/records_mirror.py` after they write `data/bot_state.json`, and commit
+what it writes in the same commit. Standard library only. It never raises, and
+it only ever READS the VM files.
+
+| File | What it is |
+|---|---|
+| `data/orders_ledger.jsonl` | Add-only, sanitized mirror of `/root/orders_ledger.jsonl` (`submit`, `submitted`, `declined` events). One `id` per source line, never written twice. |
+| `data/bot_internal_state.json` | Sanitized copy of `execution/state.json` (stops, high-water marks, entry dates, run memos), rewritten only when it changes. A record only: nothing reads it back. |
+| `data/activity_ledger.jsonl` | Add-only: every History row ever published. `bot_state.json` keeps only the last 100. The History tab reads this file, and uses bot_state's rows when it cannot be read. |
+
+**Sanitized** means that before anything is written, `records_mirror.sanitize`
+removes IBKR account ids (also glued to other text, as in `U<digits>_main`),
+tokens and `key=value` secrets (the label quoted or not, camelCase too, as in
+`'token': '...'` or `"accessToken": "..."`), `Authorization` headers, Telegram
+tokens (also inside the API URL), session ids, e-mail addresses, IP addresses
+(also at the end of a sentence), this machine's hostname and cloud-internal
+hostnames. `/root` is written as `~`. Any value under a key named like a secret
+(`token`, `password`, `session`, `account`, `host`, `ip`, `sessionToken`,
+`x-api-key` and so on) becomes `[removed]`. One exception: in a dict keyed by
+symbol (`map`, `pos`, `_phone_sold`, `_v19_pending`, `_v19_whatif`, the V19
+book's ETF `files`), a ticker-shaped key is a ticker, so a holding in IP
+(International Paper) is kept. A secret-named key inside it still loses its
+value.
+
+**Two publishers at once.** The hourly publish and a phone command can
+overlap. New ledger lines are appended, never by rewriting the file. On the VM
+each publisher takes an exclusive `flock` on the ledger, then reads it and
+appends. So neither can drop the other's lines, and no line is added twice. If
+the lock is still held after 20 s, the publisher appends anyway: nothing is
+lost, but one line may appear twice (readers keep the first). Before
+2026-12-17 the file was read and then replaced whole, so overlapping
+publishers could drop each other's new lines.
+
+**The activity seed.** The ledger starts with the 202 distinct rows found in
+the 4,910 versions of `data/bot_state.json` on `main`, from 2026-07-20 09:00 UTC
+to 2026-12-14 23:35 UTC. Two kinds of row are not recovered, because no
+published version ever held them:
+
+- orders from before the first publish (2026-07-20);
+- rows from a run whose publish was lost.
+
+The orders ledger and `state.json` were never in git. Their copies start with
+the first publish after this change.
 
 ## Known refinements (history)
 - **HK/JP board lots**: done. Japan uses 100-share lots, and Hong Kong uses

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="3e40406955ab">
+  <meta name="app-build" content="ecca171b6416">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -1664,6 +1664,63 @@ async function refreshFills(){
   try{ await loadFills(); } finally { FILLS_LOADING=false; }
   if(HISTMODE==='activity') renderHistory();
 }
+// ---- History: every order row ever published, not just the last 100 ----
+// bot_state.json keeps only its newest 100 activity rows. data/activity_ledger.jsonl
+// (execution/records_mirror.py, written by both VM publishers at every publish, from
+// 16 Dec 2026; seeded with every row any published bot_state ever held, back to
+// 20 Jul 2026) keeps every one, add-only, one id per row. History reads it, plus any
+// row of the live bot_state the ledger copy in hand does not hold yet - the two raw
+// files are cached apart, so they can be a publish apart. Matched on the fields the
+// ledger's ids are made from (actKey), counting repeats. When the ledger cannot be
+// read, History shows bot_state's rows exactly as before.
+const ACT_LEDGER_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/activity_ledger.jsonl';
+let ACT_LEDGER=null, ACT_LEDGER_STAMP=null, ACT_LEDGER_P=null, HIST_SHOW=40;
+function parseActLedger(text){
+  const seen=new Set(), out=[];
+  String(text||'').split(/\r?\n/).forEach(l=>{
+    if(!l.trim()) return;
+    let o=null; try{ o=JSON.parse(l); }catch(e){ return; }
+    if(!o||typeof o!=='object'||Array.isArray(o)) return;
+    if(o.id!=null){ const k=String(o.id); if(seen.has(k)) return; seen.add(k); }   // add-only: first wins
+    out.push(o);
+  });
+  return out;
+}
+// Once per bot publish (BOT.updated), like the Positions cards' day parts: a failed
+// fetch keeps what is in hand and waits for the next publish or a refresh, so a
+// render can never refetch-loop.
+function refreshActLedger(){
+  const stamp=String((BOT&&BOT.updated)||'');
+  if(ACT_LEDGER_P||ACT_LEDGER_STAMP===stamp) return ACT_LEDGER_P;
+  ACT_LEDGER_STAMP=stamp;
+  ACT_LEDGER_P=(async()=>{
+    let ok=false;
+    try{
+      const r=await fetch(ACT_LEDGER_URL+'?t='+Date.now());
+      if(r&&r.ok){
+        const got=parseActLedger(await r.text());
+        if(got.length){ ACT_LEDGER=got; ok=true; }
+      }
+    }catch(e){}
+    ACT_LEDGER_P=null;
+    if(ok&&HISTMODE==='activity'){ try{ renderHistory(); }catch(e){} }
+    return ok;
+  })();
+  return ACT_LEDGER_P;
+}
+const actKey=x=>['time','action','symbol','qty','limit','ccy','status']
+  .map(k=>x[k]==null?'':String(x[k])).join('|');
+// History's rows, oldest first: the ledger's, then the live rows it lacks; or bot_state's.
+function historyRows(){
+  const bot=(BOT&&Array.isArray(BOT.activity))?BOT.activity:[];
+  if(!Array.isArray(ACT_LEDGER)||!ACT_LEDGER.length) return bot.slice();
+  const have=new Map();
+  ACT_LEDGER.forEach(x=>{ const k=actKey(x); have.set(k,(have.get(k)||0)+1); });
+  const extra=bot.filter(x=>{ const k=actKey(x), c=have.get(k)||0;
+    if(c>0){ have.set(k,c-1); return false; } return true; });
+  return ACT_LEDGER.concat(extra);
+}
+function histMore(){ HIST_SHOW+=100; renderHistory(); }
 function reconcileFills(act){
   const out=new Map();
   if(!FILLS||!FILLS.length) return out;
@@ -1741,7 +1798,9 @@ function renderActivityMode(modeChips){
         <div class="nm">${x.entry_date} → ${x.exit_date} · ${x.hold_days}d · ${x.reason}</div></div>
         <div class="${cls}" style="font-weight:700">${x.ret_pct>0?'+':''}${x.ret_pct}%</div></div>`;
     }).join('')+`</div>` : `<div class="muted">Backtest history appears after the next daily update.</div>`;
-  const act=(BOT&&BOT.activity||[]).slice().reverse();
+  // every row ever published (the activity ledger), else bot_state's last 100
+  refreshActLedger();
+  const act=historyRows().reverse();
   if(FILLS===null) refreshFills();
   const RECON=reconcileFills(act);
   // IB's order-question payloads are HTML fragments and ib_bot stores the first
@@ -1784,7 +1843,7 @@ function renderActivityMode(modeChips){
   // Tap a trade row for its chart (owner's request, 2026-10-24): the holding
   // sheet while the shares are still held, the whole-trade sheet once sold.
   // Kill-switch notices and currency conversions are not trades.
-  ACT_TAP=merged.slice(0,40).map(({x,i})=>{
+  ACT_TAP=merged.slice(0,HIST_SHOW).map(({x,i})=>{
     if(x.hand) return {sym:x.symbol, ccy:x.ccy, side:x.action, d:String(x.time).slice(0,10)};
     if(x.action==='ADOPT'){
       // ib_bot writes the lot's entry day at the end of the reason: "... (2026-10-23)"
@@ -1803,7 +1862,7 @@ function renderActivityMode(modeChips){
   // sends it to the right edge whichever position it has in the markup
   const tapHint=n=>ACT_TAP[n]?'<span class="nm" style="order:1;flex:none;margin-left:8px;'
     +'white-space:nowrap;font-size:11px">Chart ›</span>':'';
-  const botHtml=merged.length? merged.slice(0,40).map(({x,i},n)=>{
+  const botHtml=merged.length? merged.slice(0,HIST_SHOW).map(({x,i},n)=>{
       if(x.hand) return handRow(x).replace('<div class="list-row">','<div'+tapAttr(n)+'>'+tapHint(n));
       const fx=(x.action||'').startsWith('FX'), buy=x.action==='BUY'||x.action==='ADOPT';
       // HALT and ADOPT are notices, not orders: no order type or limit to show
@@ -1831,6 +1890,9 @@ function renderActivityMode(modeChips){
         <div class="nm">${esc(x.time)} · ${note?'':(x.limit==='MKT'?'market order':'limit '+esc(x.limit))+' '}${esc(x.ccy||'')}${x.reason?` · ${esc(x.reason)}`:''}${bad&&x.error?`<br><span style="color:var(--red)">IB said: ${esc(x.error)}</span>`:''}</div></div></div>`;
     }).join('') : `<div class="muted" style="padding:8px 2px">No bot orders yet — they appear here
       automatically after each run (no manual recording needed).</div>`;
+  // older rows, a hundred at a time: the newest 40 open as they always have
+  const moreHtml=merged.length>HIST_SHOW?`<div style="text-align:center;margin:10px 0 4px">
+    <button class="btn-sm" onclick="histMore()">Show older orders (${merged.length-HIST_SHOW} more)</button></div>`:'';
   el.innerHTML=modeChips+`<div class="sec-h">🤖 Orders — the bot's, and ✋ any you placed yourself in IB</div>`+
     (BOT&&BOT.updated?`<div class="nm" style="margin:0 2px 8px">Last synced ${BOT.updated}. Orders are DAY orders, and each label is
      what IB said <b>at the moment of placing</b> — it is not updated afterwards.
@@ -1840,7 +1902,7 @@ function renderActivityMode(modeChips){
      Stock orders are then checked against IB's own fills: ✓ FILLED @ price means it traded, ◐ PART-FILLED means only some of it did. Older rows predate these labels and show <i>status not recorded</i>.
      ✋ YOU, IN IB = a stock trade you placed yourself directly in IB, taken from IB's own fills (recorded from 17 Sep 2026; currency conversions are not listed). ADOPT = one of those, handed to the bot at your request: from then on the bot manages its cut-loss and exits.
      <i>filter would have skipped</i> = a buy the market filter would have stopped, its home index being below its 100-day average. The filter is log only (since 26 Oct): the bot sent the order anyway.
-     <i>kill switch would have blocked</i> = a buy sent while the timed kill switch would have blocked new buys (8% below the peak on a day-end close, for 20 weekdays). It is log only too: the bot sent the order anyway.</div>`:'')+botHtml+
+     <i>kill switch would have blocked</i> = a buy sent while the timed kill switch would have blocked new buys (8% below the peak on a day-end close, for 20 weekdays). It is log only too: the bot sent the order anyway.</div>`:'')+botHtml+moreHtml+
     `<div class="sec-h" style="margin-top:18px">My recorded trades (this device)</div>`+mineHtml+
     `<div class="sec-h" style="margin-top:18px">Backtest trade history — validation, not live fills</div>
      <div class="nm" style="margin:0 2px 10px">The most recent trades the P1+SMA200 engine took in the
