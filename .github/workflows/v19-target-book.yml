@@ -37,11 +37,15 @@ name: V19 target book
 # A manual run at any hour books only up to the last settled close.
 # FRESH PRICES (owner, 16 Dec 2026): the build fails red, committing nothing, when the
 # refreshed prices stop short of the last settled US close - SPY, 95% of the US stocks Yahoo
-# answered for, the four US-priced ETF files, or the book itself before
-# book_checks.settled_us_close (the weekday rule with NYSE holidays stepped over,
-# engine/nyse_holidays.py), all read from the clock the build started on. That night the
-# 13:02 UTC run counted 987/987 tickers "updated" with SPY still at 14 Dec and went green
-# with a 14 Dec book. A red night is retried by the VM's next hourly push (above).
+# answered for, each of the seven cache-priced V19 ETFs (GLD SLV TLT QQQ SMH XLK SHY:
+# book_checks.CACHE_US_ETFS, since 17 Dec), the four US-priced ETF files, or the book itself
+# before book_checks.settled_us_close (the weekday rule with NYSE holidays stepped over,
+# engine/nyse_holidays.py), all read from the clock the build started on. SPY or one of the
+# seven ETFs short of the close is first asked for once more, one ticker per request, as
+# the VM's retry comes after the 23:35 trading run; the log's [live-cache] lines name what
+# still lagged. On 16 Dec the 13:02 UTC run counted 987/987 tickers "updated" with SPY
+# still at 14 Dec and went green with a 14 Dec book. A red night is retried by the VM's
+# next hourly push (above).
 # No hourly schedule here: GitHub started this job's 02:00 schedule ~11 h late and
 # daily.yml's hourly schedule 2-3 times a day that week, while every 22:40 push started a
 # run within seconds - the VM's hourly push is the reliable retry; 02:00 stays the backstop.
@@ -141,7 +145,8 @@ jobs:
           python cold_build_cache.py
 
       # Fails (and commits nothing) if: fewer than 95% of tickers refresh, SPY or 95% of
-      # the US stocks Yahoo answered for or the four US-priced ETF files or the book stop
+      # the US stocks Yahoo answered for or any of the seven cache-priced V19 ETFs (each
+      # asked for once more first) or the four US-priced ETF files or the book stop
       # short of the last settled US close (NYSE holidays excepted), a required
       # index/ETF/FX ticker is missing, CPI is missing a month the model already reads
       # (FRED first, then the BLS public API), any of the seven real ETF/FX CSVs V19 reads

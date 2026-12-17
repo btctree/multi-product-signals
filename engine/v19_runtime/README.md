@@ -77,11 +77,24 @@ a red job and a retry, never a stale book taken as current).
 |---|---|---|
 | SPY | `update_live_cache.us_close_check` | its newest bar is before the settled US close |
 | US stocks | same | fewer than 95% (`book_checks.MIN_US_AT_CLOSE`) of the US stocks Yahoo answered for tonight have that close's bar |
+| Cache-priced V19 ETFs (17 Dec) | same | any of GLD, SLV, TLT, QQQ, SMH, XLK, SHY (`book_checks.CACHE_US_ETFS`) ends before it, or is missing |
 | US-priced ETF files | `build_target_book.main` after `real_etfs.refresh` | TBF, USDU, PDBC or BIL ends before it |
 | The book | `build_target_book.main` (with `--refresh`) | `as_of_bar` is before it |
 
-Any of them: exit non-zero, nothing written, the job is red and nothing is committed. The
-original model's shadow job has the same rule (`engine/shadow_d3e1/run_shadow_curve.data_gates`:
+Any of them: exit non-zero, nothing written, the job is red and nothing is committed.
+
+The seven cache-priced ETFs (Antigravity patch 04, 17 Dec 2026) are V19's ETF universe
+minus the four real CSVs. `universe.market_of` classes them "ETF"/"BOND", so the US-stock
+share never counted them: one could end a day short and the book still went out. Each is
+checked on its own, like SPY. Before failing, SPY and any of the seven still short of the
+close are asked for once more, one ticker per Yahoo request
+(`update_live_cache.refetch_close_laggards`), because a batch answer can lack one name's
+newest bar and the hourly retry (below) first comes at 00:25 UTC, after the 23:35 trading
+run: a red 22:40 build costs that night's V19 rebalance. `refresh_report.json` records each
+ETF's newest bar (`us_close.cache_etf_last`) and what the second try brought
+(`close_refetch`); on a red night the job log's `[live-cache]` lines say the same.
+
+The original model's shadow job has the same rule (`engine/shadow_d3e1/run_shadow_curve.data_gates`:
 the newest US bar and 95% of the US names Yahoo answered for), replacing its old
 "newest US bar up to 4 days old".
 
@@ -92,7 +105,7 @@ dozen dead US names would fail the job every night, at half the dead names the c
 allows. Names that answer with rows that stop short (the 16 Dec 13:02 case) still count.
 
 **One clock per run** (review L5). `build_target_book.main` reads the clock once, when it
-starts, and every close it needs comes from that reading: the refresh's SPY and US-stock check
+starts, and every close it needs comes from that reading: the refresh's SPY, US-stock and ETF check
 (passed as `update_live_cache.py --now`), the ETF-file check, the panel cut in `build()` and
 the book check. A run that started before 22:00 UTC and reached its checks after it used to
 check the stocks for one close and book the next.
@@ -184,15 +197,20 @@ the reliable trigger; the 02:00 schedule stays as the backstop for a VM outage.
    - The book is refused if any of the seven ends more than **3 weekdays** before the newest
      stock bar.
    - **The last settled US close must be in** (16 Dec 2026): the refresh fails, writing
-     nothing, when SPY's newest bar or fewer than 95% of the US stocks Yahoo answered for reach
-     `book_checks.settled_us_close`; so does the build when the four US-priced ETF files
-     (TBF, USDU, PDBC, BIL) or the book's own `as_of_bar` stop short of it. See below.
+     nothing, when SPY's newest bar, 95% of the US stocks Yahoo answered for, or any of the
+     seven cache-priced V19 ETFs (GLD, SLV, TLT, QQQ, SMH, XLK, SHY; each asked for once more
+     first) do not reach `book_checks.settled_us_close`; so does the build when the four
+     US-priced ETF files (TBF, USDU, PDBC, BIL) or the book's own `as_of_bar` stop short of
+     it. See "Fresh prices and the hourly retry".
    - The panel is cut at the **last settled close** (`book_checks.last_finished_close`, the
      forward scoreboard's rule: the day's bars count from 22:00 UTC), so a manual run during
      US hours never books an intraday bar. At 02:00 UTC this cuts nothing.
    - `audit_parity.py` (separate process) re-runs V19 to 2026-12-11 on tonight's cache with
      the frozen audited ETF files and records the gap to the audited run in the book
-     (`audit_parity`). It never fails the build on the gap.
+     (`audit_parity`). It never fails the build on the gap. Its `status` reads "drift",
+     with `drift_reasons`, when the end NAV is more than 10% from the audited run's or the
+     open tickers differ: a label nothing reads (it never blocks or changes the book), and a
+     CI cache reads "drift" every night (about -26% on 16 Dec, other open tickers).
    - V19 itself runs exactly as the audit pack calls it (`v19_run.run_canonical_full`),
      then once more one session further for the next open (`next_open.py`, below).
    - The forward log gets one row per new trading date from 2026-12-16 (see below).
@@ -335,7 +353,8 @@ The cache defaults to `./cache` (~400 MB, never committed).
 currency (`cash_by_ccy` is **settled** cash only; `cash_hkd_equiv` also counts unsettled
 sale proceeds), the engine's guard values, the number of closed trades, `inputs` (cache
 provenance, tonight's refresh coverage, the last date of each ETF/FX file) and
-`audit_parity` (this cache vs the audited run: end NAV, trades, open tickers, gap). The
+`audit_parity` (this cache vs the audited run: end NAV, trades, open tickers, gap, and the
+"ok"/"drift" label with `drift_reasons`). The
 guard `max_non_cash_etf_realized_wt` (the highest single-ETF weight over the whole path)
 must stay <= 0.40, as on main: the audit pack's 0.35 was asserted on the audited path only
 (0.330), and a different valid path (cold build: 0.333) can drift further above the 30%
