@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-16 23:36 UTC",
- "netliq": 200515,
+ "updated": "2026-12-17 00:25 UTC",
+ "netliq": 200471,
  "base_ccy": "HKD",
  "cash": {
   "HKD": -13,
-  "JPY": 13255,
+  "JPY": 345889,
   "EUR": 1284,
   "USD": 11392
  },
@@ -38,15 +38,6 @@
    "ccy": "USD",
    "entry": 148.85,
    "stop": 138.7410935
-  },
-  {
-   "symbol": "9843.T",
-   "ib_symbol": "9843",
-   "qty": 100.0,
-   "avg_cost": 3472.776,
-   "ccy": "JPY",
-   "entry": 3452.0,
-   "stop": 3075.409
   },
   {
    "symbol": "TMO",
