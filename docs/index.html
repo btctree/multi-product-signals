@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="a1d890870161">
+  <meta name="app-build" content="cca6f768d996">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -5424,15 +5424,20 @@ boot();
 // tabs read real broker state and are untouched.
 //
 // Per model, two files, each read raw with a cache-buster as the target book is:
-//   a backtest curve (model_curve/1): the whole backtest, re-run in full every night from the
-//     same first day (May 2015) and the same HK$200,000, on TODAY's stock list, which neither
-//     model could have achieved. Its past can move from night to night (V19 re-runs on
-//     re-adjusted prices). It draws the Backtest view only.
+//   a backtest curve (model_curve/1): the backtest from the same first day (May 2015) and the
+//     same HK$200,000, on TODAY's stock list, which neither model could have achieved. It draws
+//     the Backtest view and the year-by-year table.
+//       V19's is FIXED (owner, 18 Dec 2026: "only update new data"): a file written once - the
+//       audited run to 11 Dec 2026 and two more days - and growFixed adds each logged day to it.
+//       data/v19_curve.json, the nightly full re-run, is not drawn: Yahoo rewrites a share's old
+//       prices after every dividend, and V19 replayed on them trades differently for years (its
+//       2025 read +38.7% one night and +29.8% the next). That re-run still picks V19's holdings.
+//       The original model's is re-run nightly, on stored as-traded prices, so its past holds.
 //   a forward log (forward_log/1): add-only. Each night appends the day return its run reports
 //     for every new date on or after FORWARD_START, and a logged row is never changed (the
 //     commit check refuses it). The Forward view is 100 x the product of (1 + ret) from these
 //     rows, never from the curve, so a re-run cannot rewrite it.
-//   V19-Cap30-Live:  data/v19_curve.json, data/v19_forward_log.json
+//   V19-Cap30-Live:  data/v19_fixed_curve.json, data/v19_forward_log.json
 //   Original model:  data/d3e1_shadow_curve.json, data/d3e1_forward_log.json
 //                    (D3+E1 with tie-break A, the rules the bot trades, on this repo's
 //                     live-faithful simulator)
@@ -5440,7 +5445,7 @@ const V19_RAW='https://raw.githubusercontent.com/btctree/multi-product-signals/m
 const V19_BOOK_URL=V19_RAW+'v19_target_book.json';
 const MODEL_CURVES=[
   {key:'v19', must:'V19', label:'V19-Cap30-Live', short:'V19', color:'#338ced',
-   file:'v19_curve.json', logFile:'v19_forward_log.json'},
+   file:'v19_fixed_curve.json', logFile:'v19_forward_log.json', fixed:true},
   {key:'d3e1', must:'D3+E1', label:'Original model (D3+E1, tie-break A)', short:'Original model',
    color:'#a3e635', file:'d3e1_shadow_curve.json', logFile:'d3e1_forward_log.json', calm:true},
   // the owner's "multi-product with market cap" (16 Dec 2026): the same with the 100-day market filter
@@ -5478,6 +5483,7 @@ const mSwatch=c=>'<span style="display:inline-block;width:12px;height:3px;border
 const mIsDay=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&isFinite(Date.parse(d+'T00:00:00Z'));
 // Whole days since a bar date, so "7 days old" is never shown for 6.4 days.
 const mAgeDays=(d,now)=>mIsDay(d)?Math.floor((now-Date.parse(d+'T00:00:00Z'))/864e5):Infinity;
+const V19_FIXED_NOTE='V19’s past is fixed at its audited run of 11 Dec 2026; each night only adds a day.';
 const TODAYS_LIST_NOTE='Backtest on today’s stock list: inflated, and not something either model could have achieved.';
 
 // One raw data file: {kind:'ok', j}, or what went wrong, in words the cards can use apart:
@@ -5557,6 +5563,15 @@ async function fetchForwardLog(m){
   if(bad) return Object.assign({},m,{state:'malformed',rows:[],why:bad});
   const rows=f.j.rows;
   return Object.assign({},m,{state:'ok',j:f.j,rows,last:rows.length?rows[rows.length-1].date:null});
+}
+// A fixed curve (V19) grows by its own log: value x (1 + ret) for every logged day after the
+// file's last one. Without a readable log it simply ends where the file does, and judgeCurves
+// calls it stale once that is too old.
+function growFixed(c,l){
+  if(!c.fixed||c.state!=='ok'||!l||l.state!=='ok') return c;
+  const s=c.s.slice(); let d=s[s.length-1][0], v=s[s.length-1][1], at=c.c.generated_utc;
+  for(const r of l.rows) if(r.date>d){ d=r.date; v*=1+r.ret; s.push([d,v]); at=r.logged_utc||at; }
+  return Object.assign({},c,{s,end:d,c:Object.assign({},c.c,{generated_utc:at})});
 }
 // Weekdays after a, up to and including b; 0 when b is not later.
 function weekdaysAfter(a,b){
@@ -5710,7 +5725,7 @@ async function loadModel(){
       ...MODEL_CURVES.map(fetchModelCurve),...MODEL_CURVES.map(fetchForwardLog)]);
     const n=MODEL_CURVES.length, bf=got[0];
     V19BF=bf; V19B=(bf.kind==='ok'&&bf.j&&typeof bf.j==='object'&&!Array.isArray(bf.j))?bf.j:null;
-    MCURVES=judgeCurves(got.slice(1,1+n),V19B,Date.now());
+    MCURVES=judgeCurves(got.slice(1,1+n).map((c,i)=>growFixed(c,got[1+n+i])),V19B,Date.now());
     MLOGS=judgeLogs(got.slice(1+n),MCURVES,Date.now());
     // nothing usable came back: leave V19LOADED false, so the next visit (or Retry) fetches again
     V19LOADED=!!V19B||mDrawn(MCURVES).length>0||mLogged(MLOGS).length>0;
@@ -5750,12 +5765,14 @@ function renderModel(){
   for(const c of curves) h+=curveWarnHTML(c);
   for(const l of logs) h+=logWarnHTML(l);
 
-  if(b){ const bt=b.backtest||{};
+  if(b){ const bt=b.backtest||{}, vc=mDrawn(curves).find(c=>c.key==='v19'), vs=vc?curveStats(vc.s):null;
     h+='<div class="stats">'+
      '<div class="stat">Book as of<b>'+mEsc(b.as_of_bar||'—')+'</b></div>'+
-     '<div class="stat">V19 backtest CAGR<b>'+mPct1(bt.cagr_pct)+'</b></div>'+
-     '<div class="stat">V19 backtest max DD<b style="color:var(--red)">'+mPct1(bt.max_dd_pct)+'</b></div></div>'+
-     '<div class="nm" style="margin:0 2px 12px">'+TODAYS_LIST_NOTE+'</div>'; }
+     '<div class="stat">V19 backtest CAGR<b>'+mPct1(vs?vs.cagr:null)+'</b></div>'+
+     '<div class="stat">V19 backtest max DD<b style="color:var(--red)">'+mPct1(vs?vs.dd:null)+'</b></div></div>'+
+     '<div class="nm" style="margin:0 2px 12px">'+TODAYS_LIST_NOTE+(typeof bt.cagr_pct==='number'
+       ?' The nightly full re-run that picks V19’s holdings reads CAGR '+mPct1(bt.cagr_pct)+', max DD '+
+        mPct1(bt.max_dd_pct)+'.':'')+'</div>'; }
 
   h+=modelChartHTML(curves,logs);
   h+=headToHeadHTML(curves,logs);
@@ -5806,21 +5823,22 @@ function renderModel(){
      'sending nothing. Switching V19 on is a separate one-line change, made only on your go. At '+
      'your account size the book reaches only about 0.68x invested, because several names cost '+
      'more than one board lot.</div></div>';
-  h+='<div id="m-yearly">'+modelYearlyHTML(curves,logs)+'</div>';
+  h+='<div id="m-yearly">'+modelYearlyHTML(curves)+'</div>';
   el.innerHTML=h;
   drawModelChart();
 }
 
 // ---- Year by year, at the foot of the tab: total and every calendar year, one column per
 // model, switched between return, Sharpe and Calmar. Worked out here from the same nightly
-// curve files the chart draws, so nothing has to be updated by hand: the newest year runs to
+// curves the chart draws, so nothing has to be updated by hand: the newest year runs to
 // the curve's last day, and a new year opens by itself with its first trading day.
 // The maths is Antigravity's (compute_v14_honest_metrics), so the figures mean what they mean
 // on its report: a year runs from the last value of the year before; Sharpe is the mean daily
 // return above 3% a year over its sample standard deviation, x sqrt(252); Calmar is return
 // over worst fall - growth a YEAR for the total, the year's own return (not annualised) and
 // its own worst fall for a year.
-const YEARLY_MIN_DAYS=20;   // fewer daily returns than this: no ratio, it would be noise
+const YEARLY_MIN_DAYS=20;   // fewer daily returns than this: no ratio yet ("too early")
+const YEARLY_BEST_DAYS=60;  // a ratio on fewer than this is never called the best: it is mostly noise
 function periodStats(v){    // v: values, the first one the starting level
   const r=[]; for(let i=1;i<v.length;i++) r.push(v[i]/v[i-1]-1);
   let pk=v[0], dd=0; for(const x of v){ if(x>pk) pk=x; else dd=Math.min(dd,x/pk-1); }
@@ -5828,7 +5846,7 @@ function periodStats(v){    // v: values, the first one the starting level
   const mu=ex.reduce((a,x)=>a+x,0)/(n||1);
   const sd=n>1?Math.sqrt(ex.reduce((a,x)=>a+(x-mu)*(x-mu),0)/(n-1)):0;
   const ret=v[v.length-1]/v[0]-1;
-  // idle: the line never moved, so the model was in cash (V19 until Feb 2016), not flat
+  // idle: the line never moved, so the model had not started (V19 until Feb 2016), not a 0% year
   return {n, ret:ret*100, dd:dd*100, idle:enough&&r.every(x=>x===0),
           sharpe:enough&&sd>1e-12?mu/sd*Math.sqrt(252):null, calmar:enough&&dd<0?ret/-dd:null};
 }
@@ -5843,22 +5861,22 @@ function yearlyStats(s){
 const YEARLY_MODES={
   ret:{lab:'Return', steps:[0,15,35], neg:-8, show:v19Pct,
     note:'Growth over each calendar year, and since the start.'},
-  sharpe:{lab:'Sharpe', steps:[0,1,2], neg:-1, show:x=>(x<0?'−':'')+Math.abs(x).toFixed(2),
-    note:'Return above a 3% a year cash rate, divided by the size of the daily swings. Higher is a smoother climb; '+
-      'below zero did worse than cash.'},
-  calmar:{lab:'Calmar', steps:[0,1,3], neg:-0.5, show:x=>(x<0?'−':'')+Math.abs(x).toFixed(2),
+  sharpe:{lab:'Sharpe', ratio:true, steps:[0,1,2], show:x=>(x<0?'−':'')+Math.abs(x).toFixed(2),
+    note:'Return above a 3% a year cash rate, divided by the size of the daily swings: what each unit of '+
+      'swing earned. A high figure does not mean small swings.'},
+  calmar:{lab:'Calmar', ratio:true, steps:[0,1,3], show:x=>(x<0?'−':'')+Math.abs(x).toFixed(2),
     note:'Return divided by the worst fall on the way. A year uses its own return and fall; the '+
-      'total uses growth a year. Higher is better.'}};
+      'total uses growth a year.'}};
 function yearlyTint(v,m){
-  if(v<0) return 'rgba(255,107,107,'+(v<=m.neg?.30:.15)+')';
+  if(v<0) return 'rgba(255,107,107,'+(m.ratio?.20:v<=m.neg?.30:.15)+')';   // below zero a ratio does not rank
   return 'rgba(55,214,122,'+(v>=m.steps[2]?.34:v>=m.steps[1]?.20:.08)+')';
 }
 function modelYearly(k){
   MODEL_YEARLY=YEARLY_MODES[k]?k:'ret';
   const el=document.getElementById('m-yearly');
-  if(el) el.innerHTML=modelYearlyHTML(MCURVES||[],MLOGS||[]);   // the table only: chart and scroll stay put
+  if(el) el.innerHTML=modelYearlyHTML(MCURVES||[]);   // the table only: chart and scroll stay put
 }
-function modelYearlyHTML(curves,logs){
+function modelYearlyHTML(curves){
   const m=YEARLY_MODES[MODEL_YEARLY], drawn=mDrawn(curves);
   let h='<div class="sec-h">Year by year</div><div class="card"><div class="btn-row" style="margin-top:0">'+
     Object.keys(YEARLY_MODES).map(k=>'<button class="btn-sm" aria-pressed="'+(k===MODEL_YEARLY)+'" style="flex:1 1 0;'+
@@ -5874,17 +5892,20 @@ function modelYearlyHTML(curves,logs){
   const cell=(t,best,total)=>{
     const td=(bg,txt)=>'<td class="yc"'+(bg?' style="background:'+bg+'"':'')+'>'+txt+'</td>';
     if(!t) return td('','<span class="yd">—</span>');
-    if(t.idle) return td('','<span class="yd">in cash</span>');
+    if(t.idle) return td('','<span class="yd">not started</span>');
     const v=t[MODEL_YEARLY];
-    if(v==null) return td('','<span class="yd">—</span>');
+    if(v==null) return td('','<span class="yd">'+(t.n<YEARLY_MIN_DAYS?'too early':'—')+'</span>');
     const txt=MODEL_YEARLY==='ret'&&Math.abs(v)>=1000?(v<0?'−':'+')+Math.round(Math.abs(v)).toLocaleString('en-GB')+'%':m.show(v);
     return td(yearlyTint(v,m),'<span style="font-weight:'+(best?800:500)+'">'+txt+'</span>'+
       (total&&MODEL_YEARLY==='ret'&&t.cagr!=null?'<div class="ys">'+v19Pct(t.cagr)+' a year</div>':''));
   };
   const row=(head,sub,pick,total)=>{
     const ts=cols.map(c=>c.s?pick(c.s):null);
-    const vs=ts.map(t=>t&&!t.idle&&t[MODEL_YEARLY]!=null?t[MODEL_YEARLY]:null), have=vs.filter(v=>v!=null);
-    const top=have.length>1?Math.max(...have):null;
+    // the best of the row: current curves only, and for a ratio not below zero (there a milder
+    // year reads worse) nor on a few weeks; none where one of them had not started
+    const vs=ts.map((t,i)=>t&&cols[i].c.state==='ok'&&t[MODEL_YEARLY]!=null&&!(m.ratio&&t.n<YEARLY_BEST_DAYS)
+      ?t[MODEL_YEARLY]:null), have=vs.filter(v=>v!=null);
+    const max=have.length>1&&!ts.some(t=>t&&t.idle)?Math.max(...have):null, top=m.ratio&&max<0?null:max;
     return '<tr'+(total?' class="yt"':'')+'><th scope="row">'+head+(sub?'<div class="ys">'+sub+'</div>':'')+'</th>'+
       ts.map((t,i)=>cell(t,top!=null&&vs[i]===top,total)).join('')+'</tr>';
   };
@@ -5895,13 +5916,18 @@ function modelYearlyHTML(curves,logs){
     row('Total',oneStart?'since '+mDay(start):'each from its start',s=>s.total,true)+
     years.map(y=>row(y,y===end.slice(0,4)?'to '+mDay(end,false):y===start.slice(0,4)&&start.slice(5)>'01-07'?'from '+mDay(start,false):'',
       s=>s.years[y],false)).join('')+'</tbody></table>';
-  const moved=(logs||[]).filter(l=>{ const v=mMoved(l); return v!=null&&Math.abs(v)>HISTORY_MOVED_RED; })
-    .map(l=>mEsc(l.short)+'’s last run moved its past by '+v19Pct(mMoved(l))+'.').join(' ');
-  return h+'<div class="muted" style="margin-top:10px">'+m.note+' Bold is the best of the row. '+end.slice(0,4)+
-    ' updates every night, and the next year opens on its first trading day.</div>'+
-    '<div class="muted" style="margin-top:8px"><b style="color:var(--amber)">'+TODAYS_LIST_NOTE.split(':')[0]+
-    ', so every figure is inflated.</b> Each night re-runs the whole line, so past years can change too.'+
-    (moved?' <span style="color:var(--red)">'+moved+'</span>':'')+'</div></div>';
+  const p=x=>'<div class="muted" style="margin-top:8px">'+x+'</div>';
+  // a model that sat still for months before its first trade: its total skips them
+  const late=drawn.map(c=>{ const i=c.s.findIndex(q=>q[1]!==c.s[0][1]);
+    return i>YEARLY_BEST_DAYS?c.short+' could not trade until '+mDay(c.s[i][0])+' (it needs about 200 days of prices '+
+      'first), so its total skips those months.':''; }).filter(Boolean).join(' ');
+  return h+p(m.note+' Bold is the best of the row.'+(m.ratio?' Below zero the figures do not rank the models; use Return.':'')+
+      (drawn.some(c=>c.state==='ok')?' '+end.slice(0,4)+' updates every night, and the next year opens on its first trading day'+
+        (m.ratio?' (a ratio needs '+YEARLY_MIN_DAYS+' days)':'')+'.':''))+
+    p('<b style="color:var(--amber)">'+TODAYS_LIST_NOTE.split(':')[0]+', so every figure is inflated.</b> V19 and the '+
+      'original model run on different simulators, so part of any gap is the engine, not the rules.')+
+    (drawn.some(c=>c.fixed)?p(V19_FIXED_NOTE+' The same backtest on slightly different prices gave 24.8% to 28.1% a '+
+      'year, and moved one past year by over 30 points, so a small lead means little.'+(late?' '+late:'')):late?p(late):'')+'</div>';
 }
 
 function modelChartHTML(curves,logs){
@@ -5928,7 +5954,8 @@ function modelChartHTML(curves,logs){
     for(const x of (fwd?fwd.sets:[])){ const mv=mMoved(x.l);
       if(mv!=null&&Math.abs(mv)>HISTORY_MOVED_RED) h+='<div class="muted" style="margin-top:6px;color:var(--red)">'+
         '<b>'+mEsc(x.l.short)+'’s last run moved its own past by '+v19Pct(mv)+'</b> against what it had '+
-        'logged. The logged forward days stand; its backtest line moved.</div>';
+        'logged. The logged forward days stand; '+(x.l.fixed?'so does its backtest line, which is fixed. The re-run '+
+        'is the one that picks its holdings.':'its backtest line moved.')+'</div>';
       // days written in one go after a missed period: said quietly, and drawn lighter
       if(x.filled) h+='<div class="muted" style="margin-top:6px;font-size:12px">'+mEsc(x.l.short)+': '+
         fwdFilledText(x.filled)+'; drawn lighter.</div>'; }
@@ -5941,8 +5968,8 @@ function modelChartHTML(curves,logs){
       'could have achieved this.</b> '+(many?'Every line starts at HK$200,000 and trades':'Both lines start at HK$200,000 and trade')+' <b>today’s stock '+
       'list</b>, picked in 2026 with the winners already in it, so '+(many?'all are':'both are')+' inflated. They run on '+
       'different simulators (V19 on its author’s engine and price cache, the original model'+(many?' and its market-filter twin':'')+' on '+
-      'this repo’s live-faithful one), so part of any gap is engine, not rules. Each night re-runs '+
-      'the whole line, so its past can move. Log scale.'+
+      'this repo’s live-faithful one), so part of any gap is engine, not rules. '+
+      (drawn.some(c=>c.fixed)?V19_FIXED_NOTE+' ':'')+'Log scale.'+
       (drawn.some(c=>c.end>=FORWARD_START)?' The frozen record from '+mDay(FORWARD_START,false)+
         ' is under Forward.':'')+'</div>';
     // every drawn line against the first: same first day, same start money (three lines since
@@ -6111,7 +6138,7 @@ function headToHeadHTML(curves,logs){
   else{
     h+='<div class="muted" style="margin-top:6px">Same dates for every line: <b>'+w.from+'</b> → <b>'+
       w.to+'</b> ('+w.n+' days that every line has on record). In sample: both stock lists were picked '+
-      'with these days already known, and the lines are re-run every night.</div><div class="list-wrap">';
+      'with these days already known.</div><div class="list-wrap">';
     h+=row('','Your account · D3+E1, tie-break A','<span class="pill">real</span>',w.real.pct,true);
     for(const m of w.models) h+=row(mSwatch(m.c),mEsc(m.c.label),'<span class="pill">backtest · today’s list</span>',m.pct,false);
     h+=left(curves,c=>c.state==='ok')+'</div>';
