@@ -1851,6 +1851,81 @@ def t24_preflight_holds_the_handover_when_ib_would_refuse_a_buy():
           "sells (stops still checked, one alert); cash answers and routine questions are "
           "not refusals; a failed check holds; a buys-only plan drops only the refused buy OK")
 
+def t25_a_stock_is_opened_only_on_a_signal_the_bot_saw():
+    """Owner, 18 Dec 2026, through the whole bot with the real planner: PANW is in the book
+    with no signal - not bought; BIL is. A signal seen on one night's book lets a missed buy
+    be retried; a --dry run remembers nothing."""
+    import v19_adapter
+    P = [tgt("PANW", 7.5, 487.45, stop=436.96), tgt("BIL", 7.1, 91.57, kind="etf")]
+
+    def book(as_of, targets, queued=()):
+        path, b = write_book(targets, as_of=as_of)
+        b["guards"] = {"max_gross": 0.99}
+        b["next_open"] = [{"ticker": s, "kind": "stock", "action": "BUY",
+                           "reason": "entry signal D3-Brk"} for s in queued]
+        path.write_text(json.dumps(b), encoding="utf-8")
+        return path
+
+    def night(path, as_of, state, **kw):
+        y, m, d = map(int, as_of.split("-"))
+        ib = v19_ib()
+        ib.quotes.update({"PANW": 487.45, "BIL": 91.57})
+        err, st, lines, pub, _ = bot_run(
+            ib_bot, ib, [], state=state, V19_BOOK=path, LIVE_MODEL="V19",
+            _now_utc=lambda: datetime(y, m, d, 23, 35, 20, tzinfo=timezone.utc),
+            _v19_settled_close=lambda n: as_of, _v19_planner=lambda: v19_adapter.plan_v19, **kw)
+        assert err is None, err
+        return [c[1] for c in ib.calls if c[3] == "BUY"], st, pub[0]["v19"]
+    st0 = json.loads(json.dumps(V19_STATE))
+    buys, st, v = night(book("2026-12-18", P), "2026-12-18", st0)
+    assert "PANW" not in buys and "BIL" in buys, (buys, v)
+    assert any("no recent V19 buy signal" in str(s) for s in v["skips"]), v["skips"]
+    assert st.get("_v19_signals") == {}, st.get("_v19_signals")
+    # Thursday's book queues the buy: bought, and remembered with its close
+    buys, st, v = night(book("2026-12-17", P, ["PANW"]), "2026-12-17", st0)
+    assert "PANW" in buys and st["_v19_signals"] == {"PANW": "2026-12-17"}, (buys, st.get("_v19_signals"))
+    # it did not fill; Friday's book holds PANW and queues nothing: retried
+    miss = json.loads(json.dumps(st0)); miss["_v19_signals"] = st["_v19_signals"]
+    buys, st, v = night(book("2026-12-18", P), "2026-12-18", miss)
+    assert "PANW" in buys and st["_v19_signals"] == {"PANW": "2026-12-17"}, (buys, v)
+    # a week later it is too old to retry
+    buys, st, v = night(book("2026-12-24", P), "2026-12-24", miss)
+    assert "PANW" not in buys and "BIL" in buys, (buys, v)
+    # a book without it forgets the signal: dropped on Friday, back on Monday - not bought
+    buys, st, v = night(book("2026-12-18", P[1:]), "2026-12-18", miss)
+    assert st["_v19_signals"] == {}, st["_v19_signals"]
+    back = json.loads(json.dumps(st0)); back["_v19_signals"] = st["_v19_signals"]
+    buys, st, v = night(book("2026-12-21", P), "2026-12-21", back)
+    assert "PANW" not in buys and "BIL" in buys, (buys, v)
+    # the signal night's run is refused (inputs unreadable; the bot's holdings unknown): the
+    # signal is still remembered, so the next night buys it - and a drop-out still forgets it
+    def boom(*a, **k):
+        raise RuntimeError("quotes down")
+    lost = lambda *a, **k: ({}, False, [], {"errors": ["PANW: fills unreadable"], "extra": {}})
+    for broken in ({"_v19_inputs": boom}, {"_v19_managed": lost}):
+        buys, st, v = night(book("2026-12-17", P, ["PANW"]), "2026-12-17", st0, **broken)
+        assert not buys and v["refused"] and st["_v19_signals"] == {"PANW": "2026-12-17"}, (v, st.get("_v19_signals"))
+        buys, st, v = night(book("2026-12-18", P[1:]), "2026-12-18", miss, **broken)
+        assert not buys and v["refused"] and st["_v19_signals"] == {}, (v, st.get("_v19_signals"))
+    # bought on its signal, then sold: that buy was not missed, so it is not bought again
+    sig = {"as_of_bar": "2026-12-18", "target_after_next_open": P, "next_open": []}
+    s = {"_v19_signals": {"PANW": "2026-12-17"}}
+    assert ib_bot._v19_signals(s, sig, {"PANW": {"qty": 3}}, False) == {} and s["_v19_signals"] == {}
+    s = {"_v19_signals": {"PANW": "2026-12-17"}}
+    assert ib_bot._v19_signals(s, sig, {"PANW": {"qty": 0}, "BIL": {"qty": 5}}, False) == {"PANW": "2026-12-17"}
+    # a broken record in state never stops the run, and never counts as a signal
+    for bad in ("x", ["PANW"], {"PANW": None}, {"PANW": 5}):
+        s = json.loads(json.dumps(st0)); s["_v19_signals"] = bad
+        buys, st, v = night(book("2026-12-18", P), "2026-12-18", s)
+        assert "PANW" not in buys and "BIL" in buys and not v.get("refused"), (bad, buys, v)
+    s = {}
+    assert ib_bot._v19_signals(s, {"as_of_bar": "2026-12-17", "target_after_next_open": P, "next_open": [
+        {"ticker": "PANW", "kind": "stock", "action": "BUY"}]}, {"PANW": {"qty": 3}}, True) == {
+            "PANW": "2026-12-17"} and s == {}
+    print("t25 a stock is opened only on a signal the bot saw published; a missed one is "
+          "retried for 3 trading days; funds follow the book OK")
+
+
 if __name__ == "__main__":
     _BEFORE = _data_files()
     t1_d3e1_orders_are_byte_for_byte_the_pre_v19_bot()
@@ -1877,6 +1952,7 @@ if __name__ == "__main__":
     t22_shares_the_bot_has_no_fill_for_are_alerted()
     t23_unattributable_holdings_send_nothing()
     t24_preflight_holds_the_handover_when_ib_would_refuse_a_buy()
+    t25_a_stock_is_opened_only_on_a_signal_the_bot_saw()
     changed = [p for p, b in _data_files().items() if _BEFORE.get(p) != b]
     assert not changed, "this suite wrote real data files: %s" % changed
     print("no real data/ file was written OK")

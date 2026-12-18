@@ -4394,6 +4394,28 @@ def _v19_blocked(state, targets, as_of, dry):
     return out
 
 
+def _v19_signals(state, book, managed, dry):
+    """{stock: the close V19 signalled its buy on}, from the books this bot has read:
+    tonight's queued stock buys (v19_adapter.queued_stock_buys) added to the ones remembered
+    in state["_v19_signals"]. plan_v19 opens a stock only on one of these. A signal comes
+    only from a book as published on the night, so a stock a later replay writes into V19's
+    past has none; and it is forgotten on the first book that does not hold the stock (one
+    that drops out and comes back needs a new signal) and once the bot holds the shares (a
+    stock bought and then sold was not missed). Called as soon as a book is read, so a run
+    refused later still remembers it. Kept in state only on a run that writes state."""
+    import v19_adapter
+    kept = state.get("_v19_signals") if isinstance(state, dict) else None
+    out = {str(k): str(v) for k, v in kept.items()} if isinstance(kept, dict) else {}
+    targets = _v19_targets(book)
+    held = {k for k, m in (managed or {}).items() if m.get("qty")}
+    out = {k: v for k, v in out.items() if k in targets and k not in held}
+    out.update({sym: str(book.get("as_of_bar")) for sym in v19_adapter.queued_stock_buys(book)
+                if sym in targets})
+    if isinstance(state, dict) and not dry:
+        state["_v19_signals"] = out
+    return out
+
+
 def note_phone_sell(state, ysym, qty, now_utc=None):
     """ib_commands, after a phone SELL IB accepted: record it, with the date of
     the book in force, so V19 does not buy the name back (_v19_blocked) until
@@ -4452,6 +4474,9 @@ def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
                 block["refused"] = ("the bot's own holdings could not be worked out: "
                                     + block["attribution_error"])[:300]
                 log(f"  !! V19: {block['refused']}")
+                book, why = _v19_load_book()      # nothing is traded; its signals are kept
+                if book is not None:
+                    _v19_signals(state, book, None, dry or mode != "live")
                 return block, [], ctx
         book, why = _v19_load_book()
         fallback = False
@@ -4473,6 +4498,7 @@ def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
         block["book_generated_utc"] = book.get("generated_utc")
         ctx["book"] = book
         ctx["targets"] = _v19_targets(book)
+        signals = _v19_signals(state, book, managed, dry or mode != "live")
         try:
             kw, pos_rows, targets, nav_parts, notes = _v19_inputs(
                 ib, state, held, open_trades, book, now_utc, managed=managed)
@@ -4494,6 +4520,8 @@ def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
             planner = _v19_planner()
             if _v19_accepts(planner, "blocked"):
                 kw["blocked"] = set(blocked)
+            if _v19_accepts(planner, "signals"):
+                kw["signals"] = signals
             if _v19_accepts(planner, "spendable_hkd"):
                 # the cash this run can spend on buys (the free cash in its NAV):
                 # the plan cuts in V19's own priority and skips a buy cut below

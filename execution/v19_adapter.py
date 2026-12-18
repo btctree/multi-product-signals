@@ -70,6 +70,11 @@ What the plan does (contract "Plan (P)", owner 15 Dec 2026)
     V19's band - ETF sleeve: max(HK$2,000, 10% of the ETF budget), the engine's ETF
     rebalance threshold; stocks: a quarter of a slot (NAV / 10 slots x 0.25), the engine's
     smallest re-expansion. Opens and exits are never banded.
+  * Stocks only on a published signal (owner, 18 Dec 2026): a stock not held is opened only
+    when the book queues V19's own BUY of it for the next open, or a book did at most 3
+    trading days ago (`signals`, kept by the bot) and V19 still holds it. A stock V19 bought
+    earlier, or that a replay put back into its past, waits for V19's next signal. Funds
+    (ETFs) follow the book as before.
   * Backstops: no BUY above its planned value x 1.01; no position above 35% of trading NAV
     (the BUY is cut to fit, on lots).
   * Off-book managed holdings are sold (option A: the first V19 run sells what V19 does not
@@ -123,6 +128,17 @@ OPEN_MIN_LOTS = 2.0             # open only when the exact target is >= 1 lot + 
                                 # a holding is closed by rounding only below 1 lot
 UNFINISHED_ENTRY_FRAC = 0.5     # held < half the target (and >= 1 lot short): an entry cut for cash
 BLOCKED_REASON = "sold by the owner; waits for V19 to exit and re-enter it"
+# ---- stocks only on a signal V19 published (owner, 18 Dec 2026)
+# V19 buys a stock at the one open after its signal and never chases it. The nightly replay
+# can also put a stock INTO the book with no signal behind it (rewritten old prices changed
+# its past: PANW held on 16 Dec, gone on 17 Dec, held again on 18 Dec). So a stock the
+# account does not hold is opened only when the book queues V19's own BUY of it for the next
+# open, or when a book did so at most SIGNAL_RETRY_SESSIONS trading days ago and V19 still
+# holds it (the bot's order missed: its limit, or cash). Funds are not affected: V19 decides
+# their weights afresh from today's prices (a name in both sleeves, say GLD, follows the book
+# too). False is the rollback: join whatever it holds.
+SIGNALLED_ENTRIES_ONLY = True
+SIGNAL_RETRY_SESSIONS = 3
 # ---- contract backstops (owner 15 Dec 2026)
 ORDER_VALUE_SLACK = 1.01        # no order above its planned value x 1.01
 MAX_POSITION_FRAC = 0.35        # no position above 35% of trading NAV
@@ -365,6 +381,26 @@ def _ts(s):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
+def _sessions_between(a, b):
+    """Weekdays after date a, up to and including date b (market holidays count, so a retry
+    never lasts longer than meant); 0 on the same day. None when either is unreadable or a
+    is after b."""
+    try:
+        d, e = dt.date.fromisoformat(str(a)), dt.date.fromisoformat(str(b))
+    except ValueError:
+        return None
+    if d > e or (e - d).days > 366:
+        return None
+    return sum(1 for k in range(1, (e - d).days + 1) if (d + dt.timedelta(days=k)).weekday() < 5)
+
+
+def queued_stock_buys(book) -> list:
+    """The stocks V19 buys at the next open on its own entry signal, per this book. The bot
+    remembers them (with the book's date) and hands them back as plan_v19's `signals`."""
+    return [str(a["ticker"]) for a in (book.get("next_open") if isinstance(book, dict) else None) or []
+            if isinstance(a, dict) and a.get("ticker") and a.get("action") == "BUY" and a.get("kind") == "stock"]
+
+
 def _refused(book, nav, settled_close, now_utc, why) -> dict:
     return {"ok": False, "refused": why, "stale": None,
             "book_as_of": (book or {}).get("as_of_bar") if isinstance(book, dict) else None,
@@ -452,7 +488,8 @@ def _min_order_hkd(market: str, lot_cost_hkd: float, fx: dict) -> float:
 def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
              trading_nav_hkd: float, working: list, managed: set,
              settled_close: str, now_utc: str, blocked: set = frozenset(),
-             spendable_hkd: float | None = None, hk_lots: dict | None = None) -> dict:
+             spendable_hkd: float | None = None, hk_lots: dict | None = None,
+             signals: dict | None = None) -> dict:
     """The orders that bring the bot's managed holdings to V19's holdings after the next
     open. See the module docstring for the call, the result and every rule."""
     nav = _f(trading_nav_hkd)
@@ -485,6 +522,9 @@ def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
     as_of = str(book.get("as_of_bar"))
     stale = (not settled_close) or as_of != str(settled_close)
     acts = _next_open_actions(book)
+    entered = {str(s.get("ticker")): s.get("entered")
+               for s in book.get("stocks") or [] if isinstance(s, dict)}
+    signals = signals if isinstance(signals, dict) else {}
     book_syms = ({str(s.get("ticker")) for s in book.get("stocks") or [] if isinstance(s, dict)}
                  | {str(e.get("ticker")) for e in book.get("etfs") or [] if isinstance(e, dict)})
     book_stops = {str(s.get("ticker")): _f(s.get("stop"))
@@ -637,6 +677,18 @@ def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
                 skips.append({"symbol": sym, "reason": f"one lot of {lot} costs HK${lot_cost:,.0f}, "
                                                      f"target is only HK${want:,.0f} - skipped, never rounded up"})
             continue
+        late = None                                      # the close V19 signalled it on, if missed
+        if SIGNALLED_ENTRIES_ONLY and h == 0 and t["kinds"] == ["stock"] and act != "BUY":
+            late = signals.get(sym)
+            age = _sessions_between(late, as_of)
+            if age is None or age > SIGNAL_RETRY_SESSIONS:
+                since = f" (it has held it since {entered[sym]})" if entered.get(sym) else ""
+                skips.append({"symbol": sym, "reason": (
+                    f"a working BUY of {b:g} is open with no recent V19 buy signal{since} - cancel it in IB"
+                    if b > 0 else
+                    f"no recent V19 buy signal{since} - waits for V19's next one")})
+                row["note"] = "not bought: no recent V19 buy signal"
+                continue
         delta = tq - eff
         if delta == 0:
             continue
@@ -653,6 +705,7 @@ def plan_v19(book: dict, *, positions: dict, prices: dict, fx_to_hkd: dict,
                 continue
             q = int(delta // lot) * lot
             why = (f"V19 entry at the next open ({act_why})" if act == "BUY"
+                   else f"V19 signalled it at the {late} close and still holds it; that buy was missed" if late
                    else "catch up to V19's book")
             add("BUY", q, "entry", why, planned=want)
             continue

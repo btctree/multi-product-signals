@@ -240,7 +240,12 @@ def book19(targets=None, next_open=None, **over):
 def p19(b=None, pos=None, nav=200_000.0, prices=None, working=None, managed=None,
         settled="2026-12-11", now=NOW, fx=None, lots=None, **kw):
     pos = pos or {}
-    return A.plan_v19(b or book19(), positions=pos, prices=prices or {}, fx_to_hkd=fx or FX19,
+    b = b or book19()
+    # the sizing tests are not about WHEN a stock may be opened: every stock in the book
+    # counts as signalled on its own close. The signal tests pass signals themselves.
+    kw.setdefault("signals", {t["ticker"]: b.get("as_of_bar") for t in b.get("target_after_next_open") or []
+                              if isinstance(t, dict) and t.get("kind") == "stock"})
+    return A.plan_v19(b, positions=pos, prices=prices or {}, fx_to_hkd=fx or FX19,
                       trading_nav_hkd=nav, working=working or [],
                       managed=set(pos) if managed is None else managed,
                       settled_close=settled, now_utc=now,
@@ -346,7 +351,8 @@ def t_v19_hk_etf_lot_3042():
     check("their lot carries a real source", "3042" in src and "CCASS" in src)
     b = book19(targets=[tgt("3042.HK", 10.0, 12.34, market="HK", stop=10.0)])
     p = A.plan_v19(b, positions={}, prices={}, fx_to_hkd=FX19, trading_nav_hkd=200_000.0,
-                   working=[], managed=set(), settled_close="2026-12-11", now_utc=NOW)
+                   working=[], managed=set(), settled_close="2026-12-11", now_utc=NOW,
+                   signals={"3042.HK": "2026-12-11"})
     o = one(p, "3042.HK")
     lot = real.get("3042.HK")
     want = int(20_000 // (12.34 * lot)) * lot
@@ -556,6 +562,81 @@ def t_v19_fresh_book_exits_and_reasons():
     check("an entry V19 makes at the next open says so", a and "entry at the next open" in a["reason"], a)
     u = one(p, "USDU")
     check("a book name not held is a catch-up entry", u and "catch up" in u["reason"], u)
+
+
+def t_v19_stocks_only_on_a_published_signal():
+    """Owner, 18 Dec 2026: V19 bought PANW on 4 Dec, before the live start, and a replay put it
+    back in the book on 18 Dec. It is not bought; BIL, a fund, is."""
+    def bk(act=None, entered="2026-12-04", as_of="2026-12-18", **over):
+        b = book19(targets=[tgt("PANW", 7.5, 487.45, stop=436.96), tgt("BIL", 7.1, 91.57, kind="etf")],
+                   next_open=[{"ticker": "PANW", "kind": "stock", "action": act, "reason": "entry signal D3-Brk"}]
+                   if act else [], as_of_bar=as_of, decided_on_close=as_of,
+                   generated_utc=as_of + "T22:43:00Z", **over)
+        b["stocks"][0]["entered"] = entered
+        return b
+
+    def go(b, **kw):
+        d = b["as_of_bar"]
+        return p19(b, settled=d, now=d + "T23:35:00Z", **kw)
+
+    def why(p):
+        return " ".join(s["reason"] for s in p["skips"] if s["symbol"] == "PANW")
+    p = go(bk(), signals={})
+    check("a stock V19 already held is not bought", orders_of(p, "PANW") == [], p["orders"])
+    check("...and the plan says why, with V19's entry date",
+          "no recent V19 buy signal" in why(p) and "2026-12-04" in why(p), p["skips"])
+    check("...the fund beside it is still bought", one(p, "BIL") and one(p, "BIL")["action"] == "BUY", p["orders"])
+    check("...no signals passed at all is the same",
+          orders_of(go(bk(), signals=None), "PANW") == [] and one(go(bk(), signals=None), "BIL"))
+    b0 = bk()
+    del b0["stocks"][0]["entered"]
+    check("...a book without entry dates is the same, with no date claimed",
+          orders_of(go(b0, signals={}), "PANW") == [] and "since" not in why(go(b0, signals={})))
+    p = go(bk("BUY"), signals={})
+    check("V19's own entry at the next open is bought", one(p, "PANW") and one(p, "PANW")["qty"] == 3
+          and "entry signal D3-Brk" in one(p, "PANW")["reason"], p["orders"])
+    check("V19 adding to a holding the account never had is not an entry",
+          orders_of(go(bk("ADD"), signals={}), "PANW") == [])
+    # a missed buy: retried for 3 trading days while V19 still holds it. 18 Dec is a Friday.
+    for day, n, ok in (("2026-12-18", 0, True), ("2026-12-17", 1, True), ("2026-12-15", 3, True),
+                       ("2026-12-14", 4, False), ("2026-12-21", None, False), ("soon", None, False), (None, None, False)):
+        p = go(bk(), signals={"PANW": day})
+        check(f"signalled on {day}: {'retried' if ok else 'not bought'}", bool(orders_of(p, "PANW")) is ok, p["orders"])
+        check(f"  ...{n} trading days before 18 Dec", A._sessions_between(day, "2026-12-18") == n)
+    check("a weekend is not a trading day: Friday's signal is 1 day old on Monday's close",
+          A._sessions_between("2026-12-18", "2026-12-21") == 1)
+    check("a retry says which close signalled it",
+          "signalled it at the 2026-12-17 close" in one(go(bk(), signals={"PANW": "2026-12-17"}), "PANW")["reason"])
+    check("a signal for another stock does not count", orders_of(go(bk(), signals={"AAPL": "2026-12-18"}), "PANW") == [])
+    # a stock the account holds is managed as before, signal or not
+    p = go(bk("ADD"), pos={"PANW": 1}, signals={})
+    check("a held stock is still added to", one(p, "PANW") and one(p, "PANW")["action"] == "BUY", p["orders"])
+    p = go(bk(), pos={"PANW": 3}, signals={})
+    check("a held stock is not sold for having no signal", orders_of(p, "PANW") == [] and not why(p), p["orders"])
+    # the buy is already working in IB (sent before this rule): not doubled, and named
+    p = go(bk(), working=[{"symbol": "PANW", "action": "BUY", "qty": 3}], signals={})
+    check("a working buy with no signal is not added to, and the plan says cancel it",
+          orders_of(p, "PANW") == [] and "cancel it in IB" in why(p), p["skips"])
+    p = go(bk(), working=[{"symbol": "PANW", "action": "BUY", "qty": 1}], signals={})
+    check("...nor topped up when it is small", orders_of(p, "PANW") == [], p["orders"])
+    p = go(bk("BUY"), working=[{"symbol": "PANW", "action": "BUY", "qty": 3}], signals={})
+    check("a working buy V19 did signal is left alone", orders_of(p, "PANW") == [] and not why(p), p["skips"])
+    b = book19(targets=[tgt("GLD", 8.0, 380.0, stop=350.0), tgt("GLD", 9.0, 380.0, kind="etf")],
+               as_of_bar="2026-12-18", decided_on_close="2026-12-18")
+    check("a fund V19 also holds in its stock book follows the book", one(go(b, signals={}), "GLD") is not None)
+    old = A.SIGNALLED_ENTRIES_ONLY
+    try:
+        A.SIGNALLED_ENTRIES_ONLY = False
+        check("the rollback flag joins the book as before",
+              one(go(bk(), signals={}), "PANW") and "catch up" in one(go(bk(), signals={}), "PANW")["reason"])
+    finally:
+        A.SIGNALLED_ENTRIES_ONLY = old
+    check("the rule is on", A.SIGNALLED_ENTRIES_ONLY is True and A.SIGNAL_RETRY_SESSIONS == 3)
+    q = A.queued_stock_buys
+    check("only queued stock BUYs are signals", q({"next_open": [
+        {"ticker": "A", "kind": "stock", "action": "BUY"}, {"ticker": "B", "kind": "stock", "action": "ADD"},
+        {"ticker": "C", "kind": "etf", "action": "BUY"}, {"kind": "stock", "action": "BUY"}, None, "x"]}) == ["A"])
+    check("a book with nothing queued has no signals", q({"next_open": None}) == q({}) == q(None) == [])
 
 
 def t_v19_currency():

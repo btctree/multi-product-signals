@@ -402,7 +402,17 @@ prices and the hourly retry".
      publish. V19 manages only the bot's OWN shares (its stamped fills, or an
      adopt.json holding) - never shares the owner bought by hand - and never
      buys back a name sold from the phone until the book exits and re-enters
-     it. When the plan is refused or the book is stale it checks each
+     it. **A stock is opened only on a V19 buy signal the bot read in a
+     published book** (`SIGNALLED_ENTRIES_ONLY` in `v19_adapter.py`, owner
+     18 Dec 2026): the book queues the buy for the next open, or one did at
+     most 3 trading days ago and V19 has held the stock since (a missed order).
+     A stock V19 bought before that, or that a replay of rewritten prices put
+     into its past, waits for V19's next signal; its share stays in cash.
+     Funds (TBF, USDU, BIL ...) follow the book. The signals are kept in
+     `state.json` `_v19_signals`, from every book a run reads; one is forgotten
+     when the book drops the stock or the bot holds it. A Tokyo or Hong Kong
+     signal given on a US market holiday is in no published book and is
+     missed. `False` is the rollback. When the plan is refused or the book is stale it checks each
      holding's stop (V19's, else the stored D3+E1 stop) on the settled close
      and sells only. The plan goes through the order path above:
      sells first, market at the next open; buys as DAY limits at the quote x
