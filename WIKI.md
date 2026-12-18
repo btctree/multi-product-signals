@@ -2629,12 +2629,16 @@ Two chips at the top switch between Activity and Tax.
 - **ADOPT** is a notice row: a hand-bought holding handed to the bot through `execution/adopt.json` (the first was MSFT, bought by hand on 2026-10-23). From then on the bot manages its cut-loss and exits.
 - **Tap a row for its chart** (since 2026-10-24). A buy, sell or ADOPT row opens the holding's chart while the shares are held, and the whole-trade sheet (below) once they are sold. HALT notices and currency conversions are not tappable.
 
-The status is what IB said at the moment the order was placed. It is never updated later.
+The stored status is what IB said seconds after the order was placed, and it is never rewritten. The page works out what happened next, from IB's fills and from the holdings published every hour (see below the table).
 
 | Badge | Stored status | Meaning |
 | --- | --- | --- |
-| SENT | `sent` (older rows: `ok`) | Reached IB; the fill is not yet known. Most orders go in before their market opens |
-| NOT FILLED | `pending` | FX only: the conversion had not filled after about 10 seconds, so no stock order used it |
+| SENT | `sent` (older rows: `ok`) | Reached IB and not known to have traded yet. Most orders go in before their market opens; the row says at which close it ends |
+| FILLED @ price | `sent` | Traded, from IB's own fills |
+| FILLED ≈ price, or FILLED with no price | `sent` | The hourly holdings already show the trade; IB's fill is not in the ledger yet. The price is the holding's average cost, shown only when the whole holding came from this order |
+| PART-FILLED | `sent` | Only some of it traded |
+| ✕ NOT FILLED | `sent` | Its market closed and nothing traded, so IB ended the day order |
+| ⏳ NOT FILLED | `pending` | FX only: the conversion had not filled after about 10 seconds, so no stock order used it |
 | FILLED | `filled` | Already filled when IB was checked, seconds after placing |
 | REJECTED | `REJECTED` | IB refused it; "IB said:" gives the reason |
 | no badge | `notice` | An information row, such as HALT ENTRIES when the kill switch blocks new buys |
@@ -2644,9 +2648,16 @@ The status is what IB said at the moment the order was placed. It is never updat
 
 The kill switch is a guard that blocks new buys once NetLiq falls 8% below its recorded peak. Exits still run. It is off since 2026-10-26, so no new HALT rows appear; old ones stay as history.
 
-Stock rows are then checked against `fills_ledger.jsonl`. Each fill is credited to the most recent order with the same symbol and side, placed up to 5 days earlier. There is 1 hour of slack for hand-entered times, and real orders win over hand-entered rows.
+Stock rows are then checked against `fills_ledger.jsonl`. Each fill is credited to the most recent order with the same symbol and side, placed up to 7 days earlier, in the same currency. There is 1 hour of slack for hand-entered times, and real orders win over hand-entered rows.
 
 Example (made-up): "SELL 10 ABC" shows SENT at 23:35. Next day the ledger holds fills of 6 at 50.10 and 4 at 50.00. The row becomes "FILLED @ 50.06", since (6 × 50.10 + 4 × 50.00) ÷ 10 = 50.06; with only the 6 it would read "PART-FILLED 6/10".
+
+**Between two ledger updates** (built 2026-12-18). The ledger grows only when the bot itself connects to IB: the 23:35 UTC run, the catch-up runs and a phone command. Until then the page compares the shares held with what the ledger's fills add up to. A gap is a trade the ledger has not recorded yet, and it goes to the open order that could have made it. Example: the ledger holds no TBF fills and the account holds 259 TBF, so the order for 259 sent the night before reads "FILLED ≈ 25.85".
+
+- An order is called NOT FILLED from 20 minutes after its market's close, when no gap is left in that stock.
+- Nothing is claimed, and the row stays at SENT, when the gap could be something else: a share split, shares bought by hand at a price above the order's limit, or a buy and a sale of the same stock open together.
+- There is no holiday calendar. An order waiting over a market holiday reads NOT FILLED until it trades at the next open.
+- An order cancelled by hand in IB also reads NOT FILLED; the page cannot tell it from one that ran out.
 
 A phone sale shows the reason "sell button (your phone)", and a market-at-open exit shows its price as "MKT-open". IB's error text is HTML-escaped before display. Each publish also runs `ib_web.scrub`, which turns any account id (U plus 5 or more digits) into `U***`, because the repo is public.
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="7af875a83aa4">
+  <meta name="app-build" content="d9517626ab1b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -1707,7 +1707,7 @@ function taxCSV(TAX, TAXYEAR, today){
 // so History could never say whether CRL's 8-share sell on 2026-09-10 traded
 // (it did: 7 + 1 at 276.01). The fills ledger can. Each fill is credited to the
 // most recent live order for that symbol and side placed before it and within
-// five days - MOST RECENT, because an expired DAY order that was re-placed must
+// a week - MOST RECENT, because an expired DAY order that was re-placed must
 // not steal its replacement's fill. Only ever upgrades a row; a fill that is
 // not found changes nothing.
 const FILLS_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/fills_ledger.jsonl';
@@ -1809,12 +1809,14 @@ function reconcileFills(act){
   const fills=FILLS.filter(f=>f.sec_type!=='CASH'&&f.source!=='estimate'&&(f.side==='BOT'||f.side==='SLD')
       &&!(Object.prototype.hasOwnProperty.call(f,'order_ref')&&!String(f.order_ref||'').startsWith('mps-')))
     .map(f=>({f,ts:tFill(f.ts)})).filter(o=>isFinite(o.ts)).sort((a,b)=>a.ts-b.ts);
-  const W=5*864e5, SLACK=36e5;          // 5-day window; 1h slack for hand-entered times
+  const W=7*864e5, SLACK=36e5;          // a week (Tokyo shuts for 3 weekdays in May); 1h slack for hand-entered times
+  // 2269 is a stock in Tokyo and another in Hong Kong; a currency the capture only guessed is not held against it
+  const ccyOk=(x,f)=>!x.ccy||!f.ccy||x.ccy===f.ccy||(f.flags||[]).includes('ccy_guessed');
   for(const {f,ts} of fills){
     const side=f.side==='BOT'?'BUY':'SELL';
     let q=+f.qty||0;
     while(q>1e-9){
-      const c=rows.filter(r=>r.x.symbol===f.symbol&&r.x.action===side&&r.ts<=ts+SLACK
+      const c=rows.filter(r=>r.x.symbol===f.symbol&&ccyOk(r.x,f)&&r.x.action===side&&r.ts<=ts+SLACK
                           &&ts-r.ts<=W&&r.got<r.need-1e-9);
       if(!c.length) break;
       // Prefer a real order. A manual row can merely RE-RECORD another order's
@@ -1832,6 +1834,84 @@ function reconcileFills(act){
   }
   rows.forEach(r=>{ if(r.got>0) out.set(r.i,{qty:Math.round(r.got*10000)/10000,px:r.val/r.got,
                                              full:r.got>=r.need-1e-9,d:r.d}); });
+  return out;
+}
+// What became of an order the fills ledger holds no fill for. The ledger only grows when the
+// bot itself connects to IB (the 23:35 and catch-up runs, a phone command), but the holdings
+// are published every hour. So a gap between the shares held and what the ledger's fills add up
+// to is a trade it has not recorded yet, and it belongs to the order that could have made it.
+//   k 'held'  that trade is in the holdings: qty, full, and the average cost when the whole
+//             holding came from this order
+//   k 'none'  the order's market has closed since and nothing traded: IB ends a DAY order there
+//   k 'wait'  its market has not closed yet
+// An order with no entry stays at SENT: nothing is claimed while the gap could be something
+// else - a split, shares bought by hand, a buy and a sale of one name both open. act is newest
+// first, recon is reconcileFills(act). No holiday calendar (the owner's choice): an order left
+// over a market holiday reads 'none' until it trades at the next open.
+const ORDER_HOURS={USD:['America/New_York',570,960], JPY:['Asia/Tokyo',540,930], HKD:['Asia/Hong_Kong',570,970],
+                   GBP:['Europe/London',480,990]};      // local open and close in minutes; else the euro area's
+// The session a DAY order placed at ts belongs to, or null when the browser cannot say.
+function orderSession(ts, ccy){
+  const [z,o,c]=ORDER_HOURS[String(ccy||'').toUpperCase()]||['Europe/Berlin',540,1050];
+  const wall=v=>Date.parse(new Date(v).toLocaleString('sv-SE',{timeZone:z}).replace(' ','T')+'Z');
+  const day0=Math.floor(wall(ts)/864e5)*864e5;
+  for(let n=0;n<7;n++){
+    const d=day0+n*864e5;
+    if(new Date(d).getUTCDay()%6===0) continue;    // Saturday, Sunday
+    const local=d+c*6e4, end=local-(wall(local)-local);
+    if(end>ts) return {open:end-(c-o)*6e4, end, day:new Date(d).toISOString().slice(0,10)};
+  }
+  return null;
+}
+function orderOutcomes(act, recon){
+  const out=new Map(), utc=v=>Date.parse(String(v||'').replace(' UTC','Z').replace(' ','T'));
+  const at=utc(BOT&&BOT.updated), E=1e-9;
+  if(!FILLS||!FILLS.length||!isFinite(at)||!Array.isArray(BOT.positions)) return out;
+  // the last trading run wrote every fill up to then, so a gap left after it is not an older order's
+  const swept=utc((BOT.v19||{}).at)||0;
+  const key=(s,c)=>s+'|'+String(c||'').toUpperCase(), by=new Map();
+  const of=k=>{ if(!by.has(k)) by.set(k,{gap:0,pos:null,late:false,rows:[]}); return by.get(k); };
+  BOT.positions.forEach(p=>{ const s=of(key(p.ib_symbol||p.symbol,p.ccy)); s.pos=p; s.gap+=+p.qty||0; });
+  FILLS.forEach(f=>{
+    if(f.sec_type==='CASH'||!(f.side==='BOT'||f.side==='SLD')) return;
+    const s=of(key(f.symbol,f.ccy)), q=Math.abs(+f.qty||0);
+    s.gap+=f.side==='BOT'?-q:q;
+    if(utc(f.ts+' UTC')>at) s.late=true;                         // the ledger is the newer file
+  });
+  act.forEach((x,i)=>{
+    if((x.action!=='BUY'&&x.action!=='SELL')||x.status!=='sent') return;
+    const ts=utc(x.time), rc=recon.get(i), got=rc?rc.qty:0, need=(+x.qty||0)-got;
+    const ses=isFinite(ts)&&ts<=at&&need>E?orderSession(ts,x.ccy):null;
+    if(ses) of(key(x.symbol,x.ccy)).rows.push({x,i,ts,got,need,ses,part:!!rc,dir:x.action==='BUY'?1:-1});
+  });
+  by.forEach(s=>{
+    if(s.late||!s.rows.length) return;
+    const u=Math.abs(s.gap), dir=Math.sign(s.gap);
+    // open: its market has opened and no run has settled it since. One an earlier run passed
+    // over counts only for exactly its own quantity: it waited out a market holiday.
+    const open=s.rows.filter(r=>at>=r.ses.open&&r.ses.end>swept);
+    const late=u>E?s.rows.filter(r=>r.ses.end<=swept&&r.dir===dir&&at-r.ts<7*864e5&&Math.abs(u-r.need)<E):[];
+    const twoWay=open.some(r=>r.dir>0)&&open.some(r=>r.dir<0);
+    let left=u;
+    if(u>E&&!twoWay){
+      const same=open.filter(r=>r.dir===dir), can=same.length?same:late.slice(0,1);
+      const cost=s.pos&&Math.abs((+s.pos.qty||0)-u)<E&&can.length===1&&dir>0&&+s.pos.avg_cost>0?+s.pos.avg_cost:null;
+      // more shares than these orders could have traded, or dearer than the limit (1% for
+      // commission and stamp duty): not these orders' doing
+      const over=u>can.reduce((a,r)=>a+r.need,0)+E, dear=cost&&+can[0].x.limit>0&&cost>can[0].x.limit*1.01;
+      if(!over&&!dear) can.forEach(r=>{
+        const q=Math.min(left,r.need); if(q<=E) return;
+        left-=q; r.done=true;
+        out.set(r.i,{k:'held', qty:r.got+q, full:q>=r.need-E, day:r.ses.day, px:cost});
+      });
+    }
+    s.rows.forEach(r=>{
+      // could have traded, and the holdings cannot say: no claim
+      if(r.done||(open.includes(r)&&(twoWay||left>E))) return;
+      if(at<r.ses.end+20*6e4) out.set(r.i,{k:'wait', day:r.ses.day});
+      else if(!r.part&&left<=E) out.set(r.i,{k:'none', day:r.ses.day});
+    });
+  });
   return out;
 }
 function renderActivityMode(modeChips){
@@ -1873,7 +1953,7 @@ function renderActivityMode(modeChips){
   refreshActLedger();
   const act=historyRows().reverse();
   if(FILLS===null) refreshFills();
-  const RECON=reconcileFills(act);
+  const RECON=reconcileFills(act), OUTCOME=orderOutcomes(act,RECON);
   // IB's order-question payloads are HTML fragments and ib_bot stores the first
   // 160 chars verbatim, so several live rows carry a literal <h4>. Interpolating
   // that raw injected block-level markup into the list; escape everything that
@@ -1923,9 +2003,9 @@ function renderActivityMode(modeChips){
               adopt:true, t:tAct(x.time)};
     }
     if(x.action!=='BUY'&&x.action!=='SELL') return null;
-    const rc=RECON.get(i);
+    const rc=RECON.get(i), oc=OUTCOME.get(i)||{};
     return {sym:x.symbol, ccy:x.ccy, side:x.action, d:rc&&rc.d?rc.d:null, t:tAct(x.time),
-            rejected:x.status==='REJECTED'};
+            rejected:x.status==='REJECTED', filled:oc.k==='held', none:oc.k==='none'?oc.day:null};
   });
   const tapAttr=n=>ACT_TAP[n]?' class="list-row tap-row" onclick="actTap('+n+')" role="button" tabindex="0"'
                               :' class="list-row"';
@@ -1954,26 +2034,41 @@ function renderActivityMode(modeChips){
       // Only rows with NO status field at all - the oldest entries, written
       // before any verdict was recorded, plus the phone sell-button rows.
       const legacy=!bad&&!pend&&!fild&&!sent&&x.status!=='notice';
-      const rc=RECON.get(i), showSent=sent&&!rc, showLegacy=legacy&&!rc;
+      const rc=RECON.get(i), oc=OUTCOME.get(i)||{}, showSent=sent&&!rc&&oc.k!=='held'&&oc.k!=='none', showLegacy=legacy&&!rc;
+      const ocHeld=oc.k==='held', ocPx=oc.px?' ≈ '+money(oc.px):'';
+      const ocNote=ocHeld?'Read from your holdings'+(oc.px?', commission included':'')+'; IB’s exact price follows at the bot’s next run'
+        :oc.k==='none'?'No trade by the close on '+mDay(oc.day,false)
+        :oc.k==='wait'&&!rc?'Not filled yet; ends at the close on '+mDay(oc.day,false):'';
       const style=fx?'style="color:var(--amber)"':'';
       return `<div${tapAttr(n)}${bad?' style="opacity:.85"':''}>${tapHint(n)}<div><b class="${fx?'':buy?'pnl-pos':'pnl-neg'}" ${style}>${fx?'💱 '+esc(x.action):esc(x.action)}</b> <b>${esc(x.symbol)}</b>
-        <span class="pill">qty ${esc(x.qty)}</span> <span class="pill">🤖 AUTO</span>${x.shadow?` <span class="pill" style="background:rgba(255,193,77,.16);color:var(--amber)">filter would have skipped</span>`:''}${x.shadow_ks?` <span class="pill" style="background:rgba(34,211,238,.14);color:#22d3ee">kill switch would have blocked</span>`:''}${bad?` <span class="pill" style="background:rgba(255,107,107,.18);color:var(--red);font-weight:700">⚠️ REJECTED</span>`:''}${pend?` <span class="pill" style="background:rgba(255,193,7,.18);color:var(--amber);font-weight:700">⏳ NOT FILLED</span>`:''}${showSent?` <span class="pill" style="background:rgba(255,255,255,.07)">→ SENT</span>`:''}${fild?` <span class="pill" style="background:rgba(46,204,113,.16);color:var(--green);font-weight:700">✓ FILLED</span>`:''}${rc&&rc.full&&!fild?` <span class="pill" style="background:rgba(46,204,113,.16);color:var(--green);font-weight:700">✓ FILLED @ ${money(rc.px)}</span>`:''}${rc&&!rc.full?` <span class="pill" style="background:rgba(255,193,7,.18);color:var(--amber);font-weight:700">◐ PART-FILLED ${rc.qty}/${esc(x.qty)} @ ${money(rc.px)}</span>`:''}${showLegacy?` <span class="pill" style="opacity:.55">status not recorded</span>`:''}
-        <div class="nm">${esc(x.time)} · ${note?'':(x.limit==='MKT'?'market order':'limit '+esc(x.limit))+' '}${esc(x.ccy||'')}${x.reason?` · ${esc(x.reason)}`:''}${bad&&x.error?`<br><span style="color:var(--red)">IB said: ${esc(x.error)}</span>`:''}</div></div></div>`;
+        <span class="pill">qty ${esc(x.qty)}</span> <span class="pill">🤖 AUTO</span>${x.shadow?` <span class="pill" style="background:rgba(255,193,77,.16);color:var(--amber)">filter would have skipped</span>`:''}${x.shadow_ks?` <span class="pill" style="background:rgba(34,211,238,.14);color:#22d3ee">kill switch would have blocked</span>`:''}${bad?` <span class="pill" style="background:rgba(255,107,107,.18);color:var(--red);font-weight:700">⚠️ REJECTED</span>`:''}${pend?` <span class="pill" style="background:rgba(255,193,7,.18);color:var(--amber);font-weight:700">⏳ NOT FILLED</span>`:''}${showSent?` <span class="pill" style="background:rgba(255,255,255,.07)">→ SENT</span>`:''}${fild?` <span class="pill" style="background:rgba(46,204,113,.16);color:var(--green);font-weight:700">✓ FILLED</span>`:''}${rc&&rc.full&&!fild?` <span class="pill" style="background:rgba(46,204,113,.16);color:var(--green);font-weight:700">✓ FILLED @ ${money(rc.px)}</span>`:''}${ocHeld&&oc.full?` <span class="pill" style="background:rgba(46,204,113,.16);color:var(--green);font-weight:700">✓ FILLED${ocPx}</span>`:''}${ocHeld&&!oc.full?` <span class="pill" style="background:rgba(255,193,7,.18);color:var(--amber);font-weight:700">◐ PART-FILLED ${oc.qty}/${esc(x.qty)}${ocPx}</span>`:''}${oc.k==='none'?` <span class="pill" style="background:rgba(255,255,255,.07);color:var(--amber);font-weight:700">✕ NOT FILLED</span>`:''}${rc&&!rc.full&&!ocHeld?` <span class="pill" style="background:rgba(255,193,7,.18);color:var(--amber);font-weight:700">◐ PART-FILLED ${rc.qty}/${esc(x.qty)} @ ${money(rc.px)}</span>`:''}${showLegacy?` <span class="pill" style="opacity:.55">status not recorded</span>`:''}
+        <div class="nm">${esc(x.time)} · ${note?'':(x.limit==='MKT'?'market order':'limit '+esc(x.limit))+' '}${esc(x.ccy||'')}${x.reason?` · ${esc(x.reason)}`:''}${ocNote?`<br>${ocNote}`:''}${bad&&x.error?`<br><span style="color:var(--red)">IB said: ${esc(x.error)}</span>`:''}</div></div></div>`;
     }).join('') : `<div class="muted" style="padding:8px 2px">No bot orders yet — they appear here
       automatically after each run (no manual recording needed).</div>`;
   // older rows, a hundred at a time: the newest 40 open as they always have
   const moreHtml=merged.length>HIST_SHOW?`<div style="text-align:center;margin:10px 0 4px">
     <button class="btn-sm" onclick="histMore()">Show older orders (${merged.length-HIST_SHOW} more)</button></div>`:'';
   el.innerHTML=modeChips+`<div class="sec-h">🤖 Orders — the bot's, and ✋ any you placed yourself in IB</div>`+
-    (BOT&&BOT.updated?`<div class="nm" style="margin:0 2px 8px">Last synced ${BOT.updated}. Orders are DAY orders, and each label is
-     what IB said <b>at the moment of placing</b> — it is not updated afterwards.
-     → SENT = it reached IB; most orders are placed before their market opens, so check
-     Positions for what actually filled. ⏳ NOT FILLED = still unfilled after we waited on it
-     (FX only) — no money moved. ✓ FILLED = confirmed done. ⚠️ REJECTED = IB refused it.
-     Stock orders are then checked against IB's own fills: ✓ FILLED @ price means it traded, ◐ PART-FILLED means only some of it did. Older rows predate these labels and show <i>status not recorded</i>.
+    (BOT&&BOT.updated?`<div class="nm" style="margin:0 2px 8px">Last synced ${BOT.updated}. Labels update every hour.${FILLS&&!FILLS.length?`
+     <div style="color:var(--amber)">IB's record of fills did not load, so each label below is only what IB said when
+     the order was placed. Refresh the page to try again.</div>`:''}
+     <details style="margin-top:4px"><summary style="cursor:pointer;color:var(--blue)">What the labels mean</summary>
+     Every order is a DAY order: it ends at its market's close if nothing trades.<br>
+     ✓ FILLED @ price = traded, from IB's own record of fills.<br>
+     ✓ FILLED ≈ price, or with no price = your holdings already show it: the shares arrived, or left after a sale.
+     Holdings update every hour. IB's exact price follows when the bot next connects (23:35 UTC and 10:00 London
+     time), or about 10 minutes after you tap Refresh now on a device that can send commands.<br>
+     ◐ PART-FILLED = only some of it traded.<br>
+     ✕ NOT FILLED = its market closed without a trade. IB cancels the order then and no money moves. The bot decides
+     again at its next run; a sale you sent with the Sell button is not sent again. Over a market holiday the order
+     waits for the next open, and this label then updates.<br>
+     → SENT = it reached IB, and is not known to have traded yet.<br>
+     ⚠️ REJECTED = IB refused it.<br>
+     Currency conversions show ✓ FILLED when IB confirmed them, and ⏳ NOT FILLED when one was still unfilled after we
+     waited on it. Some older rows were never checked: they stay at SENT or <i>status not recorded</i>.<br>
      ✋ YOU, IN IB = a stock trade you placed yourself directly in IB, taken from IB's own fills (recorded from 17 Sep 2026; currency conversions are not listed). ADOPT = one of those, handed to the bot at your request: from then on the bot manages its cut-loss and exits.
      <i>filter would have skipped</i> = a buy the market filter would have stopped, its home index being below its 100-day average. The filter is log only (since 26 Oct): the bot sent the order anyway.
-     <i>kill switch would have blocked</i> = a buy sent while the timed kill switch would have blocked new buys (8% below the peak on a day-end close, for 20 weekdays). It is log only too: the bot sent the order anyway.</div>`:'')+botHtml+moreHtml+
+     <i>kill switch would have blocked</i> = a buy sent while the timed kill switch would have blocked new buys (8% below the peak on a day-end close, for 20 weekdays). It is log only too: the bot sent the order anyway.</details></div>`:'')+botHtml+moreHtml+
     `<div class="sec-h" style="margin-top:18px">My recorded trades (this device)</div>`+mineHtml+
     `<div class="sec-h" style="margin-top:18px">Backtest trade history — validation, not live fills</div>
      <div class="nm" style="margin:0 2px 10px">The most recent trades the P1+SMA200 engine took in the
@@ -2027,6 +2122,11 @@ function actTap(n){
     if(t.side==='SELL'&&held) return posSheet(held);
     return actNote(t.sym, 'IB refused this order, so nothing traded and there is no chart for it.');
   }
+  if(t.none){
+    if(t.side==='SELL'&&held) return posSheet(held);
+    return actNote(t.sym, 'No fill is recorded for this order by the close on '+mDay(t.none,false)
+      +', so there is no trade to chart.');
+  }
   // A take-over: the holding while held, the whole trade once it has been sold.
   if(t.adopt){
     const ibs=((BOT&&BOT.positions||[]).find(x=>x.symbol===t.sym)||{}).ib_symbol||t.sym;
@@ -2042,7 +2142,10 @@ function actTap(n){
     // holding open today, which may be a later lot.
     const fresh=isFinite(t.t)&&(Date.now()-t.t)<4*864e5;
     if(fresh&&held) return posSheet(held);
-    return actNote(t.sym, fresh
+    return actNote(t.sym, t.filled
+      ? 'This order has filled. Its chart appears here once the bot has read the trade from IB, '
+        +'at its next run.'
+      : fresh
       ? 'This order has not filled yet. The bot places its orders after the close and '
         +'they fill at the next open; its chart appears here once it has.'
       : 'No fill is recorded for this order, so there is no trade to chart.');

@@ -117,6 +117,86 @@ vm.runInContext(String.raw`(async()=>{
   renderTradeSheet(JSON.parse(JSON.stringify(PROD)), 'AAA', D(201), null, 'AAA');
   R.trade=document.querySelector('#trade-sheet').innerHTML;
   R.days={sell:D(201), d130:D(130), d240:D(240), d200:D(200)};
+  // what became of each order, publish by publish (t3): TBF as it went on
+  // 16-18 Dec 2026, then a Friday night, a part fill, a sale and the cases it must not claim.
+  const O=(time,action,symbol,qty,ccy,status)=>({time,action,symbol,qty,ccy,status:status||'sent',limit:'25.6',reason:'r'});
+  const F=(ts,symbol,side,qty,price,ccy)=>({ts,date:ts.slice(0,10),symbol,side,qty,price,ccy,sec_type:'STK',order_ref:'mps-9'});
+  const P=(s,q,ac,ccy)=>({symbol:s,ib_symbol:s,qty:q,avg_cost:ac,ccy,entry:ac,stop:null});
+  const see=(updated,positions,fills,activity,at)=>{
+    BOT={updated,netliq:1,cash:{},positions,activity,v19:{at:at||'2026-12-18 10:00 UTC'}}; FILLS=fills; ACT_LEDGER=null;
+    const act=historyRows().reverse(), rc=reconcileFills(act), oc=orderOutcomes(act,rc);
+    renderActivityMode('');
+    const rows=document.querySelector('#v-history').innerHTML.split('<div class="list-row').slice(1);
+    return act.map((x,i)=>{ const o=oc.get(i), m=(rows[i]||'').match(/(✓ FILLED[^<]*|◐ PART[^<]*|✕ NOT FILLED|→ SENT|⚠️ REJECTED)/g);
+      return [x.symbol, x.time.slice(5,10), o?o.k:null, o?o.day||null:null, m?m.join(' + '):null, (rows[i]||'').split('r<br>')[1]||'']; }); };
+  const seed=[F('2026-07-23 13:30','OLD','BOT',1,1,'USD'),F('2026-07-24 13:30','OLD','SLD',1,1,'USD')];
+  const two=[O('2026-12-16 23:36 UTC','BUY','TBF',263,'USD'), O('2026-12-17 23:35 UTC','BUY','TBF',259,'USD')];
+  const ST=R.st={};
+  ST.before=see('2026-12-18 13:25 UTC',[],seed,two);
+  ST.held=see('2026-12-18 15:25 UTC',[P('TBF',259,25.845,'USD')],seed,two);
+  POS_SHEET=null; TRADE_KEY=null; actTap(1); await tick();
+  ST.tapNone=[POS_SHEET,TRADE_KEY,document.querySelector('#trade-sheet').innerHTML];
+  ST.recorded=see('2026-12-18 23:36 UTC',[P('TBF',259,25.845,'USD')],seed.concat(F('2026-12-18 14:30','TBF','BOT',259,25.84,'USD')),two);
+  ST.part=see('2026-12-18 15:25 UTC',[P('TBF',100,25.845,'USD')],seed,two);
+  // Friday night: the order's market is Monday's. Japan's session ends 06:30 UTC, Paris' 16:30.
+  const fri=[O('2026-12-11 23:35 UTC','BUY','9843',100,'JPY'),O('2026-12-11 23:35 UTC','SELL','WKL',22,'EUR'),O('2026-12-11 23:35 UTC','BUY','KO',5,'USD')];
+  const wk=[F('2026-12-01 08:00','WKL','BOT',22,90,'EUR')], wp=P('WKL',22,90,'EUR');
+  ST.sunday=see('2026-12-13 12:25 UTC',[wp],seed.concat(wk),fri,'2026-12-12 10:00 UTC');
+  ST.monday=see('2026-12-14 07:25 UTC',[wp],seed.concat(wk),fri,'2026-12-12 10:00 UTC');
+  ST.sold=see('2026-12-14 08:25 UTC',[],seed.concat(wk),fri,'2026-12-12 10:00 UTC');
+  POS_SHEET=null; TRADE_KEY=null; actTap(ACT_TAP.findIndex(t=>t&&t.sym==='WKL')); await tick();
+  ST.tapSold=document.querySelector('#trade-sheet').innerHTML;
+  // shares the last run should have recorded already are not an old order's: nothing is claimed
+  ST.hand=see('2026-12-18 22:25 UTC',[P('TBF',50,25,'USD')],seed,two.slice(0,1));
+  // the ledger is newer than the holdings file: nothing is claimed for that symbol
+  ST.race=see('2026-12-18 14:25 UTC',[],seed.concat(F('2026-12-18 14:30','TBF','BOT',259,25.84,'USD')),[O('2026-12-17 23:35 UTC','SELL','TBF',259,'USD')]);
+  ST.old=see('2026-12-18 22:25 UTC',[],seed,[O('2026-07-22 23:35 UTC','SELL','WEN',100,'USD','ok'),O('2026-12-17 23:35 UTC','BUY','BAD',1,'USD','REJECTED')]);
+  ST.noLedger=see('2026-12-18 22:25 UTC',[],[],two);
+  // the cases two reviewers raised (18 Dec 2026). L: an order with its own limit
+  const L=(o,limit)=>Object.assign(o,{limit}), B=(d,q,s,c)=>O(d+' 23:35 UTC','BUY',s||'TBF',q,c||'USD');
+  const tf=(ts,q,side)=>F(ts,'TBF',side||'BOT',q,25.84,'USD');
+  // sent on 24 Dec: the market is shut on the 25th, so it trades on the 28th
+  const xm=[B('2026-12-24',20)];
+  ST.xmas=[see('2026-12-25 21:25 UTC',[],seed,xm,'2026-12-25 12:00 UTC')[0], see('2026-12-28 15:25 UTC',[P('TBF',20,25.85,'USD')],seed,xm,'2026-12-28 12:00 UTC')[0]];
+  // a top-up whose market has not opened, with a ledger copy one publish old
+  ST.topup=see('2026-12-17 23:37 UTC',[P('TBF',200,25,'USD')],seed,[B('2026-12-16',200),B('2026-12-17',50)],'2026-12-17 23:35 UTC');
+  // a 2:1 split: the holdings doubled and no order did it
+  ST.split=see('2026-12-18 21:25 UTC',[P('TBF',200,12,'USD')],seed.concat(tf('2026-12-10 14:30',100)),[B('2026-12-17',30)]);
+  ST.splitSell=see('2026-12-18 21:25 UTC',[P('TBF',150,12,'USD')],seed.concat(tf('2026-12-10 14:30',100)),[O('2026-12-17 23:35 UTC','SELL','TBF',50,'USD')]);
+  // the limit buy missed and the owner bought the same number by hand, dearer than the limit
+  ST.dear=see('2026-12-17 16:25 UTC',[P('TBF',263,25.905,'USD')],seed,[L(O('2026-12-16 23:36 UTC','BUY','TBF',263,'USD'),25.63)],'2026-12-17 10:00 UTC');
+  // a waiting top-up and a phone sale of the same name: the holdings cannot separate them
+  const both=[B('2026-12-17',50),O('2026-12-18 11:00 UTC','SELL','TBF',100,'USD')], h100=seed.concat(tf('2026-12-10 14:30',100));
+  ST.both=[see('2026-12-18 13:25 UTC',[P('TBF',100,25,'USD')],h100,both), see('2026-12-18 15:25 UTC',[P('TBF',50,25,'USD')],h100,both), see('2026-12-18 21:25 UTC',[P('TBF',50,25,'USD')],h100,both)];
+  // Golden Week: Tokyo is shut 3-5 May, so Friday's order trades the Thursday after
+  ST.golden=see('2027-05-06 10:25 UTC',[P('9843',100,3470,'JPY')],seed.concat(F('2027-05-06 00:00','9843','BOT',100,3470,'JPY')),[B('2027-04-30',100,'9843','JPY')],'2027-05-06 10:00 UTC');
+  // one ticker, two listings: Tokyo's traded, Hong Kong's did not
+  ST.twins=see('2026-12-18 10:25 UTC',[P('2269',100,3470,'JPY')],seed.concat(F('2026-12-18 00:00','2269','BOT',100,3470,'JPY')),
+    [B('2026-12-17',100,'2269','JPY'),O('2026-12-17 23:36 UTC','BUY','2269',500,'HKD')]);
+  // prices and quantities
+  ST.early=see('2026-12-17 21:10 UTC',[],seed,two.slice(0,1),'2026-12-17 12:00 UTC');
+  ST.added=see('2026-12-18 15:25 UTC',[P('TBF',300,25,'USD')],seed.concat(tf('2026-12-10 14:30',41)),two.slice(1));
+  ST.partSell=see('2026-12-18 15:25 UTC',[P('TBF',50,25,'USD')],h100,[O('2026-12-17 23:35 UTC','SELL','TBF',50,'USD')]);
+  // 100 bought and 100 sold: the holdings did not move, and neither order reads NOT FILLED
+  ST.wash=see('2026-12-18 21:25 UTC',[P('TBF',100,25,'USD')],h100,[B('2026-12-17',100),both[1]]);
+  const some=seed.concat(tf('2026-12-18 14:30',100));
+  ST.ledgerPart=[[100,21],[150,15],[259,15]].map(([q,h])=>see('2026-12-18 '+h+':25 UTC',[P('TBF',q,25.845,'USD')],some,two.slice(1))[0]);
+  ST.pair=see('2026-12-18 15:25 UTC',[P('TBF',522,25,'USD')],seed,[O('2026-12-18 14:31 UTC','BUY','TBF',263,'USD'),two[1]]);
+  ST.suffix=see('2026-12-18 07:25 UTC',[Object.assign(P('9843',100,3470,'JPY'),{symbol:'9843.T'})],seed,[L(B('2026-12-17',100,'9843','JPY'),3480)]);
+  ST.future=see('2026-12-17 23:25 UTC',[P('TBF',259,25,'USD')],seed,two.slice(1));
+  ST.noPos=see('2026-12-18 22:25 UTC',undefined,seed,two.slice(1));
+  // an unfilled sale of a held name still opens the holding
+  see('2026-12-18 22:25 UTC',[P('TBF',100,25,'USD')],h100,[O('2026-12-17 23:35 UTC','SELL','TBF',40,'USD')]);
+  POS_SHEET=null; TRADE_KEY=null; actTap(0); await tick(); ST.tapHeldSell=[POS_SHEET,TRADE_KEY];
+  // the ledger did not load: the page says so; and a ledger not asked for yet says nothing
+  see('2026-12-18 22:25 UTC',[],[],two); ST.warn=document.querySelector('#v-history').innerHTML.includes('record of fills did not load');
+  see('2026-12-18 22:25 UTC',[],seed,two); ST.noWarn=document.querySelector('#v-history').innerHTML.includes('record of fills did not load');
+  const at=(d,c)=>{ const s=orderSession(Date.parse(d),c); return s&&[new Date(s.open).toISOString().slice(0,16),new Date(s.end).toISOString().slice(0,16),s.day]; };
+  ST.ses={summer:at('2026-07-01T23:35:00Z','USD'), inday:at('2026-12-16T15:00:00Z','USD')};
+  for(const c of ['USD','JPY','HKD','GBP','EUR']) ST.ses[c]=at('2026-12-17T23:35:00Z',c);
+  // a browser without the Swedish date format must not hang the page
+  const keepL=Date.prototype.toLocaleString; Date.prototype.toLocaleString=()=>'12/17/2026, 6:35:00 PM';
+  ST.ses.odd=orderSession(Date.parse('2026-12-17T23:35:00Z'),'USD'); Date.prototype.toLocaleString=keepL;
   console.log('@@'+JSON.stringify(R)+'@@');
 })()`, ctx);
 """
@@ -191,12 +271,81 @@ def t2_activity_taps(R):
           "take-over, an unfilled order and a missing ledger each say so; notices stay untappable OK")
 
 
+def t3_order_outcomes(R):
+    S = R["st"]
+    cols = lambda k: [tuple(r[:5]) for r in S[k]]
+    # newest first. 17 Dec's order waits for its market; 16 Dec's ended on 17 Dec with no trade
+    assert cols("before") == [("TBF", "12-17", "wait", "2026-12-18", "→ SENT"),
+                              ("TBF", "12-16", "none", "2026-12-17", "✕ NOT FILLED")], S["before"]
+    assert "Not filled yet; ends at the close on 18 Dec" in S["before"][0][5]
+    assert "No trade by the close on 17 Dec" in S["before"][1][5]
+    # the shares are in the holdings an hour later, hours before the ledger has the fill
+    assert cols("held") == [("TBF", "12-17", "held", "2026-12-18", "✓ FILLED ≈ 25.85"),
+                            ("TBF", "12-16", "none", "2026-12-17", "✕ NOT FILLED")], S["held"]
+    assert "Read from your holdings, commission included" in S["held"][0][5]
+    pos, key, html = S["tapNone"]
+    assert pos is None and key == "note|TBF" and "No fill is recorded for this order by the close on 17 Dec" in html, \
+        "an unfilled order opens the later order's holding: %r" % [pos, key]
+    # then IB's own price takes over
+    assert cols("recorded") == [("TBF", "12-17", None, None, "✓ FILLED @ 25.84"),
+                                ("TBF", "12-16", "none", "2026-12-17", "✕ NOT FILLED")], S["recorded"]
+    assert cols("part")[0][4] == "◐ PART-FILLED 100/259 ≈ 25.85", S["part"]
+    # a Friday-night order belongs to Monday's session, each market by its own close
+    assert [r[2:5] for r in S["sunday"]] == [["wait", "2026-12-14", "→ SENT"]] * 3, S["sunday"]
+    by = {r[0]: r[2:5] for r in S["monday"]}
+    assert by["9843"] == ["none", "2026-12-14", "✕ NOT FILLED"] and by["WKL"][0] == by["KO"][0] == "wait", by
+    by = {r[0]: r for r in S["sold"]}
+    assert by["WKL"][2] == "held" and by["WKL"][4] == "✓ FILLED", by       # a sale: no price to show yet
+    assert "Read from your holdings; IB" in by["WKL"][5] and "This order has filled" in S["tapSold"]
+    # never claimed: shares older than the last run's sweep, a ledger newer than the holdings,
+    # rows from before 'sent' existed, a refused order, no ledger at all
+    assert cols("hand") == [("TBF", "12-16", None, None, "→ SENT")], S["hand"]
+    assert cols("race") == [("TBF", "12-17", None, None, "→ SENT")], S["race"]
+    assert [r[2:5] for r in S["old"]] == [[None, None, "⚠️ REJECTED"], [None, None, "→ SENT"]], S["old"]
+    assert [r[2:5] for r in S["noLedger"]] == [[None, None, "→ SENT"]] * 2, S["noLedger"]
+    one = lambda r: tuple(r[2:5:2])                                        # (k, pill)
+    # a market holiday: not filled, until it trades at the next open, after a run has passed it by
+    assert [one(r) for r in S["xmas"]] == [("none", "✕ NOT FILLED"), ("held", "✓ FILLED ≈ 25.85")], S["xmas"]
+    # never FILLED before its market has opened: last night's order takes the shares
+    assert [one(r) for r in S["topup"]] == [("wait", "→ SENT"), ("held", "✓ FILLED ≈ 25")], S["topup"]
+    # a gap the open orders cannot explain is nobody's, on either side
+    assert one(S["split"][0]) == one(S["splitSell"][0]) == (None, "→ SENT"), (S["split"], S["splitSell"])
+    assert one(S["dear"][0]) == (None, "→ SENT"), S["dear"]
+    assert [[one(r) for r in x] for x in S["both"]] == [[("wait", "→ SENT")] * 2, [(None, "→ SENT")] * 2,
+                                                        [(None, "→ SENT")] * 2], S["both"]
+    assert [one(r) for r in S["wash"]] == [(None, "→ SENT")] * 2, S["wash"]
+    assert S["golden"][0][4] == "✓ FILLED @ 3470", S["golden"]
+    assert [r[4] for r in S["twins"]] == ["✕ NOT FILLED", "✓ FILLED @ 3470"], S["twins"]
+    assert one(S["early"][0]) == ("wait", "→ SENT"), "claimed ten minutes after the close: %r" % S["early"]
+    # the holding's average is this order's price only when the whole holding came from it
+    assert S["added"][0][4] == S["partSell"][0][4] == "✓ FILLED", (S["added"], S["partSell"])
+    assert [r[4] for r in S["ledgerPart"]] == ["◐ PART-FILLED 100/259 @ 25.84", "◐ PART-FILLED 150/259",
+                                               "✓ FILLED"], S["ledgerPart"]
+    assert [r[4] for r in S["pair"]] == ["✓ FILLED", "✓ FILLED"], S["pair"]
+    assert S["suffix"][0][4] == "✓ FILLED ≈ 3470", S["suffix"]
+    assert one(S["future"][0]) == one(S["noPos"][0]) == (None, "→ SENT"), (S["future"], S["noPos"])
+    assert S["tapHeldSell"] == ["TBF", None], S["tapHeldSell"]
+    assert S["warn"] is True and S["noWarn"] is False
+    # each market's session, in UTC: summer time, an order placed while trading, and all five
+    assert S["ses"] == {
+        "summer": ["2026-07-02T13:30", "2026-07-02T20:00", "2026-07-02"],
+        "inday": ["2026-12-16T14:30", "2026-12-16T21:00", "2026-12-16"],
+        "USD": ["2026-12-18T14:30", "2026-12-18T21:00", "2026-12-18"],
+        "JPY": ["2026-12-18T00:00", "2026-12-18T06:30", "2026-12-18"],
+        "HKD": ["2026-12-18T01:30", "2026-12-18T08:10", "2026-12-18"],
+        "GBP": ["2026-12-18T08:00", "2026-12-18T16:30", "2026-12-18"],
+        "EUR": ["2026-12-18T08:00", "2026-12-18T16:30", "2026-12-18"], "odd": None}, S["ses"]
+    print("t3 History says what became of each order: filled from the holdings before the ledger has "
+          "it, not filled once its market has closed, waiting until then, and nothing it cannot know OK")
+
+
 if __name__ == "__main__":
     R = run()
     if R is None:
-        print("t1/t2 node not on PATH - the page's script was NOT run")
-        print("ALL TRADE CHART TESTS EXCEPT THE PAGE SCRIPT (t1, t2: no node) - PARTIAL PASS")
+        print("t1-t3 node not on PATH - the page's script was NOT run")
+        print("ALL TRADE CHART TESTS EXCEPT THE PAGE SCRIPT (t1-t3: no node) - PARTIAL PASS")
     else:
         t1_holding_chart(R)
         t2_activity_taps(R)
+        t3_order_outcomes(R)
         print("ALL TRADE CHART TESTS PASS")
