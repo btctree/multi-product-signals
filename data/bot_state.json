@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-18 09:25 UTC",
- "netliq": 200983,
+ "updated": "2026-12-18 10:00 UTC",
+ "netliq": 200978,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
@@ -1147,9 +1147,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-17 23:35 UTC",
+  "at": "2026-12-18 10:00 UTC",
   "dry": false,
-  "commit": "4e6a0af9f70b",
+  "commit": "b321bf15e934",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1185,7 +1185,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-17 23:35 UTC",
+  "at": "2026-12-18 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1208,11 +1208,11 @@
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 59765.96,
-    "sma100": 63686.23,
-    "pct_vs_sma100": -6.16,
+    "close": 60482.35,
+    "sma100": 63629.9,
+    "pct_vs_sma100": -4.95,
     "below": true,
-    "bar": "2026-12-17"
+    "bar": "2026-12-18"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1355,19 +1355,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-17 23:35 UTC",
+  "at": "2026-12-18 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-17",
   "first_day": "2026-07-20",
-  "netliq": 200955,
+  "netliq": 200978,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.04,
+  "fall_pct": 5.03,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1387,67 +1387,38 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-17 23:35 UTC",
+  "at": "2026-12-18 10:00 UTC",
   "book_as_of": "2026-12-17",
   "book_generated_utc": "2026-12-17T22:43:18Z",
   "book_source": "file",
   "settled_close": "2026-12-17",
   "stale": false,
-  "trading_nav_hkd": 200859.28,
-  "orders": [
-   {
-    "symbol": "TBF",
-    "action": "BUY",
-    "qty": 259,
-    "ccy": "USD",
-    "px_local": 25.83,
-    "est_hkd": 52410.63,
-    "max_hkd": 52934.74,
-    "lot": 1,
-    "kind": "entry",
-    "reason": "catch up to V19's book",
-    "min_hkd": 202.36,
-    "min_qty": 1
-   },
-   {
-    "symbol": "USDU",
-    "action": "BUY",
-    "qty": 271,
-    "ccy": "USD",
-    "px_local": 28.28,
-    "est_hkd": 60040.45,
-    "max_hkd": 60640.85,
-    "lot": 1,
-    "kind": "entry",
-    "reason": "catch up to V19's book",
-    "min_hkd": 221.55,
-    "min_qty": 1
-   }
-  ],
+  "trading_nav_hkd": 200879.67,
+  "orders": [],
   "skips": [
    {
     "symbol": "2269.T",
-    "reason": "one lot of 100 costs HK$22,966, target is only HK$8,819 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$22,975, target is only HK$8,820 - skipped, never rounded up"
    },
    {
     "symbol": "4307.T",
-    "reason": "one lot of 100 costs HK$34,777, target is only HK$8,013 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$34,791, target is only HK$8,014 - skipped, never rounded up"
    },
    {
     "symbol": "4502.T",
-    "reason": "one lot of 100 costs HK$32,982, target is only HK$7,599 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$32,995, target is only HK$7,600 - skipped, never rounded up"
    },
    {
     "symbol": "6532.T",
-    "reason": "one lot of 100 costs HK$69,845, target is only HK$5,364 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$69,872, target is only HK$5,365 - skipped, never rounded up"
    },
    {
     "symbol": "7832.T",
-    "reason": "one lot of 100 costs HK$33,977, target is only HK$7,828 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$33,990, target is only HK$7,829 - skipped, never rounded up"
    },
    {
     "symbol": "9843.T",
-    "reason": "one lot of 100 costs HK$16,278, target is only HK$8,751 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$16,284, target is only HK$8,752 - skipped, never rounded up"
    },
    {
     "symbol": "USDU",
@@ -1458,55 +1429,17 @@
   "whatif": [],
   "nav_parts": {
    "holdings": 0,
-   "free_cash": 200859,
-   "working_buys": 0,
+   "free_cash": 87855,
+   "working_buys": 113025,
    "free_cash_parts": [
-    "EUR 28,178",
-    "HKD owed -0",
-    "JPY 16,777",
-    "USD 155,904"
+    "EUR 28,174",
+    "JPY 16,783",
+    "USD 42,897"
    ],
-   "free_cash_exact": 200859.28
+   "free_cash_exact": 87854.75
   },
-  "preflight": [
-   {
-    "symbol": "TBF",
-    "qty": 259,
-    "limit": 25.96,
-    "ok": true,
-    "amount": "6,721.05 USD (259 Shares)",
-    "commission": "1.11 ... 1.30 USD",
-    "total": "~ 6,722.26 USD",
-    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
-    "verdict": "ok"
-   },
-   {
-    "symbol": "USDU",
-    "qty": 271,
-    "limit": 28.42,
-    "ok": true,
-    "amount": "7,701.82 USD (271 Shares)",
-    "commission": "1.17 ... 1.36 USD",
-    "total": "~ 7,703.08 USD",
-    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
-    "verdict": "ok"
-   }
-  ],
-  "results": [
-   {
-    "symbol": "TBF",
-    "action": "BUY",
-    "qty": 259,
-    "status": "sent",
-    "note": ""
-   },
-   {
-    "symbol": "USDU",
-    "action": "BUY",
-    "qty": 271,
-    "status": "sent",
-    "note": ""
-   }
-  ]
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [],
+  "results": []
  }
 }
