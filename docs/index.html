@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="cca6f768d996">
+  <meta name="app-build" content="7af875a83aa4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -5926,8 +5926,8 @@ function modelYearlyHTML(curves){
         (m.ratio?' (a ratio needs '+YEARLY_MIN_DAYS+' days)':'')+'.':''))+
     p('<b style="color:var(--amber)">'+TODAYS_LIST_NOTE.split(':')[0]+', so every figure is inflated.</b> V19 and the '+
       'original model run on different simulators, so part of any gap is the engine, not the rules.')+
-    (drawn.some(c=>c.fixed)?p(V19_FIXED_NOTE+' The same backtest on slightly different prices gave 24.8% to 28.1% a '+
-      'year, and moved one past year by over 30 points, so a small lead means little.'+(late?' '+late:'')):late?p(late):'')+'</div>';
+    (drawn.some(c=>c.fixed)?p(V19_FIXED_NOTE+' Tiny changes to its prices or start money have given '+
+      '22.5% to 34.5% a year, and moved one past year by over 30 points, so a small lead means little.'+(late?' '+late:'')):late?p(late):'')+'</div>';
 }
 
 function modelChartHTML(curves,logs){
