@@ -27,6 +27,10 @@ What must stay true:
   * the account comparison starts on 27 Oct 2026 and is split at FORWARD_START: before it the
     model rows are marked backtests on today's list, from it they are the frozen logs, each on
     the SAME dates as the account;
+  * Year by year, at the foot of the tab: a total and every calendar year per model, switched
+    between return, Sharpe and Calmar; worked out from the curves, so the newest year moves with
+    each nightly build and a new year opens on its first trading day; a year the model sat in
+    cash says so, a ratio needs 20 daily returns, and the today's-list warning is always there;
   * a throw anywhere while loading or drawing gives a red card with Retry and an unloaded tab;
   * nothing calls V19 approved; docs/v19.html's live line is named by what ran; the builder's
     fixes are safe to run twice, write nothing when they refuse, and hold no private path.
@@ -40,7 +44,9 @@ import io
 import json
 import math
 import os
+import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 from datetime import date, timedelta
@@ -131,6 +137,49 @@ V19_ROWS = [("2026-12-16", 0.004, 0.0), ("2026-12-17", -0.012, 0.3), ("2026-12-1
 D3_ROWS = [("2026-12-16", -0.003, 0.0), ("2026-12-18", 0.008, -0.4)]      # no 17 Dec row
 
 
+def yearly_curves():
+    """Curves for the year-by-year table: V19 in cash until 16 Feb 2016 (as the real one was),
+    the original model falling through 2022, and the same two run on into January 2027."""
+    def go(model, until):
+        days, v, ser = weekdays("2015-05-04", until), 200000.0, []
+        for i, d in enumerate(days):
+            if i and not (model == V19_NAME and d < "2016-02-16"):
+                drift = -0.0007 if (model == D3E1_NAME and d[:4] == "2022") else 0.0007
+                v *= 1 + drift + 0.008 * math.sin(i * 1.7)
+            ser.append([d, round(v, 2)])
+        return dict(curve(model, days, 0.0, 0.0), series=ser, as_of_bar=days[-1])
+    return {"v19": go(V19_NAME, "2026-12-17"), "d3": go(D3E1_NAME, "2026-12-17"),
+            "v19n": go(V19_NAME, "2027-01-04"), "d3n": go(D3E1_NAME, "2026-12-31"),
+            "v19feb": go(V19_NAME, "2027-02-12"), "d3feb": go(D3E1_NAME, "2027-02-12")}
+
+
+def yearly_ref(series):
+    """{year or 'Total': (return %, Sharpe or None, Calmar or None, CAGR % or None)}, written
+    apart from the page: last value of the year before to last of the year; (mean - 3%/252) /
+    sample sd x sqrt(252); return / worst fall; the total's Calmar on growth a year."""
+    def one(v, cagr=None):
+        r = [b / a - 1 for a, b in zip(v, v[1:])]
+        pk, dd = v[0], 0.0
+        for x in v:
+            pk = max(pk, x)
+            dd = min(dd, x / pk - 1)
+        sd = statistics.stdev(r) if len(r) > 1 else 0.0
+        ok = len(r) >= 20
+        ret = v[-1] / v[0] - 1
+        return (ret * 100, (statistics.mean(r) - 0.03 / 252) / sd * math.sqrt(252) if ok and sd > 1e-12 else None,
+                (ret if cagr is None else cagr) / -dd if ok and dd < 0 else None,
+                None if cagr is None else cagr * 100)
+    out, prev = {}, None
+    for y in sorted({d[:4] for d, _ in series}):
+        v = [x for d, x in series if d[:4] == y]
+        out[y] = one(([prev] if prev is not None else []) + v)
+        prev = v[-1]
+    v = [x for _, x in series]
+    yrs = (date.fromisoformat(series[-1][0]) - date.fromisoformat(series[0][0])).days / 365.25
+    out["Total"] = one(v, (v[-1] / v[0]) ** (1 / yrs) - 1)
+    return out
+
+
 def build_cases():
     full = weekdays("2015-05-04", "2026-12-11")
     v19 = curve(V19_NAME, full, 0.00095, 0.03)
@@ -209,6 +258,7 @@ def build_cases():
             "hist18": real_history("2026-12-18"),
             "v19log": flog(V19_NAME, V19_ROWS), "d3log": flog(D3E1_NAME, D3_ROWS),
             "v19log1": flog(V19_NAME, V19_ROWS[:1]), "d3log1": flog(D3E1_NAME, D3_ROWS[:1]),
+            "yr": yearly_curves(),
             "d3log22": flog(D3E1_NAME, D3_ROWS + [("2026-12-21", 0.001, 0.1), ("2026-12-22", 0.002, 0.1)])}
 
 
@@ -371,6 +421,22 @@ const test=String.raw`(async()=>{
   modelChartHTML=keep;
   modelRetry(); await settle();
   R.retried={loaded:V19LOADED, html:document.querySelector('#v-model').innerHTML.slice(0,4000)};
+  // 7. year by year: the figures, the three views, a new year, a stale and a missing curve
+  const Y=CASES.yr, N17='2026-12-18T12:00:00Z', yr=k=>{ modelYearly(k); return document.getElementById('m-yearly').innerHTML; };
+  cs=J(Y.v19,Y.d3,N17);
+  R.yr={start:MODEL_YEARLY, stats:[yearlyStats(Y.v19.series),yearlyStats(Y.d3.series)]};
+  R.yr.tab=(await render(cs,none(cs),B,'bt',H)).html;
+  CHARTS.length=0;
+  R.yr.ret=yr('ret'); R.yr.sharpe=yr('sharpe'); R.yr.calmar=yr('calmar');
+  R.yr.redrew=CHARTS.length; R.yr.kept=(await render(cs,none(cs),B,'fwd',H)).html;   // another view keeps the choice
+  R.yr.bad=yr('nonsense'); R.yr.after=MODEL_YEARLY;
+  cs=J(Y.v19n,Y.d3n,'2027-01-05T12:00:00Z'); MCURVES=cs; MLOGS=none(cs);
+  R.yr.jan=yr('ret'); R.yr.janSharpe=yr('sharpe');
+  cs=J(Y.v19feb,Y.d3feb,'2027-02-13T12:00:00Z'); MCURVES=cs; MLOGS=none(cs); R.yr.feb=yr('sharpe');
+  R.yr.febStats=yearlyStats(Y.v19feb.series);
+  cs=J(CASES.v19old,Y.d3,N17); MCURVES=cs; MLOGS=L(CASES.v19log,null,cs,N18); R.yr.stale=yr('ret');
+  cs=J(null,Y.d3,N17); MCURVES=cs; MLOGS=none(cs); R.yr.missing=yr('ret');
+  MCURVES=[]; MLOGS=[]; R.yr.empty=yr('ret');
   // CAL_STALE comes back to false once the live feed answers
   CAL_STALE=true; CAL=null; await loadCal(); R.calStale=CAL_STALE;
   return R;
@@ -582,8 +648,10 @@ def t3_backtest_view(R, C):
     for k in ("bt", "fwd"):
         page = R[k]["html"]
         assert note in page, "the stats strip lost its today's-list line in %s" % k
-        assert page.count("% a year") == page.count("Backtest on today’s stock list: HK$"), \
+        top, foot = page.split('<div id="m-yearly">')          # the table carries its own warning: t9
+        assert top.count("% a year") == top.count("Backtest on today’s stock list: HK$"), \
             "a backtest CAGR without the today's-list words in %s" % k
+        assert "Backtest on today’s stock list, so every figure is inflated." in foot, k
     print("t3 backtest view: HK$ log scale from HK$200k on a 1-2-5 ladder, one point a week, "
           "'neither model could have achieved this'; the today's-list warning beside every backtest "
           "CAGR in both views; file text escaped OK")
@@ -841,6 +909,81 @@ def t8_v19_page_and_builder(R):
                                                                      " (page script part skipped: no node)"))
 
 
+def _grid(html):
+    """The table as rows of cell text: [[row head, V19, original, with filter], ...]."""
+    out = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html.split("<tbody>")[1].split("</tbody>")[0], re.S):
+        out.append([re.sub(r"<[^>]+>", " ", c).split() for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S)])
+    return [[" ".join(c) for c in r] for r in out]
+
+
+def t9_year_by_year(R, C):
+    if R is None:
+        print("t9 node not on PATH - skipped")
+        return
+    y, yc = R["yr"], C["yr"]
+    assert y["start"] == "ret", "the table must open on returns"
+    # every figure against the reference above, unrounded, total included
+    refs = [yearly_ref(yc[k]["series"]) for k in ("v19", "d3")]
+    for got, ref in zip(y["stats"], refs):
+        assert sorted(got["years"]) == [k for k in sorted(ref) if k != "Total"] and len(got["years"]) == 12
+        for k, want in ref.items():
+            g = got["total"] if k == "Total" else got["years"][k]
+            for name, w in zip(("ret", "sharpe", "calmar"), want):
+                assert (g[name] is None) == (w is None) and (w is None or abs(g[name] - w) < 1e-9), (k, name, g[name], w)
+        assert abs(got["total"]["cagr"] - ref["Total"][3]) < 1e-9
+        grown = 1.0
+        for k in ref:
+            grown *= 1 + (ref[k][0] / 100 if k != "Total" else 0)
+        assert abs((grown - 1) * 100 - ref["Total"][0]) < 1e-6, "the years must compound to the total"
+    # it is the last thing on the tab, and shows what the figures say
+    assert y["tab"].endswith("</div></div></div>") and y["tab"].index('id="m-yearly"') > y["tab"].index("Guards on this book")
+    sgn = lambda x: "+" if x >= 0 else "−"
+    pct = lambda x: "%s%.1f%%" % (sgn(x), abs(x)) if abs(x) < 1000 else "%s%s%%" % (sgn(x), format(int(abs(x) + 0.5), ","))
+    num = lambda x: "%s%.2f" % ("−" if x < 0 else "", abs(x))
+    years = [str(k) for k in range(2026, 2014, -1)]
+    for mode, i, f in (("ret", 0, pct), ("sharpe", 1, num), ("calmar", 2, num)):
+        g = _grid(y[mode])
+        assert [r[0].split()[0] for r in g] == ["Total"] + years, g
+        assert g[0][0] == "Total since 4 May 2015" and g[1][0] == "2026 to 17 Dec" and g[-1][0] == "2015 from 4 May", g
+        assert g[5][0] == "2022", "a closed year needs no dates"
+        for r in g:
+            k = r[0].split()[0]
+            for m, ref in enumerate(refs):
+                want = "in cash" if (m == 0 and k == "2015") else f(ref[k][i])
+                if mode == "ret" and k == "Total":
+                    want += " %s a year" % pct(ref[k][3])
+                assert r[1 + m] == want, (mode, k, m, r[1 + m], want)
+            assert r[3] == "—", "the filter column has no curve here: %r" % (r,)
+        assert y[mode].count('aria-pressed="true"') == 1
+        assert "Backtest on today’s stock list, so every figure is inflated." in y[mode]
+        assert "past years can change too" in y[mode]
+    assert "2022</th>" in y["ret"] and refs[1]["2022"][0] < 0 and "rgba(255,107,107" in y["ret"]
+    # one bold per row with two or more figures; none where only one model has one (2015)
+    assert y["ret"].count("font-weight:800") == 12, y["ret"].count("font-weight:800")
+    assert y["redrew"] == 0, "the buttons must not redraw the chart"
+    assert y["kept"].split('<div id="m-yearly">')[1].startswith(y["calmar"]), "switching view lost the chosen measure"
+    assert y["bad"] == y["ret"] and y["after"] == "ret"
+    # 4 Jan 2027: the year opens by itself for the model that has the day, 2026 closes at 31 Dec
+    g = _grid(y["jan"])
+    assert [r[0] for r in g[1:4]] == ["2027 to 4 Jan", "2026", "2025"], g[:4]
+    rn = yearly_ref(yc["v19n"]["series"])
+    assert g[1][1:3] == [pct(rn["2027"][0]), "—"] and g[2][1] == pct(rn["2026"][0]), g[:3]
+    assert "to 31 Dec" in y["jan"].split("<tbody>")[0], "the model that ends earlier must say so"
+    assert "2027 updates every night" in y["jan"]
+    assert _grid(y["janSharpe"])[1][1] == "—", "two days are no Sharpe"
+    rf = yearly_ref(yc["v19feb"]["series"])
+    assert _grid(y["feb"])[1][:2] == ["2027 to 12 Feb", num(rf["2027"][1])]
+    assert abs(y["febStats"]["years"]["2026"]["ret"] - rf["2026"][0]) < 1e-9
+    # stale: named with its last day; a big move of the past: in red; missing: said; nothing: said
+    assert "stale, to 4 Dec" in y["stale"] and "V19’s last run moved its past by +2.5%." in y["stale"], y["stale"][-900:]
+    assert "not loaded" in y["missing"] and _grid(y["missing"])[0][1] == "—"
+    assert "Nothing to show: no backtest curve loaded." in y["empty"] and "<table" not in y["empty"]
+    print("t9 year by year: 2 models x 12 years and the total, return, Sharpe and Calmar, equal a separate "
+          "Python calculation; years compound to the total; cash year named; 2027 opens on its first trading "
+          "day; buttons keep the chart; stale, missing and empty said OK")
+
+
 if __name__ == "__main__":
     C = build_cases()
     R = _run(C)
@@ -852,5 +995,6 @@ if __name__ == "__main__":
     t6_load_model_and_errors(R)
     t7_page_text()
     t8_v19_page_and_builder(R)
+    t9_year_by_year(R, C)
     print("ALL MODEL TAB TESTS PASS" if ran else
-          "ALL MODEL TAB TESTS EXCEPT THE PAGE SCRIPT (t1-t6: no node) - PARTIAL PASS")
+          "ALL MODEL TAB TESTS EXCEPT THE PAGE SCRIPT (t1-t6, t9: no node) - PARTIAL PASS")
