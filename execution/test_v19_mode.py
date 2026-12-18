@@ -1251,7 +1251,14 @@ def t12_option_a_first_run_from_the_real_book_and_positions():
         HK_ENABLED=True, _now_utc=lambda: tonight,
         _v19_settled_close=lambda now: book["as_of_bar"], _v19_planner=lambda: planner)
     assert err is None, repr(err)
-    assert pub[0]["v19"]["orders"] or pub[0]["v19"]["refused"], pub[0]["v19"]
+    v = pub[0]["v19"]
+    if not (v["orders"] or v["refused"]):
+        # nothing to do is right once the account holds all the book lets it (first so on
+        # 18 Dec 2026, TBF and USDU filled): then nothing is held off the book, and every
+        # name on it is either held or skipped with a reason
+        want, held = set(ib_bot._v19_targets(book)), {p_["symbol"] for p_ in bs["positions"]}
+        why = {s_["symbol"] for s_ in v["skips"]}
+        assert held and held <= want and want <= held | why, (held, want, why, v)
     assert ib.calls == [] and ib.violations == [], (ib.calls, ib.violations)
     print("    -- D3E1 mode, book taken as fresh: %d V19 orders planned, 0 sent"
           % len(pub[0]["v19"]["orders"]))
