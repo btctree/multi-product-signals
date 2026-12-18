@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-18 10:00 UTC",
+ "generated": "2026-12-18 23:36 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -2602,7 +2602,20 @@
    "fills": 1
   }
  ],
- "open_positions": [],
+ "open_positions": [
+  {
+   "symbol": "TBF",
+   "qty": 259.0,
+   "cost_gbp": 5246.79,
+   "estimated": false
+  },
+  {
+   "symbol": "USDU",
+   "qty": 271.0,
+   "cost_gbp": 6023.05,
+   "estimated": false
+  }
+ ],
  "fx_conversions": [
   {
    "date": "2026-07-20",

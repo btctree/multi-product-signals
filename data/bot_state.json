@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-18 23:25 UTC",
+ "updated": "2026-12-18 23:35 UTC",
  "netliq": 200713,
  "base_ccy": "HKD",
  "cash": {
@@ -18,7 +18,8 @@
    "avg_cost": 28.355,
    "ccy": "USD",
    "entry": 28.28,
-   "stop": 0
+   "stop": 0,
+   "model": "V19"
   },
   {
    "symbol": "TBF",
@@ -27,21 +28,11 @@
    "avg_cost": 25.845,
    "ccy": "USD",
    "entry": 25.83,
-   "stop": 0
+   "stop": 0,
+   "model": "V19"
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-25 23:35 UTC",
-   "action": "BUY",
-   "qty": 59,
-   "symbol": "HPQ",
-   "limit": 31.46,
-   "ccy": "USD",
-   "reason": "entry signal, score 100",
-   "status": "sent",
-   "error": ""
-  },
   {
    "time": "2026-09-28 23:35 UTC",
    "action": "HALT",
@@ -1163,12 +1154,23 @@
    "reason": "V19 entry: catch up to V19's book",
    "status": "sent",
    "error": ""
+  },
+  {
+   "time": "2026-12-18 23:35 UTC",
+   "action": "BUY",
+   "qty": 19,
+   "symbol": "BIL",
+   "limit": 92.04,
+   "ccy": "USD",
+   "reason": "V19 entry: catch up to V19's book",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-12-18 10:00 UTC",
+  "at": "2026-12-18 23:35 UTC",
   "dry": false,
-  "commit": "b321bf15e934",
+  "commit": "215e4fc0919f",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1204,25 +1206,25 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-18 10:00 UTC",
+  "at": "2026-12-18 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7196.6,
-    "sma100": 7564.38,
-    "pct_vs_sma100": -4.86,
+    "close": 7301.33,
+    "sma100": 7564.23,
+    "pct_vs_sma100": -3.48,
     "below": true,
-    "bar": "2026-12-17"
+    "bar": "2026-12-18"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 21872.67,
-    "sma100": 24211.37,
-    "pct_vs_sma100": -9.66,
+    "close": 22006.64,
+    "sma100": 24173.35,
+    "pct_vs_sma100": -8.96,
     "below": true,
-    "bar": "2026-12-17"
+    "bar": "2026-12-18"
    },
    "JP": {
     "index": "^N225",
@@ -1236,11 +1238,11 @@
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6051.28,
-    "sma100": 6265.78,
-    "pct_vs_sma100": -3.42,
+    "close": 6120.59,
+    "sma100": 6263.4,
+    "pct_vs_sma100": -2.28,
     "below": true,
-    "bar": "2026-12-17"
+    "bar": "2026-12-18"
    }
   },
   "would_have_skipped": [
@@ -1374,19 +1376,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-18 10:00 UTC",
+  "at": "2026-12-18 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-17",
+  "evening": true,
+  "close_through": "2026-12-18",
   "first_day": "2026-07-20",
-  "netliq": 200978,
+  "netliq": 200713,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.03,
+  "fall_pct": 5.16,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1406,59 +1408,93 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-18 10:00 UTC",
-  "book_as_of": "2026-12-17",
-  "book_generated_utc": "2026-12-17T22:43:18Z",
+  "at": "2026-12-18 23:35 UTC",
+  "book_as_of": "2026-12-18",
+  "book_generated_utc": "2026-12-18T22:43:33Z",
   "book_source": "file",
-  "settled_close": "2026-12-17",
+  "settled_close": "2026-12-18",
   "stale": false,
-  "trading_nav_hkd": 200879.67,
-  "orders": [],
+  "trading_nav_hkd": 200121.25,
+  "orders": [
+   {
+    "symbol": "BIL",
+    "action": "BUY",
+    "qty": 19,
+    "ccy": "USD",
+    "px_local": 91.57,
+    "est_hkd": 13632.18,
+    "max_hkd": 13768.5,
+    "lot": 1,
+    "kind": "entry",
+    "reason": "catch up to V19's book",
+    "min_hkd": 717.48,
+    "min_qty": 1
+   }
+  ],
   "skips": [
    {
     "symbol": "2269.T",
-    "reason": "one lot of 100 costs HK$22,975, target is only HK$8,820 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$23,303, target is only HK$1,482 - skipped, never rounded up"
    },
    {
     "symbol": "4307.T",
-    "reason": "one lot of 100 costs HK$34,791, target is only HK$8,014 - skipped, never rounded up"
-   },
-   {
-    "symbol": "4502.T",
-    "reason": "one lot of 100 costs HK$32,995, target is only HK$7,600 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$34,636, target is only HK$8,811 - skipped, never rounded up"
    },
    {
     "symbol": "6532.T",
-    "reason": "one lot of 100 costs HK$69,872, target is only HK$5,365 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$72,017, target is only HK$9,160 - skipped, never rounded up"
    },
    {
     "symbol": "7832.T",
-    "reason": "one lot of 100 costs HK$33,990, target is only HK$7,829 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$34,733, target is only HK$2,209 - skipped, never rounded up"
    },
    {
     "symbol": "9843.T",
-    "reason": "one lot of 100 costs HK$16,284, target is only HK$8,752 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$16,237, target is only HK$9,293 - skipped, never rounded up"
    },
    {
-    "symbol": "USDU",
-    "reason": "backstop: target 287 cut to 271 (no position above 30% of trading NAV)"
+    "symbol": "PANW",
+    "reason": "no recent V19 buy signal (it has held it since 2026-12-04) - waits for V19's next one"
+   },
+   {
+    "symbol": "TBF",
+    "reason": "backstop: target 298 cut to 297 (no position above 30% of trading NAV)"
    }
   ],
   "refused": null,
   "whatif": [],
   "nav_parts": {
-   "holdings": 0,
-   "free_cash": 87855,
-   "working_buys": 113025,
+   "holdings": 112047,
+   "free_cash": 88075,
+   "working_buys": 0,
    "free_cash_parts": [
-    "EUR 28,174",
-    "JPY 16,783",
-    "USD 42,897"
+    "EUR 28,030",
+    "JPY 16,774",
+    "USD 43,270"
    ],
-   "free_cash_exact": 87854.75
+   "free_cash_exact": 88074.73
   },
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [],
-  "results": []
+  "preflight": [
+   {
+    "symbol": "BIL",
+    "qty": 19,
+    "limit": 92.03,
+    "ok": true,
+    "amount": "1,740.02 USD (19 Shares)",
+    "commission": "1.00 USD",
+    "total": "1,741.02 USD",
+    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
+    "verdict": "ok"
+   }
+  ],
+  "results": [
+   {
+    "symbol": "BIL",
+    "action": "BUY",
+    "qty": 19,
+    "status": "sent",
+    "note": ""
+   }
+  ]
  }
 }
