@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-19 23:25 UTC",
+ "updated": "2026-12-19 23:35 UTC",
  "netliq": 200705,
  "base_ccy": "HKD",
  "cash": {
@@ -1168,9 +1168,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-19 10:00 UTC",
+  "at": "2026-12-19 23:35 UTC",
   "dry": false,
-  "commit": "b36eb97615e2",
+  "commit": "b4e02a0a62b3",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1206,7 +1206,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-19 10:00 UTC",
+  "at": "2026-12-19 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1376,7 +1376,7 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-19 10:00 UTC",
+  "at": "2026-12-19 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
@@ -1408,7 +1408,7 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-19 10:00 UTC",
+  "at": "2026-12-19 23:35 UTC",
   "book_as_of": "2026-12-18",
   "book_generated_utc": "2026-12-18T22:43:33Z",
   "book_source": "file",
@@ -1459,21 +1459,6 @@
    ],
    "free_cash_exact": 74371.07
   },
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [
-   {
-    "symbol": "USDU",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "TBF",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   }
-  ],
   "results": []
  }
 }
