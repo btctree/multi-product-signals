@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-19 09:40 UTC",
+ "updated": "2026-12-19 10:00 UTC",
  "netliq": 200705,
  "base_ccy": "HKD",
  "cash": {
@@ -1168,9 +1168,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-18 23:35 UTC",
+  "at": "2026-12-19 10:00 UTC",
   "dry": false,
-  "commit": "215e4fc0919f",
+  "commit": "b36eb97615e2",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1206,7 +1206,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-18 23:35 UTC",
+  "at": "2026-12-19 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1376,14 +1376,14 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-18 23:35 UTC",
+  "at": "2026-12-19 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-18",
   "first_day": "2026-07-20",
-  "netliq": 200713,
+  "netliq": 200705,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
@@ -1408,29 +1408,14 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-18 23:35 UTC",
+  "at": "2026-12-19 10:00 UTC",
   "book_as_of": "2026-12-18",
   "book_generated_utc": "2026-12-18T22:43:33Z",
   "book_source": "file",
   "settled_close": "2026-12-18",
   "stale": false,
-  "trading_nav_hkd": 200121.25,
-  "orders": [
-   {
-    "symbol": "BIL",
-    "action": "BUY",
-    "qty": 19,
-    "ccy": "USD",
-    "px_local": 91.57,
-    "est_hkd": 13632.18,
-    "max_hkd": 13768.5,
-    "lot": 1,
-    "kind": "entry",
-    "reason": "catch up to V19's book",
-    "min_hkd": 717.48,
-    "min_qty": 1
-   }
-  ],
+  "trading_nav_hkd": 200113.32,
+  "orders": [],
   "skips": [
    {
     "symbol": "2269.T",
@@ -1464,37 +1449,31 @@
   "refused": null,
   "whatif": [],
   "nav_parts": {
-   "holdings": 112047,
-   "free_cash": 88075,
-   "working_buys": 0,
+   "holdings": 112041,
+   "free_cash": 74371,
+   "working_buys": 13701,
    "free_cash_parts": [
     "EUR 28,030",
     "JPY 16,774",
-    "USD 43,270"
+    "USD 29,566"
    ],
-   "free_cash_exact": 88074.73
+   "free_cash_exact": 74371.07
   },
-  "preflight": [
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
    {
-    "symbol": "BIL",
-    "qty": 19,
-    "limit": 92.03,
-    "ok": true,
-    "amount": "1,740.02 USD (19 Shares)",
-    "commission": "1.00 USD",
-    "total": "1,741.02 USD",
-    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
-    "verdict": "ok"
+    "symbol": "USDU",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "TBF",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
    }
   ],
-  "results": [
-   {
-    "symbol": "BIL",
-    "action": "BUY",
-    "qty": 19,
-    "status": "sent",
-    "note": ""
-   }
-  ]
+  "results": []
  }
 }
