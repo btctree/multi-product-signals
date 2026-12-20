@@ -2832,7 +2832,9 @@ Those names get no SELL or BUY line. Held ones appear after "held:", and candida
 
 Every dynamic value is HTML-escaped. If Telegram still refuses the formatting, the same text is sent again once as plain text. Messages longer than 3,900 characters are split at line breaks.
 
-The line under the heading still says "Manual mode — IB gateway down". That text dates from the August 2026 gateway outage and prints even when the book is read live. Only the scheduled run saves `/root/daily_signal_prev.json`, the baseline for "Since last digest".
+With V19 live, the line under the heading says that the bot sends the orders itself. (Under the old D3+E1 model it still says "Manual mode — IB gateway down", text from the August 2026 gateway outage that prints even when the book is read live.)
+
+**Orders that are still waiting (since 20 December 2026).** The SELL and BUY lists show only what the last run sent. An order from an earlier run that had not filled yet now has its own list, "SENT EARLIER, STILL WAITING AT THE LAST CHECK". Before this, the BIL order of Friday 18 December was in Friday's message and missing from Saturday's, although the same order was still waiting for Monday's open. The list comes from the bot's last run, so in the hours after a market opens an order on it may already be filled; POSITIONS shows that. Orders the owner places by hand are not listed, because the file behind the message is public. Only the scheduled run saves `/root/daily_signal_prev.json`, the baseline for "Since last digest".
 
 #### /update on demand
 
@@ -3832,7 +3834,7 @@ Daily checklist:
 - **Positions tab.** Check for a red "Bot data Nh old" box and for amber warnings in the "HKD — not trading capital" card. Normally there are none.
 - **History tab.** The newest rows should have no REJECTED label and no HALT row.
 
-Ignore the digest subtitle "Manual mode — IB gateway down". That text is fixed in the code and appears whatever the connection state. Send `/update` to the Telegram bot for a fresh report at any time. It does not reset the "Since last digest" figure.
+Under the old D3+E1 model, ignore the digest subtitle "Manual mode — IB gateway down": it is fixed text that appears whatever the connection state. With V19 live it is not shown. Send `/update` to the Telegram bot for a fresh report at any time. It does not reset the "Since last digest" figure.
 
 #### Done on 25 September 2026: the October clock change
 

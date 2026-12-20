@@ -127,7 +127,9 @@ def contract(sym, ccy="USD", sec="STK"):
 class Working:
     """One openTrades row: an order IB has accepted and not yet filled."""
 
-    def __init__(self, sym, ccy, action, qty, lmt, status="PreSubmitted", sec="STK"):
+    def __init__(self, sym, ccy, action, qty, lmt, status="PreSubmitted", sec="STK",
+                 coid=None, order_id=None):
+        self.coid, self.order_id = coid, order_id
         self.contract = contract(sym, ccy, sec)
         self.order = broker.Order(action, qty, "LMT" if lmt else "MKT", lmt)
         self.orderStatus = broker._OrderStatus(status)
@@ -199,7 +201,8 @@ class FakeIB:
         t.orderStatus = broker._OrderStatus("Submitted")
         if self.working_after:
             self.working.append(Working(c.symbol, c.currency, order.action,
-                                        order.totalQuantity, order.lmtPrice))
+                                        order.totalQuantity, order.lmtPrice,
+                                        coid="mps-%s" % c.symbol))
         return t
 
     def disconnect(self):
@@ -968,6 +971,47 @@ def t7_two_runs_never_duplicate_an_order():
     err, _, lines3, pub, _ = bot_run(ib_bot, ib, [], state=st, V19_BOOK=book_p,
                                      LIVE_MODEL="V19", _v19_planner=lambda: fake_plan)
     assert not [c for c in ib.calls[n:] if c[0] == "STK"]
+    # ...and publishes them as waiting, which the digest lists
+    v = pub[0]["v19"]
+    assert {(w["action"], w["qty"]) for w in v["working"]} == {(c[3], c[4]) for c in first}, (v["working"], first)
+    assert len(v["working"]) == len(first), v["working"]
+    assert "9843.T" in {w["symbol"] for w in v["working"]}, "named as the book names it"
+    # the owner's own hand orders are never published (the file is public); the
+    # planner still sees them
+    seen = []
+
+    def spy(book, **kw):
+        seen.append(kw["working"])
+        return fake_plan(book, **kw)
+    ib.working += [Working("NVDA", "USD", "BUY", 5, 100.0), Working("OWNR", "USD", "SELL", 300, 9.0),
+                   Working("LEDG", "USD", "BUY", 3, 9.0, order_id=77)]
+    keep = ib_bot._bot_order_ids
+    ib_bot._bot_order_ids = lambda: {"77"}
+    try:
+        err, _, _, pub, _ = bot_run(ib_bot, ib, [], state=st, V19_BOOK=book_p,
+                                    LIVE_MODEL="V19", _v19_planner=lambda: spy)
+    finally:
+        ib_bot._bot_order_ids = keep
+    names = {w["symbol"] for w in pub[0]["v19"]["working"]}
+    assert "LEDG" in names and not names & {"NVDA", "OWNR"}, names
+    assert "NVDA" not in json.dumps(pub[0]["v19"]) and "OWNR" not in json.dumps(pub[0]["v19"])
+    assert {"NVDA", "OWNR"} <= {w["symbol"] for w in seen[0]}, seen
+    # a refused plan still shows them
+    keep = ib_bot._v19_inputs
+    ib_bot._v19_inputs = lambda *a, **k: (_ for _ in ()).throw(ValueError("no EUR rate"))
+    try:
+        err, _, _, pub, _ = bot_run(ib_bot, ib, [], state=st, V19_BOOK=book_p,
+                                    LIVE_MODEL="V19", _v19_planner=lambda: fake_plan)
+    finally:
+        ib_bot._v19_inputs = keep
+    v = pub[0]["v19"]
+    assert "no EUR rate" in v["refused"] and len(v["working"]) == len(first), v
+    assert ib_bot._v19_own_working([None, 3], {}) == [] == ib_bot._v19_own_working(None, None)
+    own = ib_bot._v19_own_working([Working("7832", "JPY", "BUY", 100, 1.0, coid="mps-a"),
+                                   Working("5", "HKD", "BUY", 400, 1.0, coid="mps-b"),
+                                   Working("USD", "JPY", "BUY", 400, 1.0, sec="CASH", coid="mps-c")],
+                                  {"map": {}})
+    assert [w["symbol"] for w in own] == ["7832.T", "0005.HK"], "a new buy is not in the bot's map yet"
     print("t7 two runs: %d orders on the first, none repeated on the second (bot guard), "
           "none planned with working orders netted OK" % len(first))
 
@@ -1150,8 +1194,26 @@ def t11_the_digest_v19_sections():
     assert "skipped - USD funding did not complete" in msg, msg
     assert "regime break" not in msg and "NEWA" not in msg, "D3+E1 replay listed in V19 mode"
     assert "V19 dry run" not in msg
+    assert "STILL WAITING" not in msg and "nothing for you to place" in msg, msg
+    # Saturday: Friday's BIL order still waits for Monday's open - listed, not vanished
+    sat = dict(live, orders=[], results=[], at="2026-12-19 23:35 UTC",
+               working=[{"symbol": "BIL", "action": "BUY", "qty": 19}])
+    msg = digest({"v19": sat}, model="V19")
+    assert "<code>BUY BIL 19</code>" in msg and "Last check: 2026-12-19 23:35 UTC" in msg, msg
+    assert msg.count("none new") == 1, "SELL has nothing waiting: plain none"
+    assert msg.index("none new") < msg.index("STILL WAITING") < msg.index("POSITIONS"), msg
+    sell = digest({"v19": dict(sat, working=[{"symbol": "TMO", "action": "SELL", "qty": 2}])}, model="V19")
+    assert sell.index("none new") < sell.index("BUY</b>") and sell.count("none new") == 1, sell
+    for odd in (None, "x", [None, 3, {}, {"symbol": "A", "action": "HOLD"}],
+                [{"symbol": "A", "action": "BUY", "qty": "x"}]):
+        msg = digest({"v19": dict(sat, working=odd)}, model="V19")
+        assert "STILL WAITING" not in msg and "none new" not in msg and "POSITIONS" in msg, odd
+    many = digest({"v19": dict(sat, working=[{"symbol": "S<%d" % i, "action": "SELL", "qty": 1}
+                                             for i in range(15)])}, model="V19")
+    assert "+3 more" in many and "S&lt;0" in many and "S<0" not in many, many
     msg = digest({"v19": V19_BLOCK}, model="V19")
     assert "published no traded V19 plan" in msg, msg
+    assert "Manual mode" in digest({"v19": V19_BLOCK}), "the D3E1 digest's own line is unchanged"
     # ONE switch: the digest has no flag of its own, it follows config.live_model
     assert not hasattr(ds, "LIVE_MODEL"), "daily_signal must not carry its own switch"
     assert ds.live_model({}) == "D3E1" and ds.live_model({"config": {"live_model": "v19"}}) \

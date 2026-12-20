@@ -552,6 +552,49 @@ def _v19_order_rows(block):
     return sells, buys
 
 
+def _v19_waiting_rows(block):
+    """[(action, symbol, qty)] of the bot's own orders that IB still held when the last
+    run started. Never raises."""
+    out = []
+    try:
+        for w in (block or {}).get("working") or []:
+            if isinstance(w, dict) and w.get("symbol") and w.get("action") in ("BUY", "SELL"):
+                try:
+                    out.append((w["action"], str(w["symbol"]), float(w.get("qty") or 0)))
+                except (TypeError, ValueError):
+                    continue
+    except Exception as e:
+        log("v19 waiting orders skipped: %s" % str(e)[:80])
+    return out
+
+
+def _v19_waiting_lines(block):
+    """The section for those orders, or []. A run does not send them again, so its
+    SELL/BUY lists leave them out: BIL was listed on Friday 18 Dec 2026 and gone on
+    Saturday, while the same order was still waiting for Monday's open. The block is the
+    LAST RUN's, so the words say when that was. Never raises."""
+    rows = _v19_waiting_rows(block)
+    if not rows:
+        return []
+    L = ["<b>\U0001F552 SENT EARLIER, STILL WAITING AT THE LAST CHECK</b>"]
+    for act, sym, qty in rows[:12]:
+        L.append("<code>%s %s %g</code>" % (esc(act), esc(sym), qty))
+    if len(rows) > 12:
+        L.append("   +%d more" % (len(rows) - 12))
+    L.append("<i>Last check: %s. The number is what was left to fill. If that market has "
+             "opened since, the order may already be done - look under POSITIONS. If it "
+             "does not fill, it ends at that market's close, and the bot decides again at "
+             "its next evening run.</i>" % esc((block or {}).get("at") or "?"))
+    L.append("")
+    return L
+
+
+def _v19_none(block, side):
+    """The empty SELL or BUY list: say so when an earlier order on that side waits."""
+    return ("   none new (one sent earlier is waiting - see below)"
+            if any(r[0] == side for r in _v19_waiting_rows(block)) else "   none")
+
+
 def v19_dry_run_section(block, problems=None):
     """D3E1 mode: the "V19 dry run - not traded" section - the plan the last
     trading run worked out and did NOT send. [] when the dry run is off.
@@ -1032,7 +1075,8 @@ def build_report(on_demand=False):
     # timed out>" in a problem line - made Telegram refuse the whole digest.
     # Only the <b>/<i>/<code> written literally here are markup.
     L = ["<b>%s</b>" % esc(head),
-         "<i>Manual mode — IB gateway down. Your strategy's own rules, replayed offline.</i>", ""]
+         ("<i>The bot sends these orders itself - nothing for you to place.</i>" if v19_live else
+          "<i>Manual mode — IB gateway down. Your strategy's own rules, replayed offline.</i>"), ""]
 
     L.append("<b>\U0001F4B0 NET WORTH</b>")
     L.append("Est. NetLiq  <b>HK$%s</b>" % money(est_netliq))
@@ -1055,7 +1099,7 @@ def build_report(on_demand=False):
             L.append("   V19 %s: %s%s" % (esc(r["kind"]), esc(r["reason"]),
                                           (" · " + esc(r["status"])) if r["status"] else ""))
         if not v19_sells:
-            L.append("   none")
+            L.append(_v19_none(v19, "SELL"))
     elif exits:
         for e in exits:
             L.append("<code>SELL %s %g @ MKT</code>" % (esc(e["ysym"]), e["qty"]))
@@ -1072,7 +1116,7 @@ def build_report(on_demand=False):
             L.append("   V19 %s · ~HK$%s%s" % (esc(r["kind"]), money(r["hkd"]),
                                               (" · " + esc(r["status"])) if r["status"] else ""))
         if not v19_buys:
-            L.append("   none")
+            L.append(_v19_none(v19, "BUY"))
     elif buys:
         for b in buys:
             L.append("<code>BUY %s %d @ LMT %s</code>"
@@ -1086,6 +1130,8 @@ def build_report(on_demand=False):
     if sizing_line:
         L.append(sizing_line)
     L.append("")
+    if v19_live:
+        L += _v19_waiting_lines(v19)
 
     if after_close:
         # One reason line per market, then its names - not a ~120-character

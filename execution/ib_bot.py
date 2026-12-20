@@ -4446,6 +4446,39 @@ def _v19_accepts(fn, name):
         return False
 
 
+def _v19_own_working(open_trades, state):
+    """[{"symbol", "action", "qty"}] of the bot's OWN stock orders IB still holds (its
+    "mps-" stamp, or its id in the bot's orders ledger), for the published block. Only the
+    digest reads it: the planner keeps its own list of every working order. A hand order is
+    left out because bot_state.json is public and the owner's unfilled orders are their
+    own; qty is what is LEFT to fill. [] when it cannot be worked out. Never raises."""
+    out = []
+    try:
+        bot_ids = _bot_order_ids()
+        smap = (state.get("map") if isinstance(state, dict) else None) or {}
+        for t in open_trades or []:
+            if str(getattr(t.contract, "secType", "") or "").upper() == "CASH":
+                continue
+            oid = getattr(t, "order_id", None)
+            if not (str(getattr(t, "coid", None) or "").startswith("mps-")
+                    or (oid not in (None, "") and str(oid).strip() in bot_ids)):
+                continue
+            sym = str(getattr(t.contract, "symbol", "") or "")
+            side = str(getattr(t.order, "action", "") or "").upper()
+            q = _num(getattr(t.order, "totalQuantity", 0)) or 0.0
+            if not sym or side not in ("BUY", "SELL") or q <= 0:
+                continue
+            ccy = str(getattr(t.contract, "currency", "") or "").upper()
+            name = smap.get(sym) or (sym.zfill(4) + ".HK" if ccy == "HKD" and sym.isdigit()
+                                     else sym + ".T" if ccy == "JPY" and "." not in sym else sym)
+            out.append({"symbol": str(name), "action": side,
+                        "qty": int(q) if q == int(q) else q})
+    except Exception as e:
+        log(f"  V19: the bot's waiting orders could not be listed ({str(e)[:80]})")
+        return []
+    return out
+
+
 def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
     """Work out the V19 plan from this run's reads. mode "plan" (D3E1 dry run)
     or "live" (V19 mode). Returns (plan block, orders, context); the orders are
@@ -4456,7 +4489,10 @@ def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
              "book_as_of": None, "book_generated_utc": None, "book_source": None,
              "settled_close": _v19_settled_close(now_utc), "stale": None,
              "trading_nav_hkd": None, "orders": [], "skips": [], "refused": None,
-             "whatif": []}
+             "whatif": [],
+             # sent by an earlier run and still at IB. The plan leaves these out of
+             # "orders"; set here so that a refused plan shows them too
+             "working": _v19_own_working(open_trades, state)}
     ctx = {"pos_rows": {}, "targets": {}, "prices": {}, "fx": {}, "book": None,
            "managed": managed or {}}
     try:
