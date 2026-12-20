@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-20 23:25 UTC",
- "netliq": 200701,
+ "updated": "2026-12-20 23:35 UTC",
+ "netliq": 200714,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
@@ -1168,9 +1168,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-20 10:00 UTC",
+  "at": "2026-12-20 23:35 UTC",
   "dry": false,
-  "commit": "67e97396388b",
+  "commit": "bb82935a70a3",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1206,7 +1206,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-20 10:00 UTC",
+  "at": "2026-12-20 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1376,14 +1376,14 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-20 10:00 UTC",
+  "at": "2026-12-20 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
   "evening": false,
   "close_through": "2026-12-18",
   "first_day": "2026-07-20",
-  "netliq": 200705,
+  "netliq": 200714,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
@@ -1408,34 +1408,34 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-20 10:00 UTC",
+  "at": "2026-12-20 23:35 UTC",
   "book_as_of": "2026-12-18",
   "book_generated_utc": "2026-12-18T22:43:33Z",
   "book_source": "file",
   "settled_close": "2026-12-18",
   "stale": false,
-  "trading_nav_hkd": 200113.32,
+  "trading_nav_hkd": 200095.3,
   "orders": [],
   "skips": [
    {
     "symbol": "2269.T",
-    "reason": "one lot of 100 costs HK$23,303, target is only HK$1,482 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$23,275, target is only HK$1,482 - skipped, never rounded up"
    },
    {
     "symbol": "4307.T",
-    "reason": "one lot of 100 costs HK$34,636, target is only HK$8,811 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$34,595, target is only HK$8,810 - skipped, never rounded up"
    },
    {
     "symbol": "6532.T",
-    "reason": "one lot of 100 costs HK$72,017, target is only HK$9,160 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$71,932, target is only HK$9,159 - skipped, never rounded up"
    },
    {
     "symbol": "7832.T",
-    "reason": "one lot of 100 costs HK$34,733, target is only HK$2,209 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$34,692, target is only HK$2,209 - skipped, never rounded up"
    },
    {
     "symbol": "9843.T",
-    "reason": "one lot of 100 costs HK$16,237, target is only HK$9,293 - skipped, never rounded up"
+    "reason": "one lot of 100 costs HK$16,217, target is only HK$9,292 - skipped, never rounded up"
    },
    {
     "symbol": "PANW",
@@ -1448,32 +1448,24 @@
   ],
   "refused": null,
   "whatif": [],
-  "nav_parts": {
-   "holdings": 112041,
-   "free_cash": 74371,
-   "working_buys": 13701,
-   "free_cash_parts": [
-    "EUR 28,030",
-    "JPY 16,774",
-    "USD 29,566"
-   ],
-   "free_cash_exact": 74371.07
-  },
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [
+  "working": [
    {
-    "symbol": "USDU",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "TBF",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
+    "symbol": "BIL",
+    "action": "BUY",
+    "qty": 19
    }
   ],
+  "nav_parts": {
+   "holdings": 112039,
+   "free_cash": 74355,
+   "working_buys": 13701,
+   "free_cash_parts": [
+    "EUR 28,035",
+    "JPY 16,755",
+    "USD 29,566"
+   ],
+   "free_cash_exact": 74355.05
+  },
   "results": []
  }
 }
