@@ -153,7 +153,8 @@ def project(base: dict, CAL, P, DATA, COUNTRY_IDX, *, next_date=None, next_bar=N
     next_bar   None = the assumption above. For tests: the REAL next session, as
                {"pan_rows": {key: row}, "frames": {"DATA"|"real_etfs": {sym: {col: v}}},
                 "hkd_rate": float}
-    Returns {"r": engine result, "next_bar": "YYYY-MM-DD", "CAL": extended calendar}.
+    Returns {"r": engine result, "next_bar": "YYYY-MM-DD", "CAL": extended calendar,
+             "ext": the extended inputs the engine ran on}.
     """
     import numpy as np
     import pandas as pd
@@ -243,7 +244,10 @@ def project(base: dict, CAL, P, DATA, COUNTRY_IDX, *, next_date=None, next_bar=N
     gap = float(np.max(np.abs(e1 - e0))) if len(e0) else 0.0
     if not (len(e1) == len(e0) and gap <= 1e-6):
         raise ProjectionError(f"the extended run's equity differs from tonight's by up to HK${gap:,.6f}")
-    return {"r": r, "next_bar": nd.isoformat(), "CAL": CAL_ext}
+    return {"r": r, "next_bar": nd.isoformat(), "CAL": CAL_ext,
+            # the extended inputs, for own_facts.py: the same flags and prices this run read
+            "ext": {"pan": pan_ext, "DATA": data_ext, "real": real_ext, "IND": IND_ext,
+                    "reg": reg_ext, "ctry": ctry_ext}}
 
 
 def _lot(tk: str, mkt: str) -> int:

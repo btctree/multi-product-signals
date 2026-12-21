@@ -303,7 +303,42 @@ def validate_book(b: dict, today: dt.date | None = None, max_age_days: int | Non
                 bad.append(f"{stem}.csv ends {v['last']}, {lag} weekdays before the book's {as_of}")
     if "audit_parity" not in b:
         bad.append("audit_parity missing")
-    return bad + validate_next_open(b)
+    return bad + validate_next_open(b) + validate_own_facts(b)
+
+
+def validate_own_facts(b: dict) -> list:
+    """The facts the live bot trades from: the bot's own check (execution/v19_own.py, standard
+    library only), and that they belong to this book's close and bar."""
+    ex = str(Path(__file__).resolve().parent.parent.parent / "execution")
+    if ex not in sys.path:
+        sys.path.append(ex)
+    import v19_own
+    f = b.get("own_facts")
+    bad = v19_own.facts_problem(f)
+    if bad:
+        return [bad]
+    out = []
+    if f["close"] != b.get("as_of_bar"):
+        out.append(f"own_facts are for {f['close']}, the book for {b.get('as_of_bar')}")
+    if f["bar"] != b.get("bars"):
+        out.append(f"own_facts plan bar {f['bar']}, but the book has {b.get('bars')} bars")
+    # No check that every stock of the 2015 model has prices here: those are the shadow's
+    # holdings, not the account's, and one with no bar for 8 sessions (bought out, halted)
+    # would stop every build for good (review 21 Dec 2026). The bot leaves a holding of its
+    # own that the facts do not price to its stored cut-loss, with a daily alert.
+    return out
+
+
+def dump_book(b: dict) -> str:
+    """The book as it is written: readable, with own_facts on one line (hundreds of prices)."""
+    f = b.get("own_facts")
+    if f is None:
+        return json.dumps(b, indent=1) + "\n"
+    mark = "@own_facts@"
+    text = json.dumps(dict(b, own_facts=mark), indent=1)
+    if text.count(json.dumps(mark)) != 1:
+        raise ValueError("the book already contains the own_facts marker")
+    return text.replace(json.dumps(mark), json.dumps(f, separators=(",", ":"))) + "\n"
 
 
 NEXT_ACTIONS = ("BUY", "SELL", "TRIM", "ADD")

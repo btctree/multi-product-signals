@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="d9517626ab1b">
+  <meta name="app-build" content="41d20005aebf">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -2449,8 +2449,11 @@ function fundTargetHTML(sym, short){
   }
   const when=w.after?'after the next open':'at that close';
   const day=mIsDay(w.day)?mDay(w.day,false):'';
+  if(w.none&&v19OwnMode()) return short?'not in the 2015 model':'0%: not in the 2015 model (shadow) '+when+'.';
   if(w.none) return short?'not in V19’s book':'0%: not in V19’s book '+when+(day?' (book of the '+E(day)+' close)':'')+'.';
   const pc=Number(w.pct).toFixed(1)+'%';
+  if(v19OwnMode()) return (short?'2015 model '+pc:pc+' of the 2015 model (shadow, not copied) '+when
+    +(day?' (book of the '+E(day)+' close)':'')+'.');
   // held in the stock book: said, since the stock book's cap (20%) is not the sleeve's
   if(short) return 'V19 target '+pc+(w.stock?(w.etf?' (stock book + sleeve)':' (stock book)'):'');
   return pc+' of the trading money '+when+(day?' (book of the '+E(day)+' close)':'')
@@ -2484,7 +2487,7 @@ function fundCardHTML(sym, p){
     <div class="fund-rows">
       <div><span>Its role in V19</span><p>${E(f.role)}</p></div>
       <div><span>V19 cap</span><p>${E(f.cap)}</p></div>
-      <div><span>V19 target weight</span><p data-fund-target="${E(sym)}">${fundTargetHTML(sym, false)}</p></div>
+      <div><span>${v19OwnMode()?'2015 model’s weight':'V19 target weight'}</span><p data-fund-target="${E(sym)}">${fundTargetHTML(sym, false)}</p></div>
     </div>
     <div class="nm" style="margin-top:6px;overflow-wrap:anywhere">${fundSignalNote(f)}${link?' Fund facts: '+link+'.':''}</div>
   </div>`;
@@ -5843,7 +5846,13 @@ function renderModel(){
   const b=V19B, g=(b&&b.guards)||{}, curves=MCURVES||[], logs=MLOGS||[];
   // V19 trading mode (step 2): the words follow the bot's published config.live_model
   const v19Live=liveModel()==='V19';
-  let h=v19Live?'<div class="card" style="border-left:3px solid var(--blue)">'+
+  let h=v19Live&&v19OwnMode()?'<div class="card" style="border-left:3px solid var(--blue)">'+
+    '<b>V19 is the live model, on this account’s own money.</b><div class="muted">Each evening the bot '+
+    'applies V19’s rules (its signals, cut-losses, stock limit and fund sleeves) to the account’s own cash '+
+    'and holdings and places every order; they are on the Actions tab. The V19 line on this tab is the model '+
+    'V19 has run since May 2015 from HK$200,000: a <b>shadow</b> for comparison - the bot no longer copies '+
+    'its holdings. Positions, History and Calendar show your real account.</div></div>'
+    :v19Live?'<div class="card" style="border-left:3px solid var(--blue)">'+
     '<b>V19 is the live model.</b><div class="muted">The bot trades V19-Cap30-Live’s book and places '+
     'every order; its orders and the book are on the Actions tab. This tab shows V19 and the original '+
     'model (D3+E1 with tie-break A, the rules the bot traded until the switch) side by side. Positions, '+
@@ -6448,6 +6457,13 @@ function v19HeadlineNote(){
     pack of 14 Dec 2026 (data/v19_headline.json says how each figure was taken).`
     :'Its audited backtest figures are not in this build.')+`</div>`;
 }
+// V19's rules on the account's own money (ib_bot V19_OWN_ACCOUNT, 20 Dec 2026): the bot's last
+// V19 run says so in its block ("method": "own account"). The model V19 has run since 2015 is
+// then a shadow: its book is shown for comparison and nothing is copied from it.
+function v19OwnMode(){
+  const p=v19Plan();
+  return !!(p&&p.method==='own account');
+}
 // The V19 plan the bot published with its last trading run (bot_state.json "v19"): in D3+E1
 // mode a dry run it did NOT send, in V19 mode the orders it sent. null before the first one.
 function v19Plan(){
@@ -6471,10 +6487,14 @@ function v19ActionsHTML(){
   // would send - still marked not traded.
   const pending=v19Pending(), p=v19Plan();
   let h=`<div class="sec-h">V19 signals — the bot trades these · ${mEsc(DATA.generated)}</div>`+
-    `<div class="card" style="border-left:3px solid var(--blue);padding:10px 14px"><div class="nm">
-      <b>Live model: V19-Cap30-Live.</b> Each trading run sells what V19 no longer holds and buys its book
+    `<div class="card" style="border-left:3px solid var(--blue);padding:10px 14px"><div class="nm">`+
+      (v19OwnMode()?`<b>Live model: V19-Cap30-Live, on this account’s own money.</b> Each evening run applies
+      V19’s rules - its signals, cut-losses, stock limit and fund sleeves - to the account’s own cash and
+      holdings, and sends the orders for the next open. First the orders of the bot’s last run, then what
+      V19 holds in this account, then the model V19 has run since 2015, now a shadow that is not copied.`
+      :`<b>Live model: V19-Cap30-Live.</b> Each trading run sells what V19 no longer holds and buys its book
       at the next open, in board lots, sized from V19's target weights on the bot's own trading money.
-      First the orders of the bot's last run, then the book they come from.</div>`+
+      First the orders of the bot's last run, then the book they come from.`)+`</div>`+
       (pending?`<div class="nm" data-pending="1" style="margin-top:8px;font-weight:700;color:var(--txt)">${
         mEsc(v19PendingLine())}.</div>`
         // the 10:00 UTC run in V19 mode: a stops-only pass - shown, with what it checked
@@ -6482,7 +6502,40 @@ function v19ActionsHTML(){
         :p&&p.mode==='plan'?`<div class="nm" style="margin-top:6px">Its last dry run (not traded) is below:
           what V19 would have sent then.</div>`+v19PlanBody(p, false):'')
       :v19PlanBody(p, true))+`</div>`;
-  return h+v19BookHTML(actBook(), pending);
+  return h+(v19OwnMode()?v19OwnHTML(p):'')+v19BookHTML(actBook(), pending&&!v19OwnMode());
+}
+// What V19 holds in THIS account (ib_bot _v19_own_show, the block's "own"): each stock with the
+// price it was bought at, its cut-loss and how many sessions it has been held; the funds; and
+// the market as V19 read it at the last close.
+function v19OwnHTML(p){
+  const E=mEsc, o=(p&&p.own&&typeof p.own==='object')?p.own:null;
+  const num=v=>{ const n=Number(v); return (v!==null&&v!==''&&Number.isFinite(n))?n:null; };
+  let h=`<div class="sec-h" style="margin-top:14px">V19 in this account</div>`;
+  if(!o) return h+'<div class="muted">The bot has not published V19’s record for this account yet.</div>';
+  const st=(Array.isArray(o.stocks)?o.stocks:[]).filter(x=>x&&typeof x==='object');
+  const fd=(Array.isArray(o.funds)?o.funds:[]).filter(x=>x&&typeof x==='object');
+  const m=(o.market&&typeof o.market==='object')?o.market:null;
+  h+='<div class="card" data-v19-own="1" style="padding:10px 14px;overflow-wrap:anywhere">';
+  if(m){
+    const reb=Array.isArray(m.rebalance)?m.rebalance.filter(Boolean):[];
+    h+=`<div class="nm">At the ${E(String(o.close||'last').slice(0,10))} close: stocks may be up to
+      <b>${num(m.stock_limit_pct)!=null?E(num(m.stock_limit_pct).toFixed(0)):'?'}%</b> of the account (now
+      ${num(m.stocks_pct)!=null?E(num(m.stocks_pct).toFixed(0)):'?'}%) · ${m.defensive?'defensive: the money outside stocks goes to bond, dollar and gold funds or BIL'
+      :'calm: the money outside stocks goes to growth funds or BIL'} · ${Number(m.slots_used)||0} of 10 stock places used ·
+      ${Number(m.signals)||0} signal${Number(m.signals)===1?'':'s'} at that close${reb.length?' · fund rebalance: '+E(reb.join(', ')):''}.</div>`;
+  }
+  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">Stocks (${st.length})</div>`;
+  h+=st.length?'<div class="list-wrap" style="margin-top:4px">'+st.map(x=>`<div class="list-row" style="display:block;cursor:default">
+      <b>${E(x.symbol)}</b> <span class="pill">qty ${num(x.qty)!=null?E(num(x.qty).toLocaleString('en-GB')):'—'}</span>${x.selling
+      ?' <span class="pill" style="background:rgba(255,107,107,.18);color:var(--red);font-weight:700">SELLING</span>':''}
+      <div class="nm">bought ${num(x.entry)!=null?E(money(num(x.entry))):'—'} · last close ${num(x.last)!=null?E(money(num(x.last))):'—'}
+      · cut-loss ${num(x.stop)!=null?E(money(num(x.stop))):'—'} · held ${Number(x.sessions)||0} session${Number(x.sessions)===1?'':'s'}${
+      x.signal?' · '+E(String(x.signal)):''}</div></div>`).join('')+'</div>'
+    :'<div class="nm">None yet: V19 buys a stock on a new signal that fits a free place and the stock limit.</div>';
+  h+=`<div class="nm" style="margin-top:8px;font-weight:700;color:var(--txt)">Funds (${fd.length})</div>`;
+  h+=fd.length?'<div class="nm">'+fd.map(x=>'<b>'+E(x.symbol)+'</b> '+(num(x.qty)!=null?E(num(x.qty).toLocaleString('en-GB')):'—')).join(' · ')+'</div>'
+    :'<div class="nm">None.</div>';
+  return h+'</div>';
 }
 // A V19 run outside the evening window (or on a refused or stale book) only checks stops
 // (ib_bot _v19_stop_exits): the block says "exits_only" with "stop_checks", one per holding -
@@ -6645,10 +6698,15 @@ function v19Managed(b){
   if(b.model==='V19') return true;
   if(liveModel()!=='V19'||botLiveModel()!=='V19') return false;
   const sym=String(b.symbol||'').toUpperCase();
+  if(v19OwnMode()){
+    const o=(v19Plan()||{}).own||{};
+    return [...(Array.isArray(o.stocks)?o.stocks:[]), ...(Array.isArray(o.funds)?o.funds:[])]
+      .some(x=>x&&String(x.symbol||'').toUpperCase()===sym);
+  }
   const fk=fundKey(b.symbol, b.ccy);
   if(fk&&v19BookFund(fk)) return true;
   const chk=v19StopChecks().find(c=>String(c.symbol||'').toUpperCase()===sym);
-  if(chk) return chk.stop_from==='V19 book';
+  if(chk) return V19_STOP_FROM.includes(chk.stop_from);
   const bk=actBook(); if(!bk) return false;
   const rows=Array.isArray(bk.target_after_next_open)?bk.target_after_next_open:(Array.isArray(bk.stocks)?bk.stocks:[]);
   const t=rows.find(r=>r&&String(r.ticker||'').toUpperCase()===sym);
@@ -6666,8 +6724,10 @@ function v19StopOf(b){
   const sym=String((b&&b.symbol)||'').toUpperCase();
   const chk=v19StopChecks().find(c=>String(c.symbol||'').toUpperCase()===sym);
   const s=Number(chk&&chk.stop);
-  return chk&&chk.stop_from==='V19 book'&&s>0?s:null;
+  return chk&&V19_STOP_FROM.includes(chk.stop_from)&&s>0?s:null;
 }
+// how the bot names a V19 stop: from the 2015 model's book (copy mode), or this account's own
+const V19_STOP_FROM=['V19 book','V19, this account'];
 function actBook(){
   const f=ACT_BOOK, j=(f&&f.kind==='ok')?f.j:null;
   return (j&&typeof j==='object'&&!Array.isArray(j)&&j.schema==='v19_target_book/1')?j:null;
@@ -6699,7 +6759,8 @@ function v19SwitchDiffHTML(rows){
 }
 function v19BookHTML(b, pending){
   const E=mEsc, f=ACT_BOOK;
-  let h=`<div class="sec-h" style="margin-top:14px">V19's book</div>`;
+  const own=v19OwnMode();
+  let h=`<div class="sec-h" style="margin-top:14px">${own?'The 2015 model (shadow) - not copied':'V19\'s book'}</div>`;
   if(!b){
     if(!f) return h+'<div class="muted">Loading V19’s book…</div>';
     return h+mCard(f.kind==='rate'||f.kind==='unreachable'?'amber':'red','V19’s target book could not be shown.',
@@ -6751,8 +6812,10 @@ function v19BookHTML(b, pending){
   const sum=rows.reduce((s,x)=>s+(num(x.weight_pct)||0),0)+(cash||0);
   if(tg&&Math.abs(sum-100)>0.5) h+=`<div class="nm" style="margin-top:6px;color:var(--amber)">The weights and cash
     add up to ${sum.toFixed(1)}%, not 100%.</div>`;
-  return h+`<div class="nm" style="margin-top:8px">Weights of the trading money, not share counts: the bot
-    sizes each order from them, rounded down to a board lot.</div></div>`;
+  return h+(own?`<div class="nm" style="margin-top:8px">The holdings of the model V19 has run since May 2015
+    from HK$200,000, many times this account. Shown for comparison: the bot does not copy them.</div></div>`
+    :`<div class="nm" style="margin-top:8px">Weights of the trading money, not share counts: the bot
+    sizes each order from them, rounded down to a board lot.</div></div>`);
 }
 
 </script>

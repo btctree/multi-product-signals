@@ -419,6 +419,8 @@ const test=String.raw`(async()=>{
   BOT={config:{live_model:'D3E1'}, positions:[]}; renderModel(); R.mD3=document.querySelector('#v-model').innerHTML;
   BOT={config:{live_model:'V19'}, positions:[{symbol:'TBF', qty:200}]}; renderModel();
   R.mV19=document.querySelector('#v-model').innerHTML;
+  BOT={config:{live_model:'V19'}, positions:[], v19:{mode:'live', method:'own account'}}; renderModel();
+  R.mOwn=document.querySelector('#v-model').innerHTML;
   await settle();
   // ---------------- H1: V19 mode, each planned order with the bot's own result
   ACT_BOOK={kind:'ok', j:CASES.book}; ACT_BOOK_AT=Date.now(); DATA=CASES.data;
@@ -550,6 +552,25 @@ const test=String.raw`(async()=>{
   R.pLoad={tried:LIVE_TRIED, mode:liveModel(), h:hdr(), file:!!LIVE_FILE};
   globalThis.ROUTE=u=>Promise.resolve(u.includes('live_model.json')?resp(200,'{"live_model":5}'):resp(404,''));
   LIVE_FILE=null; await loadLiveModel(); R.pBad={file:LIVE_FILE, mode:liveModel()};
+  // V19's rules on the account's own money (20 Dec 2026): the 2015 model is the shadow
+  const OWN={mode:'live', method:'own account', at:'2026-12-21 23:35 UTC', book_as_of:'2026-12-21',
+    settled_close:'2026-12-21', stale:false, trading_nav_hkd:200250,
+    orders:[{symbol:'AAA',action:'BUY',qty:12,kind:'entry',px_local:100,ccy:'USD',est_hkd:9336,reason:'entry signal D3-Brk'}],
+    results:[{symbol:'AAA',action:'BUY',qty:12,status:'sent',note:''}],
+    skips:[{symbol:'4502.T',reason:'signal E-Dip, but one lot (100) costs HK$32,924 and its slot is HK$9,932'}],
+    own:{close:'2026-12-21', stocks:[{symbol:'NV<b>DA',qty:5,entry:180,stop:170.5,last:185,sessions:3,signal:'D3-Brk',selling:true}],
+         funds:[{symbol:'TBF',qty:259},{symbol:'BIL',qty:19}],
+         market:{stock_limit_pct:23.2,stocks_pct:4.5,defensive:true,rebalance:['the 15-session rebalance'],signals:1,slots_used:1}}};
+  ACT_BOOK={kind:'ok', j:CASES.book}; LIVE_FILE=LF;
+  BOT={config:{live_model:'V19', at:'2026-12-21 23:35 UTC', live_model_since:'2026-12-16 23:35 UTC'},
+       positions:POS, activity:[], v19:OWN};
+  renderActions();
+  R.own={a:act(), pend:v19Pending(),
+         managed:[{symbol:'NV<b>DA'},{symbol:'TBF',ccy:'USD'},{symbol:'COP',stop:128.085},{symbol:'7832.T',stop:6854.955}].map(v19Managed),
+         chk:(()=>{ BOT.v19=Object.assign({},OWN,{stop_checks:[{symbol:'NV<b>DA',stop_from:'V19, this account',stop:170.5}]});
+                    return v19StopOf({symbol:'NV<b>DA'}); })(),
+         fund:(()=>{ BOT.v19=OWN; return [fundTargetHTML('TBF', true), fundTargetHTML('TBF', false)]; })()};
+  BOT.v19={...OWN, own:null}; renderActions(); R.ownNone=act();
   // the headline when the build carries none: data/v19_headline.json read raw
   LIVE_FILE=LF; V19HL_RAW=null; V19HL_TRIED=false; DATA=Object.assign({},CASES.data,{headline_v19:null});
   globalThis.ROUTE=u=>Promise.resolve(u.includes('v19_headline.json')?resp(200,JSON.stringify(CASES.hlfile)):resp(404,''));
@@ -873,6 +894,29 @@ def t5b_model_tab_words(R):
           "'V19 is the live model' and no 'nothing will be bought' in V19 mode OK")
 
 
+def t13_own_account_words(R):
+    o = R["own"]
+    a = o["a"]
+    assert "on this account’s own money" in a and "sized from V19's target weights" not in a, a[:600]
+    assert "V19 in this account" in a and "The 2015 model (shadow) - not copied" in a and "V19's book" not in a
+    assert "the bot does not copy them" in a and "the bot\n    sizes each order from them" not in a
+    assert "What the first" not in a and not o["pend"]
+    assert "NV&lt;b&gt;DA" in a and "NV<b>DA" not in a, "a symbol from the file was not escaped"
+    assert "cut-loss 170.50" in a or "cut-loss 170.5" in a, a[a.index("V19 in this account"):][:900]
+    assert "SELLING" in a and "held 3 sessions" in a and "<b>TBF</b> 259" in a and "<b>BIL</b> 19" in a
+    assert "up to\n      <b>23%</b>" in a or "<b>23%</b>" in a
+    assert "fund rebalance: the 15-session rebalance" in a and "1 of 10 stock places used" in a
+    assert "4502.T" in a and "HK$32,924" in a
+    assert o["managed"] == [True, True, False, False], o["managed"]       # the 2015 book's names are not ours
+    assert o["chk"] == 170.5, o["chk"]
+    assert o["fund"][0].startswith("2015 model ") and "shadow, not copied" in o["fund"][1], o["fund"]
+    assert "not published V19’s record for this account yet" in R["ownNone"]
+    m = R["mOwn"]
+    assert "on this account’s own money" in m and "<b>shadow</b>" in m and "no longer copies" in m
+    print("t13 own-account mode: the orders, V19's record in this account, and the 2015 model "
+          "named a shadow that is not copied - on Actions, the Model tab and the fund cards OK")
+
+
 def _row(h, sym, act):
     i = h.index('<b class="%s">%s</b> <b>%s</b>' % ("pnl-pos" if act == "BUY" else "pnl-neg", act, sym))
     return h[i:h.index("</div></div></div>", i)]
@@ -1131,6 +1175,7 @@ if __name__ == "__main__":
         t9_backfilled_rows(R)
         t10_switched_before_the_bot_runs(R)
         t12_stops_only_runs_and_the_newer_word(R)
+        t13_own_account_words(R)
     t6_wiring()
     t11_switch_file_matches_the_bot()
     print("ALL V19 PAGE TESTS PASS" if R is not None else

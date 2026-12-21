@@ -150,7 +150,8 @@ def _secret_key(k):
 # sanitized as any other (a secret-named key INSIDE it still loses its value).
 # A key that is not ticker-shaped (lower case, underscore) gets the key rule.
 SYMBOL_KEYED = frozenset(("map", "pos", "_phone_sold", "_v19_pending", "_v19_whatif",
-                          "files"))
+                          "files", "stk", "funds", "intent", "splits", "retry", "retry_px",
+                          "retry_left", "ib_refused", "frozen"))
 _TICKER_KEY = re.compile(r"^[A-Z0-9^][A-Z0-9.^= -]{0,19}$")
 # key=value secrets: the label may be quoted and camelCase ('session': 'x' in a
 # Python repr - ib_orders' "raw" is str(resp); "accessToken": "x" in JSON;

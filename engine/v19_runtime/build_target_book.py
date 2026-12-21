@@ -54,6 +54,7 @@ sys.path.insert(0, str(HERE))
 import v19_paths  # noqa: E402,F401  (resolves ROOT/SCRATCH for the vendored modules)
 import book_checks as BC  # noqa: E402
 import next_open as NO  # noqa: E402
+import own_facts as OF  # noqa: E402
 import real_etfs as RE  # noqa: E402
 
 REFRESHED_ETF_DIR = v19_paths.SCRATCH / "real_etfs"
@@ -93,6 +94,8 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
     # engine run one session further (next_open.py); raises if it is not the same run
     proj = NO.project(full, CAL, P, DATA, COUNTRY_IDX)
     nxt = NO.book_fields(full, proj, str(CAL[-1].date()))
+    # the market facts the bot applies V19's rules to its OWN account with (own_facts.py)
+    facts = OF.from_projection(full, proj, OF.account_names(REPO))
     del full, proj
 
     nav = float(r["eq"].iloc[-1])
@@ -119,11 +122,12 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
     book = {
         "schema": "v19_target_book/1",
         "advisory_only": True,
-        "note": ("What V19-Cap30-Live holds at this close (stocks, etfs) and after the trades "
-                 "it queued here for the next open (target_after_next_open, next_open). The "
-                 "bot plans from it (execution/v19_adapter.plan_v19) but sends V19 orders only "
-                 "when its LIVE_MODEL is \"V19\"; by default it runs D3+E1 and the V19 plan is "
-                 "a dry run. One book per close: a later build never replaces it."),
+        "note": ("own_facts is what the live bot trades from: V19's signals, scores, market "
+                 "flags and prices at this close, which execution/v19_own.py applies to the "
+                 "account's own cash and holdings. The rest is the shadow: what the model "
+                 "started in 2015 holds at this close (stocks, etfs) and after the trades it "
+                 "queued for the next open (target_after_next_open, next_open). One book per "
+                 "close: a later build never replaces it."),
         "model": "V19-Cap30-Live",
         "generated_utc": generated,
         "as_of_bar": as_of,
@@ -144,6 +148,7 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
         "cash_by_ccy": cash,
         "cash_hkd_equiv": cash_hkd_equiv,
         **nxt,
+        "own_facts": facts,
         "guards": {"max_gross": r["max_gross"],
                    "min_cash_ccy": r["min_cash_ccy"],
                    "max_non_cash_etf_realized_wt": r["max_non_cash_etf_realized_wt"],
@@ -328,7 +333,7 @@ def main() -> int:
         print(f"[v19] {why}: nothing written", flush=True)
         _step_output(wrote=False)
         return 0
-    _write_atomic(Path(a.out), json.dumps(book, indent=1) + "\n")
+    _write_atomic(Path(a.out), BC.dump_book(book))
     _write_atomic(Path(a.curve_out), BC.dump_curve(curve))
     if new_log is not None and log_added > 0:
         _write_atomic(log_path, json.dumps(new_log, indent=1) + "\n")

@@ -428,6 +428,38 @@ prices and the hourly retry".
      A V19 buy is recorded `"model": "V19"` in `state.json` once it FILLS.
      The dry run asks IB's what-if for every V19 instrument (TBF, USDU,
      3042.HK, 3046.HK, the stocks) after the D3+E1 entries, once a day each.
+   - **Own account** (`V19_OWN_ACCOUNT = True`, owner 20 Dec 2026, live from
+     21 Dec): instead of copying the 2015 model's weights (`v19_adapter`), the
+     evening run applies V19's rules to the account's own cash and holdings:
+     `_v19_own_plan` reads the book's `own_facts`, the account's cash by
+     currency (`_v19_own_cash`, the same pockets as `_free_cash_base`), its
+     V19 holdings and the bot's fills since the last evening, then
+     `v19_own.catch_up` (splits, dividends, fills, stops per close) and
+     `v19_own.plan` (orders for the next open). The orders go through the same
+     order path; `_v19_own_commit` stores `state["_v19_own"]` only after they
+     are out. A repeat run for the same close (`v19_own.again`) sends only what
+     IB did not take. Stops-only runs use the account's own stops
+     (`stop_from` "V19, this account"). Refused (stops only) when the book or
+     its facts are missing or stale, the facts' USD/JPY rate is more than 5%
+     off IB's, or the trading money is under HK$1,000. Holdings it cannot
+     explain are frozen and alerted daily. The 2015 model is the shadow line.
+     Only the bot's own working buys ("mps-" stamp or the orders ledger) count
+     as V19's money and places; the owner's hand orders only keep V19 off that
+     name. The first evening (`new_state(takeover=True)`) sets the fund sleeve;
+     a fund order cut by one-pass funding or refused leaves `retry` (the shares
+     still missing): the next evening buys or sells only those, at most
+     `MAX_RETRY` evenings in a row. Names the bot cannot buy (the owner holds the
+     IB symbol by hand, crypto) are passed as `nobuy`, so the next signal gets the
+     place and a fund's weight goes to BIL. A buy IB refused is kept in
+     `_v19_own.ib_refused` and passed as `nobuy` for `V19_REFUSED_BARS` (15)
+     sessions. With a stored record that cannot be read, the plan is refused and
+     the stops-only pass falls back to each holding's stored `v19_stop`
+     (fund parts never sold on it; a split IB has done is not taken for a fall). The nightly facts also price every name the account holds or may be
+     handed (`own_facts.account_names`). Rollback to copy mode
+     (`V19_OWN_ACCOUNT = False`) sells, at the next 23:35 run, every own-signal
+     stock the 2015 book does not hold.
+     Tests: `test_v19_own.py` (the rules), `test_v19_own_bot.py` (through
+     `run()`); proof: `engine/v19_runtime/prove_own_account.py`.
    - **Rollback**: `LIVE_MODEL = "D3E1"` again. With `V19_UNWIND_ON_ROLLBACK =
      True` (default) the next run sells every holding a V19 run bought, market
      at the next open, so D3+E1 restarts from a clean book. Any value of

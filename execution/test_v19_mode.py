@@ -62,6 +62,7 @@ import alerts                                      # noqa: E402
 import broker                                      # noqa: E402
 import daily_signal as ds                          # noqa: E402
 import ib_bot                                      # noqa: E402
+ib_bot.V19_OWN_ACCOUNT = False   # pinned: this suite covers the copy mode (the rollback); V19's rules on the own account: test_v19_own_bot.py
 ib_bot.LIVE_MODEL = "D3E1"   # pinned: each test that needs V19 patches it explicitly; V19 is the shipped model since 2026-12-16
 import ib_orders                                   # noqa: E402
 import ib_web                                      # noqa: E402
@@ -1214,6 +1215,25 @@ def t11_the_digest_v19_sections():
     msg = digest({"v19": V19_BLOCK}, model="V19")
     assert "published no traded V19 plan" in msg, msg
     assert "Manual mode" in digest({"v19": V19_BLOCK}), "the D3E1 digest's own line is unchanged"
+    # V19's rules on the account's own money (20 Dec 2026): what V19 holds in this account
+    own = dict(sat, method="own account", working=[],
+               skips=[{"symbol": "4502.T", "reason": "one lot costs HK$32,924 and its slot is HK$9,932"}],
+               own={"close": "2026-12-21", "funds": [{"symbol": "TBF", "qty": 259}, {"symbol": "BIL", "qty": 19}],
+                    "stocks": [{"symbol": "N<V", "qty": 5, "entry": 180.0, "stop": 170.5, "last": 185.0,
+                                "sessions": 3, "signal": "D3-Brk", "selling": True}],
+                    "market": {"stock_limit_pct": 23.2, "stocks_pct": 4.5, "defensive": True,
+                               "rebalance": ["the 15-session rebalance"], "signals": 1, "slots_used": 1}})
+    msg = digest({"v19": own}, model="V19")
+    sec = msg[msg.index("V19 IN THIS ACCOUNT"):]
+    assert "the 2015 model is a shadow, not copied" in sec and "Stocks up to <b>23%</b> (now 4%)" in sec, sec
+    assert "defensive · 1 of 10 places · 1 signal(s) · fund rebalance: the 15-session rebalance" in sec, sec
+    assert "<code>N&lt;V 5</code> cut-loss 170.5 · held 3 session(s) · <b>SELLING</b>" in sec, sec
+    assert "Funds: TBF 259, BIL 19" in sec and "4502.T: one lot costs HK$32,924" in sec, sec
+    assert msg.index("V19 IN THIS ACCOUNT") < msg.index("POSITIONS"), msg
+    assert "V19 IN THIS ACCOUNT" not in digest({"v19": sat}, model="V19"), "copy mode has no such section"
+    for odd in (None, "x", {"market": "x", "stocks": [None, 3], "funds": "x"}):
+        msg = digest({"v19": dict(own, own=odd)}, model="V19")
+        assert "POSITIONS" in msg, odd
     # ONE switch: the digest has no flag of its own, it follows config.live_model
     assert not hasattr(ds, "LIVE_MODEL"), "daily_signal must not carry its own switch"
     assert ds.live_model({}) == "D3E1" and ds.live_model({"config": {"live_model": "v19"}}) \
@@ -1761,10 +1781,10 @@ def t23_unattributable_holdings_send_nothing():
     # rest are still judged on their stops
     real = ib_bot._bot_and_hand_qty
 
-    def one_bad(rows, sym, cid, ids):
+    def one_bad(rows, sym, *a):
         if sym == "TMO":
             raise ValueError("bad row")
-        return real(rows, sym, cid, ids)
+        return real(rows, sym, *a)
     ib = v19_ib()
     err, st, lines, pub, _ = bot_run(ib_bot, ib, [], state=V19_STATE, V19_BOOK=book_p,
                                      cards=cards, LIVE_MODEL="V19", _v19_planner=lambda: fake_plan,

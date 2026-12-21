@@ -123,7 +123,11 @@ class VendoredFiles(unittest.TestCase):
         library from requirements-v19.txt, or a file vendored here - nothing from
         Antigravity's private scratch folder (the fault that stopped CI)."""
         local = {p.stem for p in VENDORED}
-        allowed = set(sys.stdlib_module_names) | {"numpy", "pandas", "yfinance", "requests", "psutil"} | local
+        # v19_own: the live bot's own module in this repo's execution/ (prove_own_account.py
+        # runs it beside the engine), not Antigravity's folder
+        self.assertTrue((HERE.parent.parent / "execution" / "v19_own.py").exists())
+        allowed = (set(sys.stdlib_module_names) | {"numpy", "pandas", "yfinance", "requests", "psutil"} | local
+                   | {"v19_own"})
         for p in VENDORED:
             tree = ast.parse(p.read_text(encoding="utf-8"))
             stack = list(tree.body)
@@ -259,6 +263,32 @@ GOOD_BOOK = {  # the audited 11-Dec book, plus the fields the pipeline now adds
     "target_cash_pct": 23.3315,
     "next_open_projection": {"next_bar": "2026-12-14", "history_identical": True},
 }
+
+
+def own_facts_for(b, n=8):
+    """Facts the live bot trades from (own_facts.py), the smallest usable set for book b: its
+    close and bar, and a price for every stock it holds (20 Dec 2026)."""
+    sys.path.insert(0, str(HERE.parent.parent / "execution"))
+    import v19_own as O
+    end = dt.date.fromisoformat(b["as_of_bar"])
+    d = []
+    while len(d) < n:
+        if end.weekday() < 5:
+            d.insert(0, end.isoformat())
+        end -= dt.timedelta(days=1)
+    ccy = {"US": "US", "JP": "JP", "HK": "HK"}
+    return {"schema": O.FACTS_SCHEMA, "bar": b["bars"], "close": d[-1], "dates": d,
+            "fx": {"USD": [7.78] * n, "JPY": [0.05] * n}, "mt": {m: [1] * n for m in ccy},
+            "stress": False, "cpi_cut": 0.0, "w_market": 1.0,
+            "funds": {s: [25.0] * n for s in O.FUNDS},
+            "def_score": {s: -1.0 for s in O.DEF_FUNDS}, "def_vol": {s: 0.15 for s in O.DEF_FUNDS},
+            "idle_score": {s: -1.0 for s in O.IDLE_FUNDS}, "cands": [],
+            "px": {x["ticker"]: {"mk": x["market"], "lot": 100 if x["market"] != "US" else 1,
+                                 "c": [x["last"]] * n, "a": [1.0] * n} for x in b["stocks"]},
+            "seed": {"vt_w": 1.0, "was_defensive": False, "returns": [0.0] * 20}}
+
+
+GOOD_BOOK["own_facts"] = own_facts_for(GOOD_BOOK)
 
 
 class Book(unittest.TestCase):
@@ -1154,12 +1184,15 @@ class SettledUsClose(unittest.TestCase):
         """The commit job runs book_checks.py with nothing installed; the holiday table it now
         loads must be standard library too (and Python 3.9: the VM loads the same file)."""
         root = HERE.parent / "nyse_holidays.py"
-        for path in (HERE / "book_checks.py", root):
+        # book_checks loads execution/v19_own.py (the live bot's facts check, 20 Dec 2026):
+        # that file is held to the same rule
+        own = HERE.parent.parent / "execution" / "v19_own.py"
+        for path in (HERE / "book_checks.py", root, own):
             tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 9))
             mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
             mods |= {str(n.module).split(".")[0] for n in ast.walk(tree)
                      if isinstance(n, ast.ImportFrom) and not n.level}
-            self.assertTrue(mods <= set(sys.stdlib_module_names), (path.name, mods))
+            self.assertTrue(mods - {"v19_own"} <= set(sys.stdlib_module_names), (path.name, mods))
 
 
 class RefreshReachesTheUsClose(unittest.TestCase):
@@ -1460,6 +1493,68 @@ class BuildRefusesAShortBook(unittest.TestCase):
         rc, wrote, _ = self._main("2026-12-24", "2026-12-24",
                                   now=dt.datetime(2026, 12, 25, 22, 41, tzinfo=dt.timezone.utc))
         self.assertEqual((rc, wrote), (0, True))
+
+
+class OwnFacts(unittest.TestCase):
+    """The facts the live bot trades from (20 Dec 2026): a book without them, or with facts for
+    another close or bar, or without a price for a stock it holds, is not committed."""
+
+    def test_good(self):
+        self.assertEqual(BC.validate_own_facts(GOOD_BOOK), [])
+
+    def test_missing(self):
+        b = copy.deepcopy(GOOD_BOOK)
+        del b["own_facts"]
+        self.assertIn("the book carries no own_facts", BC.validate_book(b))
+
+    def test_other_close_or_bar(self):
+        b = copy.deepcopy(GOOD_BOOK)
+        b["own_facts"] = own_facts_for(dict(b, as_of_bar="2026-12-10"))
+        self.assertTrue(any("own_facts are for 2026-12-10" in x for x in BC.validate_book(b)))
+        b = copy.deepcopy(GOOD_BOOK)
+        b["own_facts"]["bar"] = b["bars"] - 1
+        self.assertTrue(any("own_facts plan bar" in x for x in BC.validate_book(b)))
+
+    def test_a_shadow_stock_without_prices_does_not_stop_the_book(self):
+        # the 2015 model holding a stock with no bar for 8 sessions (bought out, halted) must
+        # not stop every build (review 21 Dec 2026): it is the shadow's, not the account's
+        b = copy.deepcopy(GOOD_BOOK)
+        del b["own_facts"]["px"]["7832.T"]
+        self.assertEqual(BC.validate_book(b), [])
+
+    def test_account_names(self):
+        import json
+        import own_facts as OF
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "data").mkdir()
+            (Path(d) / "execution").mkdir()
+            (Path(d) / "data" / "bot_state.json").write_text(json.dumps(
+                {"positions": [{"symbol": "TBF"}, {"symbol": "7832.T"}, "x", {"qty": 3}]}), encoding="utf-8")
+            (Path(d) / "data" / "bot_internal_state.json").write_text(json.dumps(
+                {"state": {"map": {"6367": "6367.T"}, "pos": {"IBKR": {}},
+                           "_v19_own": {"stk": {"NVDA": {}}, "funds": {"BIL": {}}, "intent": {"0700.HK": {}}}}}),
+                encoding="utf-8")
+            (Path(d) / "execution" / "adopt.json").write_text(json.dumps(
+                {"adopt": [{"symbol": "MSFT"}, {"symbol": "7203"}, {"symbol": "700"}]}), encoding="utf-8")
+            got = OF.account_names(d)
+            self.assertEqual(got, {"TBF", "7832.T", "6367.T", "IBKR", "NVDA", "BIL", "0700.HK",
+                                   "MSFT", "7203", "700"})
+            self.assertEqual(OF._panel_names(["MSFT", "7203.T", "0700.HK", "AAPL"], got),
+                             {"MSFT", "7203.T", "0700.HK"})
+            self.assertEqual(OF.account_names(Path(d) / "nowhere"), set())
+
+    def test_bad_facts(self):
+        b = copy.deepcopy(GOOD_BOOK)
+        b["own_facts"]["fx"]["USD"][-1] = 0
+        self.assertIn("own_facts has no usable USD rate", BC.validate_book(b))
+
+    def test_written_on_one_line_and_read_back(self):
+        import json
+        text = BC.dump_book(GOOD_BOOK)
+        self.assertEqual(json.loads(text), json.loads(json.dumps(GOOD_BOOK)))
+        line = [x for x in text.splitlines() if x.lstrip().startswith('"own_facts"')]
+        self.assertEqual(len(line), 1)
+        self.assertTrue(line[0].rstrip(",").endswith("}"))
 
 
 class AuditParityLabel(unittest.TestCase):

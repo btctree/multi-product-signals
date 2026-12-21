@@ -3792,6 +3792,16 @@ def _ks_shadow_block(prev):
 LIVE_MODEL = "V19"
 V19_PLAN = "shadow"
 V19_UNWIND_ON_ROLLBACK = True
+# V19 on this account (owner, 20 Dec 2026: "build it, and go live. the v19 from
+# 2015 run as shadow"). True: V19's own rules decide with THIS account's cash and
+# holdings (execution/v19_own.py, from the "own_facts" the nightly build puts in
+# the book). The model that started in 2015 keeps running beside it as a shadow;
+# nothing is copied from it. False is the rollback: the bot copies the 2015
+# model's weights again (v19_adapter.plan_v19), as it did from 16 to 20 Dec 2026.
+# That is a full swap, not a pause: copy mode sells, at the next open, every stock
+# it bought on this account's own signals that the 2015 model does not hold.
+V19_OWN_ACCOUNT = True
+V19_OWN_KEY = "_v19_own"     # state.json: this account's side of V19's rules
 V19_CRYPTO_ETFS = frozenset(("3042.HK", "3046.HK"))
 V19_MODEL_TAG = "V19"
 V19_ORDER_SLACK = 1.01
@@ -3806,6 +3816,9 @@ V19_WHATIF_MAX = 24          # what-if previews per run (one per V19 instrument)
 # with one alert a day. A buys-only plan just drops the refused buys. An answer
 # about cash is not a refusal: each buy is funded by a conversion at send time.
 V19_PREFLIGHT = True
+# A buy IB refused (pre-trade check or the order itself) is left out of the own-account
+# plan for this many sessions; its money goes to the next signal, a fund's to BIL.
+V19_REFUSED_BARS = 15
 V19_PREFLIGHT_CASH_WORDS = ("insufficient", "available funds", "buying power",
                             "equity with loan", "cash balance", "initial margin",
                             "cash needed", "cash available")
@@ -3933,14 +3946,23 @@ def _is_bot_fill(r, bot_ids):
     return oid not in (None, "") and str(oid).strip() in bot_ids
 
 
-def _bot_and_hand_qty(rows, sym_local, conid, bot_ids):
+def _v19_splits(state, ysym):
+    """The splits V19 has confirmed in a holding: [[date, shares for each 1], ...]."""
+    own = state.get(V19_OWN_KEY) if isinstance(state, dict) else None
+    sp = (own.get("splits") or {}).get(ysym) if isinstance(own, dict) else None
+    return sp if isinstance(sp, list) else []
+
+
+def _bot_and_hand_qty(rows, sym_local, conid, bot_ids, splits=()):
     """(bot's shares, owner's shares, fills seen) of one held instrument from its
     fills, oldest first. A buy of the bot's order adds to the bot's shares, the
     owner's buy to the owner's; a sale by the bot takes from the bot's shares
-    first, the owner's own sale from the owner's first."""
+    first, the owner's own sale from the owner's first. `splits` ([[date, ratio]],
+    _v19_splits): every share counted from a fill up to that date became `ratio`."""
     bot = hand = 0.0
     seen = 0
     sel = []
+    todo = sorted(((str(d), float(x)) for d, x in splits or []), key=lambda t: t[0])
     for r in rows or []:
         if not isinstance(r, dict) or str(r.get("symbol")) != str(sym_local):
             continue
@@ -3957,6 +3979,9 @@ def _bot_and_hand_qty(rows, sym_local, conid, bot_ids):
         q = _num(r.get("qty")) or 0.0
         if q <= 0:
             continue
+        while todo and str(r.get("date") or "") > todo[0][0]:
+            x = todo.pop(0)[1]
+            bot, hand = bot * x, hand * x
         seen += 1
         mine = _is_bot_fill(r, bot_ids)
         if str(r.get("side") or "").upper() in ("BOT", "BUY"):
@@ -3969,6 +3994,10 @@ def _bot_and_hand_qty(rows, sym_local, conid, bot_ids):
             t = min(a, q)
             a, b = a - t, max(0.0, b - (q - t))
             bot, hand = (a, b) if mine else (b, a)
+    for _d, x in todo:
+        bot, hand = bot * x, hand * x
+    if splits:                                 # a fraction left by a split is paid in cash
+        bot, hand = float(int(bot + 1e-6)), float(int(hand + 1e-6))
     return max(0.0, bot), max(0.0, hand), seen
 
 
@@ -4013,12 +4042,14 @@ def _v19_managed(state, held):
                 notes.append(f"{ysym}: {qty} held is not a long position - left out")
                 continue
             rec = (state.get("pos") or {}).get(ysym) or {}
-            mq, hand = q, 0.0
+            mq, hand, bot = q, 0.0, None
             if not (isinstance(rec, dict) and rec.get("adopted")):
                 bot, hand, seen = _bot_and_hand_qty(rows, sym_local,
                                                     int(getattr(pos.contract, "conId", 0) or 0),
-                                                    bot_ids)
-                if seen:
+                                                    bot_ids, _v19_splits(state, ysym))
+                if not seen:
+                    bot = None                # no fills: nothing counted (a seed row's holding)
+                else:
                     mq = min(q, bot)
                     if q > bot + 1e-9:
                         unexplained = max(0.0, q - bot - hand)
@@ -4033,7 +4064,7 @@ def _v19_managed(state, held):
             if mq <= 0:
                 continue
             out[ysym] = {"sym_local": sym_local, "pos": pos, "qty": mq, "ib_qty": q,
-                         "hand": hand}
+                         "hand": hand, "bot": bot}
         except Exception as e:
             issues["errors"].append(f"{ysym}: its shares could not be attributed "
                                     f"({type(e).__name__}: {str(e)[:100]})")
@@ -4479,7 +4510,7 @@ def _v19_own_working(open_trades, state):
     return out
 
 
-def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
+def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None, map0=None):
     """Work out the V19 plan from this run's reads. mode "plan" (D3E1 dry run)
     or "live" (V19 mode). Returns (plan block, orders, context); the orders are
     _v19_checked's, and EMPTY whenever the plan is refused. A book read from
@@ -4494,7 +4525,9 @@ def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
              # "orders"; set here so that a refused plan shows them too
              "working": _v19_own_working(open_trades, state)}
     ctx = {"pos_rows": {}, "targets": {}, "prices": {}, "fx": {}, "book": None,
-           "managed": managed or {}}
+           "managed": managed or {}, "map0": map0}
+    if mode == "live" and V19_OWN_ACCOUNT:
+        return _v19_own_plan(ib, state, held, open_trades, now_utc, dry, block, ctx)
     try:
         if managed is None:
             managed, complete, mnotes, issues = _v19_managed(state, held)
@@ -4587,6 +4620,445 @@ def _v19_plan(ib, state, held, open_trades, now_utc, dry, mode, managed=None):
     except Exception as e:
         block["refused"] = f"V19 step failed: {type(e).__name__}: {str(e)[:160]}"
         return block, [], ctx
+
+
+def _v19_own_cash(ib):
+    """({ccy: free cash}, {ccy: HKD per unit}): _free_cash_base's money, currency
+    by currency, for V19's own sizing. Raises when the two do not add up to the
+    same figure, so this can never spend what that rule protects."""
+    bal = cash_by_ccy(ib)
+    cash, fx = {}, {BASE_CCY: 1.0}
+    for c in sorted({str(k).upper() for k in bal} | set(_FX_COMMITTED)):
+        if c in SIZING_SKIP_CCY:
+            continue
+        net = float(bal.get(c, 0.0) or 0.0) - _FX_COMMITTED.get(c, 0.0)
+        if c == BASE_CCY:
+            if net < 0:
+                cash[c] = net
+            continue
+        if abs(net) < 0.5:
+            continue
+        r = fx_rate(ib, c, BASE_CCY)
+        if not r or r != r or r <= 0:
+            if net < 0:
+                raise ValueError(f"{c} {net:,.0f} is owed and has no {BASE_CCY} rate")
+            continue
+        cash[c], fx[c] = net, float(r)
+    own = _own_base_spendable(ib, bal)
+    if own > 0:
+        cash[BASE_CCY] = cash.get(BASE_CCY, 0.0) + own
+    total = sum(v * fx[c] for c, v in cash.items())
+    rule, parts = _free_cash_base(ib)
+    if abs(max(0.0, total) - rule) > 1.0:
+        raise ValueError(f"free cash by currency ({total:,.0f}) is not the bot's free cash "
+                         f"({rule:,.0f})")
+    return cash, fx, rule, parts
+
+
+def _v19_own_fills(rows, smap, since, rates, names=()):
+    """The bot's own stock and fund fills after `since` ("YYYY-MM-DD HH:MM" UTC), in
+    v19_own's form. rates: {ccy: HKD per unit}. names: V19's own (Yahoo) names, for a
+    fill whose IB symbol the map no longer holds - a 10:00 London run clears a holding
+    sold at Tokyo's open before the evening run reads its sale."""
+    out, bot_ids = [], _bot_order_ids()
+    alias = {}
+    for n in names or ():
+        try:
+            c = to_ib(n)
+            alias[(str(c.symbol), str(c.currency).upper())] = n
+        except Exception:
+            pass
+    for r in rows or []:
+        if not isinstance(r, dict) or str(r.get("sec_type") or "STK").upper() == "CASH":
+            continue
+        if str(r.get("ts") or "")[:16] <= str(since)[:16] or not _is_bot_fill(r, bot_ids):
+            continue
+        ysym = (smap.get(str(r.get("symbol")))
+                or alias.get((str(r.get("symbol")), str(r.get("ccy") or "").upper())))
+        q, px = _num(r.get("qty")), _num(r.get("price"))
+        if not ysym or not q or not px:
+            continue
+        fee = (_num(r.get("commission")) or 0.0) * (
+            rates.get(str(r.get("commission_ccy") or r.get("ccy") or "").upper()) or 0.0)
+        out.append({"sym": ysym, "qty": q, "px": px, "ccy": str(r.get("ccy") or "").upper(),
+                    "side": "BUY" if str(r.get("side") or "").upper() in ("BOT", "BUY") else "SELL",
+                    "fee_hkd": fee, "date": str(r.get("date") or r.get("ts"))[:10]})
+    return out
+
+
+def _v19_own_targets(own):
+    """{symbol: {"stop", "last", "ccy", "kind"}} of what this account holds by V19."""
+    import v19_own
+    out = {}
+    for s, x in (own.get("funds") or {}).items():
+        out[s] = {"stop": None, "last": x.get("last_px"), "ccy": "USD", "kind": "etf"}
+    for s, p in (own.get("stk") or {}).items():
+        out[s] = {"stop": round(v19_own.live_stop(p), 6), "last": p.get("last_px"),
+                  "ccy": v19_own.CCY[p["mk"]], "kind": "stock"}
+    return out
+
+
+def _v19_own_due(own):
+    """{symbol: why} for each holding V19 has decided to sell at the next open."""
+    out = {}
+    for s, p in (own.get("stk") or {}).items():
+        if p.get("exit"):
+            out[s] = (f"stop {p['stop']:g} hit at the close" if p["exit"] == "STOP"
+                      else f"held {p['bars']} sessions (V19's maximum)")
+    return out
+
+
+def _v19_own_show(own, plan=None):
+    """This account's V19 holdings for bot_state.json (the page and the digest)."""
+    import v19_own
+    b = {"since": own.get("since"), "close": (own.get("done") or {}).get("close"),
+         "stocks": [{"symbol": s, "qty": p["sh"], "entry": round(p["entry"], 4),
+                     "stop": round(v19_own.live_stop(p), 4), "last": round(p["last_px"], 4),
+                     "sessions": p["bars"], "signal": p.get("sig"), "selling": bool(p.get("exit"))}
+                    for s, p in (own.get("stk") or {}).items()],
+         "funds": [{"symbol": s, "qty": x["sh"], "last": x.get("last_px")}
+                   for s, x in (own.get("funds") or {}).items()]}
+    if plan:
+        b["market"] = plan["market"]
+        b["close"] = plan.get("book_as_of") or b["close"]     # tonight's reading, tonight's close
+    return b
+
+
+def _v19_own_nobuy(names, held, smap):
+    """{Yahoo name: why} for names this bot cannot buy here, known before planning so V19
+    gives the place to the next signal (review 21 Dec 2026): the owner holds the IB symbol by
+    hand (_v19_execute would skip it), crypto, no IB form. Never raises."""
+    out = {}
+    for y in names:
+        try:
+            if y in out:
+                continue
+            if is_crypto_entry({"symbol": y}) and y not in V19_CRYPTO_ETFS:
+                out[y] = "crypto is not traded"
+                continue
+            c = to_ib(y)
+            if c is None:
+                out[y] = "it has no IB contract form"
+                continue
+            sym = str(getattr(c, "symbol", "") or "")
+            owner = (smap or {}).get(sym)
+            if sym in (held or {}) and owner != y:
+                out[y] = (f"IB symbol {sym} is held for {owner}" if owner
+                          else f"the owner holds {sym} by hand")
+        except Exception as e:
+            out[y] = f"it could not be checked ({type(e).__name__})"
+    return out
+
+
+def _v19_own_plan(ib, state, held, open_trades, now_utc, dry, block, ctx):
+    """The live plan when V19_OWN_ACCOUNT: V19's rules on this account's own cash
+    and holdings. Same returns as _v19_plan; ctx["own"] carries what _v19_own_commit
+    stores once the orders are out. Without fresh facts nothing is planned and the
+    caller's stops-only pass runs on the stops this account already has. Changes
+    nothing in `state` but the kept book and the phone-sell bookkeeping.
+    Never raises."""
+    block["method"] = "own account"
+    try:
+        import v19_own
+        kept = state.get(V19_OWN_KEY) if isinstance(state.get(V19_OWN_KEY), dict) else None
+        if kept is not None and kept.get("schema") != v19_own.STATE_SCHEMA:
+            log(f"  !! V19: {V19_OWN_KEY} in state.json has schema {kept.get('schema')!r} - "
+                f"started afresh")
+            kept = None
+        ctx["stop_from"] = "V19, this account"
+        ctx["own_mode"] = True
+        # the holdings first: whatever fails below, the stops-only pass has them to check
+        managed, complete, mnotes, issues = _v19_managed(state, held)
+        ctx.update(managed=managed, fills_complete=complete, issues=issues,
+                   pos_rows={y: (m["sym_local"], m["pos"]) for y, m in managed.items()})
+        if kept:
+            fund_sh, unknown = {}, set()
+            for s_, x in ((kept.get("funds") or {}) if isinstance(kept.get("funds"), dict) else {}).items():
+                try:
+                    fund_sh[s_] = int(x.get("sh") or 0)
+                except Exception:
+                    unknown.add(s_)
+            if not isinstance(kept.get("funds"), dict):
+                unknown |= set(v19_own.FUNDS)
+            ctx["fund_sh"] = fund_sh
+            try:
+                ctx.update(targets=_v19_own_targets(kept), due=_v19_own_due(kept),
+                           no_stop_check=dict(kept.get("frozen") or {}),
+                           seen={y: (t["last"], sum(int((kept.get(b) or {}).get(y, {}).get("sh") or 0)
+                                                    for b in ("stk", "funds")))
+                                 for y, t in _v19_own_targets(kept).items()},
+                           ib_price=lambda p: _num(live_base_price(ib, p.contract, None)))
+                block["own"] = _v19_jsonable(_v19_own_show(kept))
+            except Exception as e:
+                # a damaged record (review 21 Dec 2026): refuse the plan, but every holding
+                # keeps a stop check - V19's last trailing stop as stored with the holding
+                for k in ("targets", "due", "no_stop_check", "seen"):
+                    ctx.pop(k, None)
+                ctx["targets"] = {y: {"stop": _num(p.get("v19_stop"))}
+                                  for y, p in (state.get("pos") or {}).items()
+                                  if isinstance(p, dict) and (_num(p.get("v19_stop")) or 0) > 0}
+                ctx["stop_from"] = "V19 stop stored with the holding"
+                ctx["own_fallback"] = True
+                ctx["ib_price"] = lambda p: _num(live_base_price(ib, p.contract, None))
+                hold = {}
+                try:
+                    hold = {str(y): str(w) for y, w in (kept.get("frozen") or {}).items()}
+                except Exception:
+                    pass
+                for s_ in unknown:           # a fund whose V19 share count is unreadable
+                    hold.setdefault(s_, "V19's fund part of it could not be read")
+                ctx["no_stop_check"] = hold
+                raise ValueError(f"the stored V19 record could not be read: "
+                                 f"{type(e).__name__}: {str(e)[:120]}")
+        for n in mnotes:
+            log(f"  V19 input: {n}")
+        if issues["extra"]:
+            block["not_bots_shares"] = _v19_jsonable(issues["extra"])
+        book, why = _v19_load_book()
+        if book is not None:
+            block["book_source"] = "file"
+            if not dry:              # without the prices: state.json is rewritten every run
+                state["_v19_book"] = {k: v for k, v in book.items() if k != "own_facts"}
+            _v19_signals(state, book, managed, dry)      # kept for the rollback
+            block["book_as_of"] = book.get("as_of_bar")
+            block["book_generated_utc"] = book.get("generated_utc")
+            ctx["book"] = book
+        if issues["errors"]:
+            block["attribution_error"] = "; ".join(issues["errors"])[:400]
+            block["refused"] = ("the bot's own holdings could not be worked out: "
+                                + block["attribution_error"])[:300]
+            log(f"  !! V19: {block['refused']}")
+            return block, [], ctx
+        if book is None:
+            block["refused"] = why
+            return block, [], ctx
+        if not block["settled_close"] or book.get("as_of_bar") != block["settled_close"]:
+            block["stale"] = True            # V19 trades on the last close or not at all
+            return block, [], ctx
+        facts = book.get("own_facts")
+        bad = v19_own.facts_problem(facts)
+        if not bad and facts["close"] != book.get("as_of_bar"):
+            bad = f"own_facts are for {facts['close']}, the book for {book.get('as_of_bar')}"
+        if bad:
+            block["refused"] = f"no usable market facts in the book: {bad}"[:300]
+            return block, [], ctx
+        if not block["settled_close"] or facts["close"] != block["settled_close"]:
+            block["stale"] = True            # V19 trades on the last close or not at all
+            return block, [], ctx
+        block["stale"] = False
+
+        # ---- what this account has
+        try:
+            cash, fx, free, parts = _v19_own_cash(ib)
+            rates = dict(fx, USD=float(facts["fx"]["USD"][-1]), JPY=float(facts["fx"]["JPY"][-1]))
+            smap = ctx.get("map0") or state.get("map", {}) or {}
+            rows, _c = _v19_bot_fills()
+            mine, other, quotes = {}, {}, {}
+            extra = {x["symbol"]: x for x in issues["extra"]}
+            for c in ("USD", "JPY"):         # one exchange rate, seen from two sides
+                r = fx.get(c) or _num(fx_rate(ib, c, BASE_CCY))
+                if not r or abs(rates[c] / r - 1.0) > 0.05:
+                    raise ValueError(f"the {c} rate in the facts ({rates[c]:g}) is not IB's ({r})")
+            for y, m in managed.items():
+                ccy = str(getattr(m["pos"].contract, "currency", "") or currency_of(y)).upper()
+                mk = {"USD": "US", "JPY": "JP", "HKD": "HK"}.get(ccy)
+                px = _num(live_base_price(ib, m["pos"].contract, None))
+                quotes[y] = px if px and px > 0 else None
+                if mk is None:
+                    # V19 trades US, Tokyo and Hong Kong. Anything else the bot manages
+                    # (handed over) keeps its stored stop and one of the ten places.
+                    r = fx.get(ccy) or _num(fx_rate(ib, ccy, BASE_CCY))
+                    v = (quotes[y] or _num(getattr(m["pos"], "avgCost", None)) or 0.0) * (r or 0.0)
+                    if v <= 0:
+                        raise ValueError(f"{y} cannot be valued")
+                    other[y] = float(m["qty"]) * v
+                    continue
+                rec = (state.get("pos") or {}).get(y) or {}
+                mine[y] = {"qty": m["qty"], "ib_qty": m["ib_qty"], "mk": mk,
+                           "bot": m.get("bot"), "hand": m.get("hand") or 0.0,
+                           "avg": _num(getattr(m["pos"], "avgCost", None)),
+                           "stop": _num(rec.get("stop")) if isinstance(rec, dict) else None,
+                           "unexplained": (extra.get(y) or {}).get("unexplained") or 0.0}
+            working, reserved = set(), dict(other)
+            bot_ids = _bot_order_ids()
+            for t in open_trades or []:
+                if str(getattr(t.contract, "secType", "") or "").upper() == "CASH":
+                    continue
+                oid = getattr(t, "order_id", None)
+                bots = (str(getattr(t, "coid", None) or "").startswith("mps-")
+                        or (oid not in (None, "") and str(oid).strip() in bot_ids))
+                sym = str(getattr(t.contract, "symbol", "") or "")
+                ccy = str(getattr(t.contract, "currency", "") or "").upper()
+                y = smap.get(sym) or next((c["tk"] for c in facts["cands"]
+                                           if str(getattr(to_ib(c["tk"]), "symbol", "")) == sym), sym)
+                working.add(y)
+                q, lmt = _num(getattr(t.order, "totalQuantity", 0)), _num(getattr(t.order, "lmtPrice", None))
+                if bots and str(getattr(t.order, "action", "") or "").upper() == "BUY" and q and lmt:
+                    r = rates.get(ccy) or _num(fx_rate(ib, ccy, BASE_CCY)) or 0.0
+                    reserved[y] = reserved.get(y, 0.0) + q * lmt * r
+            nobuy = _v19_own_nobuy([c["tk"] for c in facts["cands"]] + list(v19_own.FUNDS),
+                                   held, smap)
+            for y, (b, why) in ((kept or {}).get("ib_refused") or {}).items():
+                if int(facts["bar"]) - int(b) < V19_REFUSED_BARS:
+                    nobuy.setdefault(y, f"IB refused it ({why}) - tried again after "
+                                        f"{V19_REFUSED_BARS} sessions")
+        except Exception as e:
+            block["refused"] = f"plan inputs unreadable: {type(e).__name__}: {str(e)[:160]}"
+            return block, [], ctx
+
+        # ---- a second run on a close already planned: only what IB did not take
+        repeat = v19_own.again(kept, facts, {y: h for y, h in mine.items()}, working) if kept else None
+        if repeat is not None:
+            own, notes = kept, []
+            frozen = {y: {"why": w, "stop_ok": False} for y, w in (kept.get("frozen") or {}).items()}
+            plan = {"orders": repeat, "skips": []}
+            block["trading_nav_hkd"] = round((kept.get("snap") or {}).get("nav") or 0.0, 2) or None
+            block["repeat"] = True
+            log(f"  V19: the {facts['close']} close is already planned - "
+                + (f"{len(repeat)} order(s) IB did not take are tried again" if repeat
+                   else "nothing left to send"))
+        else:
+            own = json.loads(json.dumps(kept)) if kept else v19_own.new_state(facts, takeover=True)
+            since = (own.get("snap") or {}).get("at") or "9999"
+            doubt = {}
+            for y in mine:                   # tonight's close and IB's own price must agree
+                px = quotes.get(y)
+                last = v19_own.last_close(facts, y, "fund" if y in v19_own.FUNDS else "stock")
+                if px and last and abs(px / last - 1.0) > v19_own.BAD_PRICE:
+                    doubt[y] = (f"IB's price {px:g} and the V19 close {last:g} are more than "
+                                f"{v19_own.BAD_PRICE:.0%} apart")
+            notes, frozen = v19_own.catch_up(
+                own, facts, mine,
+                _v19_own_fills(rows, smap, since, rates,
+                               set(own["stk"]) | set(own["funds"]) | set(own["intent"]) | set(mine)),
+                working, doubt)
+            unsettled = {}
+            for r in rows or []:             # Tokyo and Hong Kong sales settle two sessions later
+                c = str((r or {}).get("ccy") or "").upper()
+                # yen: every sale, the owner's too - the whole JPY balance is counted above.
+                # HKD: the bot's own sales only - an owner's sale goes to the owner's pot,
+                # never to the bot's stamped pocket (Antigravity P1-2, 21 Dec 2026)
+                if ((c == "JPY" or (c == "HKD" and _is_bot_fill(r, bot_ids)))
+                        and str(r.get("sec_type") or "STK").upper() != "CASH"
+                        and str(r.get("side") or "").upper() in ("SLD", "SELL")
+                        and str(r.get("date") or "")[:10] == facts["close"]):
+                    unsettled[c] = unsettled.get(c, 0.0) + (_num(r.get("qty")) or 0.0) * (_num(r.get("price")) or 0.0)
+            unsettled = {c: min(v, max(0.0, cash.get(c, 0.0))) for c, v in unsettled.items()}
+            ready = {c: v - unsettled.get(c, 0.0) for c, v in cash.items()}
+            args = dict(fx=fx, reserved=reserved, frozen=frozen, working=working, nobuy=nobuy)
+            plan = v19_own.plan(own, facts, ready, unsettled, **args)
+            blocked = _v19_blocked(state, {y: 1 for y in plan["wanted"]}, facts["close"], dry)
+            if blocked:
+                block["blocked"] = sorted(blocked)
+                plan = v19_own.plan(own, facts, ready, unsettled, blocked=blocked, **args)
+            block["trading_nav_hkd"] = plan["trading_nav_hkd"]
+            block["nav_parts"] = {"free_cash": round(free), "free_cash_parts": parts,
+                                  "working_buys": round(sum(reserved.values()) - sum(other.values()))}
+            ctx["own"] = {"plan": plan, "own": own, "facts": facts, "nav": plan["trading_nav_hkd"],
+                          "cash": {c: v for c, v in cash.items() if c != BASE_CCY or v}}
+            if plan["trading_nav_hkd"] < 1000.0:
+                block["refused"] = f"trading money HK${plan['trading_nav_hkd']:,.0f} - a bad read"
+                ctx.pop("own", None)
+                return block, [], ctx
+        for n in notes:
+            log(f"  V19: {n}")
+        block["own"] = _v19_jsonable(_v19_own_show(own, plan if repeat is None else None))
+        if repeat is not None and kept and isinstance((state.get("_v19_market") or {}), dict):
+            block["own"]["market"] = state.get("_v19_market")
+        block["skips"] = _v19_jsonable(plan["skips"])
+        ctx["notes"], ctx["frozen"] = notes, frozen
+        ctx["state_pos"] = {y: dict(p) for y, p in (state.get("pos") or {}).items() if isinstance(p, dict)}
+        targets = _v19_own_targets(own)
+        for o in plan["orders"]:
+            if o["action"] == "BUY":
+                t = targets.setdefault(o["symbol"], {"stop": o.get("stop"), "ccy": o["ccy"],
+                                                     "kind": "stock" if o["book"] == "stock" else "etf"})
+                t["last"] = o["px_local"]
+        ctx["fund_sh"] = {s: int(x.get("sh") or 0) for s, x in (own.get("funds") or {}).items()}
+        ctx.update(targets=targets, due=_v19_own_due(own), fx=rates,
+                   prices={y: {"px": quotes.get(y) or t.get("last"), "ccy": t["ccy"]}
+                           for y, t in targets.items()},
+                   no_stop_check={y: w["why"] for y, w in frozen.items() if not w.get("stop_ok")})
+        orders, dropped = _v19_checked(plan, {y: h["qty"] for y, h in mine.items()}, targets,
+                                       set(block.get("blocked") or ()))
+        import v19_adapter
+        for o in orders:
+            if o["action"] == "BUY":
+                mk = {"USD": "US", "JPY": "JP"}.get(o["ccy"], "HK")
+                one = o["lot"] * o["px_local"] * rates[o["ccy"]]
+                small = v19_adapter._min_order_hkd(mk, one, rates)
+                o["min_qty"] = int(math.ceil(small / one - 1e-9)) * o["lot"]
+        # holdings no V19 rule can judge tonight: their stored stop, on its own
+        alone = {y: m for y, m in managed.items()
+                 if y in other or (y in frozen and frozen[y].get("stop_ok"))}
+        if alone:
+            more, checks = _v19_stop_exits(state, dict(ctx, managed=alone, due={}), now_utc, None)
+            orders = more + orders
+            block["stop_checks_alone"] = _v19_jsonable(checks)
+        if dropped:
+            block["skips"] = list(block["skips"]) + [f"bot guard: {d}" for d in dropped]
+        block["orders"] = _v19_jsonable(orders)
+        return block, orders, ctx
+    except Exception as e:
+        block["refused"] = f"V19 step failed: {type(e).__name__}: {str(e)[:160]}"
+        ctx.pop("own", None)
+        return block, [], ctx
+
+
+def _v19_own_commit(state, ctx, block, results, now_utc, dry):
+    """Store this account's side of V19's rules after the orders are out. When the
+    plan was not sent (IB would have refused a buy), only what happened is stored:
+    the same rules then decide again on the next close. Never raises."""
+    try:
+        import v19_own
+        if dry:
+            return
+        x, at = ctx.get("own"), now_utc.strftime("%Y-%m-%d %H:%M")
+        if x:
+            if block.get("exits_only"):
+                new = v19_own.snapshot(x["own"], x["facts"], at, x["nav"], x["cash"])
+            else:
+                new = v19_own.note_sent(x["plan"], x["facts"], results, at, x["nav"], x["cash"])
+                state["_v19_market"] = x["plan"]["market"]
+            # what IB refused is left out for V19_REFUSED_BARS sessions, so one refused buy
+            # cannot hold every evening's plan (review 21 Dec 2026)
+            refused = dict(ctx.get("ib_refused") or {})
+            for r in results or []:
+                if (isinstance(r, dict) and r.get("action") == "BUY"
+                        and str(r.get("status") or "").upper() == "REJECTED" and r.get("symbol")):
+                    refused[r["symbol"]] = "order rejected"
+            bar = int(x["facts"]["bar"])
+            mem = {y: v for y, v in (new.get("ib_refused") or {}).items()
+                   if isinstance(v, list) and bar - int(v[0]) < V19_REFUSED_BARS}
+            mem.update({y: [bar, w] for y, w in refused.items()})
+            new["ib_refused"] = mem
+            state[V19_OWN_KEY] = json.loads(json.dumps(new))
+        elif block.get("repeat") and results and not block.get("exits_only"):
+            facts = (ctx.get("book") or {}).get("own_facts")
+            state[V19_OWN_KEY] = v19_own.note_again(state[V19_OWN_KEY], facts, results)
+    except Exception as e:
+        log(f"  !! V19: this account's V19 record was NOT updated ({type(e).__name__}: "
+            f"{str(e)[:120]}) - the next evening works from the one before")
+
+
+def _v19_own_alerts(ctx, now_utc, dry):
+    """Telegram, once a day each: a holding V19 will not touch tonight and why, and
+    what it took over or re-scaled. Never raises."""
+    if dry:
+        return
+    day = now_utc.strftime("%Y-%m-%d")
+    for y, w in (ctx.get("frozen") or {}).items():
+        stop = _num(((ctx.get("targets") or {}).get(y) or {}).get("stop"))
+        if not stop or stop <= 0:            # its stored cut-loss is none (review 21 Dec 2026)
+            stop = _num(((ctx.get("state_pos") or {}).get(y) or {}).get("stop"))
+        checked = w.get("stop_ok") and stop and stop > 0
+        _alert(alerts.enqueue, f"v19-own-hold-{y}-{day}",
+               f"⚠️ {y}: V19 makes no decision on it tonight - {w['why']}. "
+               + (f"Its stored cut-loss {stop:g} is still checked." if checked else
+                  "Its cut-loss is NOT being checked either: please look at it in IBKR."),
+               once=True)
+    for n in ctx.get("notes") or []:
+        _alert(alerts.enqueue, f"v19-own-note-{n[:40]}-{day}", f"ℹ️ V19: {n}.", once=True)
 
 
 def _v19_log_plan(block, orders, sending):
@@ -4718,7 +5190,7 @@ def _v19_unwind(ib, state, pos, sym_local, ysym, qty, dry, exit_memo, run_stamp)
         rows, _complete = _v19_bot_fills()
         bot, _hand, seen = _bot_and_hand_qty(rows, sym_local,
                                              int(getattr(pos.contract, "conId", 0) or 0),
-                                             _bot_order_ids())
+                                             _bot_order_ids(), _v19_splits(state, ysym))
         if seen:
             q = min(q, int(bot))
     except Exception as e:
@@ -4916,7 +5388,9 @@ def _v19_execute(ib, state, held, open_syms, orders, ctx, dry, decide_now, run_s
             if q * per > fundable:
                 q2 = max(0, int(fundable / per / lot) * lot)
                 log(f"  V19 {ysym}: one funding pass can pay ~{max(0.0, fundable):,.0f} "
-                    f"{BASE_CCY} - {q} cut to {q2}; the rest waits for a later run")
+                    f"{BASE_CCY} - {q} cut to {q2}; "
+                    + ("a fund is topped up at the next evening, a stock stays at this size"
+                       if ctx.get("own_mode") else "the rest waits for a later run"))
                 q = q2
             if q <= 0:
                 res["note"] = "no cash to fund even one lot this run"
@@ -4992,6 +5466,13 @@ def _v19_note_stops(state, ctx, dry):
     for ysym in (ctx.get("pos_rows") or {}):
         stop = _num(((ctx.get("targets") or {}).get(ysym) or {}).get("stop"))
         rec = pos.get(ysym)
+        if (ctx.get("own_mode") and not ctx.get("own_fallback") and isinstance(rec, dict)
+                and ysym in (ctx.get("targets") or {}) and not stop and rec.get("v19_stop")):
+            # V19 now holds it as a fund only: no stock stop is left to fall back on
+            rec.pop("v19_stop", None)
+            if rec.get("model") == V19_MODEL_TAG:
+                rec["stop"] = 0
+            continue
         if not stop or not isinstance(rec, dict):
             continue
         rec["v19_stop"] = stop
@@ -5112,7 +5593,8 @@ def _v19_clear_closed(state, held, open_syms, dry):
             if not mine:
                 continue
             last = max(mine, key=lambda r: (str(r.get("date") or ""), str(r.get("ts") or "")))
-            bot, _hand, _seen = _bot_and_hand_qty(rows, sym_local, 0, bot_ids)
+            bot, _hand, _seen = _bot_and_hand_qty(rows, sym_local, 0, bot_ids,
+                                                  _v19_splits(state, ysym))
             if str(last.get("side") or "").upper() in ("SLD", "SELL") and bot <= 1e-9:
                 del smap[sym_local]
                 if not any(v == ysym for v in smap.values()):
@@ -5157,10 +5639,23 @@ def _v19_stop_exits(state, ctx, now_utc, sig_built):
     orders, checks = [], []
     targets = ctx.get("targets") or {}
     for ysym, m in (ctx.get("managed") or {}).items():
+        if ysym in (ctx.get("no_stop_check") or ()):
+            checks.append({"symbol": ysym, "note": "not judged: " + ctx["no_stop_check"][ysym]})
+            continue
         chk = {"symbol": ysym}
         try:
+            # a name V19 holds as a stock AND as a fund: the stock's stop sells the stock part
+            qty = int(m["qty"]) - int((ctx.get("fund_sh") or {}).get(ysym) or 0)
+            due = (ctx.get("due") or {}).get(ysym)
+            if due:                          # V19 already decided this sale at a close
+                chk["note"] = "SELL"
+                if qty > 0:
+                    orders.append({"symbol": ysym, "action": "SELL", "qty": qty,
+                                   "kind": "exit", "px_local": None, "reason": due})
+                checks.append(chk)
+                continue
             stop = _num((targets.get(ysym) or {}).get("stop"))
-            chk["stop_from"] = "V19 book"
+            chk["stop_from"] = ctx.get("stop_from") or "V19 book"
             if not stop:
                 rec = (state.get("pos") or {}).get(ysym) or {}
                 stop = _num(rec.get("stop"))
@@ -5181,9 +5676,38 @@ def _v19_stop_exits(state, ctx, now_utc, sig_built):
                 checks.append(chk)
                 continue
             chk["close"] = close
-            if close <= stop:
+            if ctx.get("own_fallback") and ysym not in (ctx.get("seen") or {}):
+                # no record to compare with: a split IB has done, or a price IB does not
+                # confirm, is not taken for a fall (review 21 Dec 2026)
+                ibp = ctx["ib_price"](m["pos"]) if ctx.get("ib_price") else None
+                odd = any(x.get("symbol") == ysym and x.get("unexplained")
+                          for x in (ctx.get("issues") or {}).get("extra") or [])
+                if odd or not ibp or abs(ibp / close - 1.0) > 0.25:
+                    chk["note"] = (f"not judged: the V19 record is unreadable and IB "
+                                   f"({ibp or 'no price'}, {m['ib_qty']:g} held) does not confirm "
+                                   f"the close {close:g}")
+                    log(f"  !! V19 {ysym}: {chk['note']}")
+                    checks.append(chk)
+                    continue
+            last, had = (ctx.get("seen") or {}).get(ysym) or (None, None)
+            if last and abs(close / last - 1.0) > 0.25:
+                # a fall this size is real only if IB's own price and share count say so;
+                # otherwise it is a split one side has not finished, or a wrong price
+                ibp = ctx["ib_price"](m["pos"])
+                odd = any(x.get("symbol") == ysym and x.get("unexplained")
+                          for x in (ctx.get("issues") or {}).get("extra") or [])
+                if not ibp or abs(ibp / close - 1.0) > 0.25 or odd or m["qty"] < had:
+                    chk["note"] = (f"not judged: {close:g} is {close / last - 1:+.0%} from the last "
+                                   f"close {last:g}, and IB ({ibp or 'no price'}, {m['ib_qty']:g} "
+                                   f"held) does not confirm it")
+                    log(f"  !! V19 {ysym}: {chk['note']}")
+                    checks.append(chk)
+                    continue
+            if close <= stop and qty <= 0:
+                chk["note"] = "at or below the stop, but every share is V19's fund part - kept"
+            elif close <= stop:
                 chk["note"] = "SELL"
-                orders.append({"symbol": ysym, "action": "SELL", "qty": int(m["qty"]),
+                orders.append({"symbol": ysym, "action": "SELL", "qty": qty,
                                "kind": "exit", "px_local": close,
                                "reason": f"stop {stop:g} ({chk['stop_from']}): settled close "
                                          f"{close:g} at or below it"})
@@ -5259,9 +5783,11 @@ def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, e
     Otherwise (plan refused or stale, or a run outside V19_ORDER_WINDOW_UTC)
     the exits-only stop pass runs instead and nothing is bought. Publishes the
     block with each order's result. Never raises."""
+    map0 = dict(state.get("map") or {})      # before a sold holding's entry is cleared
     _v19_clear_closed(state, held, open_syms, dry)
-    block, orders, ctx = _v19_plan(ib, state, held, open_trades, now_utc, dry, "live")
+    block, orders, ctx = _v19_plan(ib, state, held, open_trades, now_utc, dry, "live", map0=map0)
     _v19_attribution_alerts(ctx.get("issues"), now_utc, run_stamp, dry)
+    _v19_own_alerts(ctx, now_utc, dry)
     day = now_utc.strftime("%Y-%m-%d")
     why_exits_only = []
     if block.get("refused"):
@@ -5292,6 +5818,8 @@ def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, e
             bad = [r for r in pf_rows if r.get("verdict") == "refused"]
             said = "; ".join(f"{r.get('symbol') or '?'}: {r.get('error') or 'no answer'}"
                              for r in bad)[:500]
+            ctx["ib_refused"] = {r.get("symbol"): "pre-trade check: " + str(r.get("error") or "no answer")[:80]
+                                 for r in bad if r.get("symbol")}
             if any(o["action"] == "SELL" for o in orders):
                 block["exits_only"] = ("IB would refuse a planned buy (" + said + ") - "
                                        "nothing from the plan is sent, not even its sells")
@@ -5321,11 +5849,16 @@ def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, e
             + (", ".join(f"{c['symbol']} {c.get('note')}" for c in block["stop_checks"])
                or "no managed holding"))
     if block.get("refused") and not dry:
+        # the bot's holdings could not be worked out (e.g. its fills unreadable): nothing
+        # was checked, so the alert must not say otherwise (review 21 Dec 2026)
+        none = bool((ctx.get("issues") or {}).get("errors"))
         _alert(alerts.enqueue, f"v19-refused-{day}",
                f"⚠️ V19 plan REFUSED at {now_utc:%H:%M} UTC: {block['refused']}. No V19 "
-               f"buy was sent; holdings were checked against their stops only. Check "
-               f"the target book build (GitHub Actions, v19-target-book) and the bot "
-               f"log.", once=True)
+               f"buy was sent; "
+               + ("NO holding's cut-loss could be checked this run - please look at IBKR. "
+                  if none else "holdings were checked against their stops only. ")
+               + "Check the target book build (GitHub Actions, v19-target-book) and the "
+               "bot log.", once=True)
     elif block.get("stale") and not dry and _v19_in_order_window(now_utc):
         # Calm, once a day: on a market holiday the book cannot move, and that
         # is normal. Repeated trading days without a book are what to look at.
@@ -5341,6 +5874,8 @@ def v19_live(ib, state, held, open_trades, open_syms, now_utc, dry, run_stamp, e
         _v19_note_stops(state, ctx, dry)
     except Exception as e:
         log(f"  !! V19 orders stopped ({type(e).__name__}: {str(e)[:120]})")
+    if _v19_in_order_window(now_utc):
+        _v19_own_commit(state, ctx, block, results, now_utc, dry)
     block["results"] = _v19_jsonable(results)
     if not dry:
         _RUN_V19.clear()

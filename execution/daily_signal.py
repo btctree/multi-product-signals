@@ -589,6 +589,42 @@ def _v19_waiting_lines(block):
     return L
 
 
+def v19_own_lines(block):
+    """V19's rules on the account's own money (ib_bot V19_OWN_ACCOUNT): what V19 holds in the
+    account and how it read the market, from the block's "own". [] in copy mode. Never raises."""
+    try:
+        if not isinstance(block, dict) or block.get("method") != "own account":
+            return []
+        o = block.get("own") if isinstance(block.get("own"), dict) else {}
+        m = o.get("market") if isinstance(o.get("market"), dict) else None
+        L = ["<b>\U0001F9ED V19 IN THIS ACCOUNT</b> <i>(its rules on this account's own money; "
+             "the 2015 model is a shadow, not copied)</i>"]
+        if m:
+            reb = [str(x) for x in (m.get("rebalance") or []) if x]
+            L.append("Stocks up to <b>%.0f%%</b> (now %.0f%%) · %s · %d of 10 places · %d signal(s)%s"
+                     % (float(m.get("stock_limit_pct") or 0), float(m.get("stocks_pct") or 0),
+                        "defensive" if m.get("defensive") else "calm", int(m.get("slots_used") or 0),
+                        int(m.get("signals") or 0),
+                        (" · fund rebalance: " + esc(", ".join(reb))) if reb else ""))
+        for x in (o.get("stocks") or [])[:10]:
+            if isinstance(x, dict):
+                L.append("<code>%s %g</code> cut-loss %s · held %d session(s)%s"
+                         % (esc(x.get("symbol")), float(x.get("qty") or 0), esc(x.get("stop")),
+                            int(x.get("sessions") or 0), " · <b>SELLING</b>" if x.get("selling") else ""))
+        fd = [x for x in (o.get("funds") or []) if isinstance(x, dict)]
+        if fd:
+            L.append("Funds: " + esc(", ".join("%s %g" % (x.get("symbol"), float(x.get("qty") or 0))
+                                              for x in fd)))
+        sk = [x for x in (block.get("skips") or []) if isinstance(x, dict) and x.get("symbol") != "*"]
+        for x in sk[:3]:
+            L.append("• %s: %s" % (esc(x.get("symbol")), esc(str(x.get("reason") or "")[:140])))
+        L.append("")
+        return L
+    except Exception as e:
+        log("v19 own-account lines skipped: %s" % str(e)[:80])
+        return []
+
+
 def _v19_none(block, side):
     """The empty SELL or BUY list: say so when an earlier order on that side waits."""
     return ("   none new (one sent earlier is waiting - see below)"
@@ -1132,6 +1168,7 @@ def build_report(on_demand=False):
     L.append("")
     if v19_live:
         L += _v19_waiting_lines(v19)
+        L += v19_own_lines(v19)
 
     if after_close:
         # One reason line per market, then its names - not a ~120-character
