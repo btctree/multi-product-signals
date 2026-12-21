@@ -1,26 +1,16 @@
 {
- "updated": "2026-12-21 14:25 UTC",
- "netliq": 201027,
+ "updated": "2026-12-21 15:25 UTC",
+ "netliq": 200927,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
   "EUR": 3352,
-  "USD": 5522
+  "USD": 3781
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
  "earmark_bot_hkd": 0,
  "positions": [
-  {
-   "symbol": "USDU",
-   "ib_symbol": "USDU",
-   "qty": 271.0,
-   "avg_cost": 28.355,
-   "ccy": "USD",
-   "entry": 28.28,
-   "stop": 0,
-   "model": "V19"
-  },
   {
    "symbol": "TBF",
    "ib_symbol": "TBF",
@@ -28,6 +18,25 @@
    "avg_cost": 25.845,
    "ccy": "USD",
    "entry": 25.83,
+   "stop": 0,
+   "model": "V19"
+  },
+  {
+   "symbol": "BIL",
+   "ib_symbol": "BIL",
+   "qty": 19.0,
+   "avg_cost": 91.6326,
+   "ccy": "USD",
+   "entry": 91.57,
+   "stop": 0
+  },
+  {
+   "symbol": "USDU",
+   "ib_symbol": "USDU",
+   "qty": 271.0,
+   "avg_cost": 28.355,
+   "ccy": "USD",
+   "entry": 28.28,
    "stop": 0,
    "model": "V19"
   }
