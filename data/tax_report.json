@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-20 23:35 UTC",
+ "generated": "2026-12-21 20:40 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -18,6 +18,17 @@
    "in_gains": 68,
    "est_in_gains": 12,
    "est_in_gains_net_gbp": -1297.58,
+   "fund_disposals": 2,
+   "oig_disposals": 0,
+   "oig_estimated": 0,
+   "oig_unvalued": 0,
+   "oig_conditional": 0,
+   "eri_pending": 0,
+   "oig_other_reading": 0,
+   "oig_gbp": 0.0,
+   "all_oig_gbp": 0.0,
+   "oig_other_reading_gbp": 0.0,
+   "oig_other_reading_this_gbp": 0.0,
    "net_gain_gbp": 464.33,
    "all_net_gain_gbp": -833.25
   }
@@ -1338,7 +1349,7 @@
    "proceeds_estimated": false,
    "proceeds_unvalued": false,
    "cost_unknown": false,
-   "provisional_until": "2026-12-21",
+   "provisional_until": null,
    "fills": 1
   },
   {
@@ -1968,18 +1979,18 @@
    "cost_gbp": 810.75,
    "gain_gbp": -689.14,
    "rules": [
-    "s104_pool"
+    "lifo"
    ],
    "slices": [
     {
-     "rule": "s104_pool",
+     "rule": "lifo",
      "qty": 4,
-     "acq_date": "S104 pool",
+     "acq_date": "2024-01-01",
      "cost_gbp": 810.75,
      "estimated": true,
      "cost_unknown": false,
-     "acq_price": null,
-     "acq_rate": null
+     "acq_price": 272.95,
+     "acq_rate": 0.74
     }
    ],
    "basis_quality": "ESTIMATED",
@@ -1987,7 +1998,17 @@
    "proceeds_unvalued": false,
    "cost_unknown": false,
    "provisional_until": null,
-   "fills": 1
+   "fills": 1,
+   "fund": {
+    "isin": "US74350P6759",
+    "name": "ProShares UltraPro Short QQQ",
+    "hmrc": "non_reporting",
+    "list_date": "2026-12-04"
+   },
+   "tax_treatment": "capital_loss",
+   "cgt_gain_gbp": -689.14,
+   "oig_gbp": 0.0,
+   "fund_note": "a loss on a non-reporting fund is nil as income (reg 42) and stays an allowable capital loss; it cannot reduce offshore income gains"
   },
   {
    "symbol": "TMO",
@@ -2580,18 +2601,18 @@
    "cost_gbp": 1855.01,
    "gain_gbp": -520.33,
    "rules": [
-    "s104_pool"
+    "lifo"
    ],
    "slices": [
     {
-     "rule": "s104_pool",
+     "rule": "lifo",
      "qty": 30,
-     "acq_date": "S104 pool",
+     "acq_date": "2024-01-01",
      "cost_gbp": 1855.01,
      "estimated": true,
      "cost_unknown": false,
-     "acq_price": null,
-     "acq_rate": null
+     "acq_price": 83.31,
+     "acq_rate": 0.74
     }
    ],
    "basis_quality": "ESTIMATED",
@@ -2599,21 +2620,58 @@
    "proceeds_unvalued": false,
    "cost_unknown": false,
    "provisional_until": null,
-   "fills": 1
+   "fills": 1,
+   "fund": {
+    "isin": "US72201R8824",
+    "name": "PIMCO 25+ Year Zero Coupon U.S. Treasury Index ETF",
+    "hmrc": "non_reporting",
+    "list_date": "2026-12-04"
+   },
+   "tax_treatment": "capital_loss",
+   "cgt_gain_gbp": -520.33,
+   "oig_gbp": 0.0,
+   "fund_note": "a loss on a non-reporting fund is nil as income (reg 42) and stays an allowable capital loss; it cannot reduce offshore income gains"
   }
  ],
  "open_positions": [
   {
+   "symbol": "BIL",
+   "qty": 19.0,
+   "cost_gbp": 1363.04,
+   "estimated": false,
+   "fund": {
+    "isin": "US78468R6633",
+    "name": "SPDR Bloomberg 1-3 Month T-Bill ETF",
+    "hmrc": "non_reporting",
+    "list_date": "2026-12-04"
+   },
+   "held_since": "2026-12-21"
+  },
+  {
    "symbol": "TBF",
    "qty": 259.0,
    "cost_gbp": 5246.79,
-   "estimated": false
+   "estimated": false,
+   "fund": {
+    "isin": "US74347X8496",
+    "name": "ProShares Short 20+ Year Treasury",
+    "hmrc": "non_reporting",
+    "list_date": "2026-12-04"
+   },
+   "held_since": "2026-12-18"
   },
   {
    "symbol": "USDU",
    "qty": 271.0,
    "cost_gbp": 6023.05,
-   "estimated": false
+   "estimated": false,
+   "fund": {
+    "isin": "US97717W4713",
+    "name": "WisdomTree Bloomberg U.S. Dollar Bullish Fund",
+    "hmrc": "non_reporting",
+    "list_date": "2026-12-04"
+   },
+   "held_since": "2026-12-18"
   }
  ],
  "fx_conversions": [
@@ -3546,7 +3604,9 @@
     "net_gbp": 12.75,
     "wht_pct": 30.0,
     "estimated": false,
-    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.81 PER SHARE (Ordinary Dividend)"
+    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.81 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US72201R8824",
+    "income_type": "interest"
    },
    {
     "date": "2026-06-30",
@@ -3563,7 +3623,9 @@
     "net_gbp": 1.35,
     "wht_pct": 30.2,
     "estimated": false,
-    "description": "SQQQ(US74350P6759) CASH DIVIDEND USD 0.637637 PER SHARE (Ordinary Dividend)"
+    "description": "SQQQ(US74350P6759) CASH DIVIDEND USD 0.637637 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US74350P6759",
+    "income_type": "interest"
    },
    {
     "date": "2026-04-30",
@@ -3597,7 +3659,9 @@
     "net_gbp": 13.03,
     "wht_pct": 30.0,
     "estimated": false,
-    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.82 PER SHARE (Ordinary Dividend)"
+    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.82 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US72201R8824",
+    "income_type": "interest"
    },
    {
     "date": "2026-03-31",
@@ -3614,7 +3678,9 @@
     "net_gbp": 1.35,
     "wht_pct": 30.2,
     "estimated": false,
-    "description": "SQQQ(US74350P6759) CASH DIVIDEND USD 0.6384 PER SHARE (Ordinary Dividend)"
+    "description": "SQQQ(US74350P6759) CASH DIVIDEND USD 0.6384 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US74350P6759",
+    "income_type": "interest"
    },
    {
     "date": "2026-01-05",
@@ -3631,7 +3697,9 @@
     "net_gbp": 19.64,
     "wht_pct": 0.0,
     "estimated": false,
-    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.88 PER SHARE (Ordinary Dividend)"
+    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.88 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US72201R8824",
+    "income_type": "interest"
    },
    {
     "date": "2025-12-31",
@@ -3648,7 +3716,9 @@
     "net_gbp": 4.19,
     "wht_pct": 6.3,
     "estimated": false,
-    "description": "SQQQ(US74350P6759) CASH DIVIDEND USD 1.505526 PER SHARE (Ordinary Dividend)"
+    "description": "SQQQ(US74350P6759) CASH DIVIDEND USD 1.505526 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US74350P6759",
+    "income_type": "interest"
    },
    {
     "date": "2025-12-04",
@@ -3682,7 +3752,9 @@
     "net_gbp": 16.51,
     "wht_pct": 0.0,
     "estimated": false,
-    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.74 PER SHARE (Ordinary Dividend)"
+    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.74 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US72201R8824",
+    "income_type": "interest"
    },
    {
     "date": "2025-10-02",
@@ -3704,36 +3776,21 @@
    {
     "date": "2025-09-30",
     "tax_year": "2025/26",
-    "symbol": "SQQQ.OLD",
-    "ccy": "USD",
-    "type": "wht_adjustment",
-    "gross_local": 0.0,
-    "wht_local": -1.46,
-    "net_local": 1.46,
-    "gbp_rate": 0.74389,
-    "gross_gbp": 0.0,
-    "wht_gbp": -1.09,
-    "net_gbp": 1.09,
-    "wht_pct": 0,
-    "estimated": false,
-    "description": "SQQQ(US74347G1922) CASH DIVIDEND USD 0.242719 PER SHARE - US TAX"
-   },
-   {
-    "date": "2025-09-30",
-    "tax_year": "2025/26",
     "symbol": "SQQQ",
     "ccy": "USD",
     "type": "dividend",
     "gross_local": 4.85,
-    "wht_local": 1.46,
-    "net_local": 3.39,
+    "wht_local": 0.0,
+    "net_local": 4.85,
     "gbp_rate": 0.74389,
     "gross_gbp": 3.61,
-    "wht_gbp": 1.09,
-    "net_gbp": 2.52,
-    "wht_pct": 30.1,
+    "wht_gbp": 0.0,
+    "net_gbp": 3.61,
+    "wht_pct": 0.0,
     "estimated": false,
-    "description": "SQQQ(US74347G1922) CASH DIVIDEND USD 0.242719 PER SHARE (Ordinary Dividend)"
+    "description": "SQQQ(US74347G1922) CASH DIVIDEND USD 0.242719 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US74350P6759",
+    "income_type": "interest"
    },
    {
     "date": "2025-07-03",
@@ -3750,12 +3807,14 @@
     "net_gbp": 5.21,
     "wht_pct": 0,
     "estimated": false,
-    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.79 PER SHARE - US TAX"
+    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.79 PER SHARE - US TAX",
+    "fund_isin": "US72201R8824",
+    "income_type": "interest"
    },
    {
     "date": "2025-07-01",
     "tax_year": "2025/26",
-    "symbol": "SQQQ.OLD",
+    "symbol": "SQQQ",
     "ccy": "USD",
     "type": "wht_adjustment",
     "gross_local": 0.0,
@@ -3767,7 +3826,9 @@
     "net_gbp": 1.12,
     "wht_pct": 0,
     "estimated": false,
-    "description": "SQQQ(US74347G1922) CASH DIVIDEND USD 0.256626 PER SHARE - US TAX"
+    "description": "SQQQ(US74347G1922) CASH DIVIDEND USD 0.256626 PER SHARE - US TAX",
+    "fund_isin": "US74350P6759",
+    "income_type": "interest"
    },
    {
     "date": "2025-04-03",
@@ -3784,37 +3845,54 @@
     "net_gbp": 5.32,
     "wht_pct": 0,
     "estimated": false,
-    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.78 PER SHARE - US TAX"
+    "description": "ZROZ(US72201R8824) CASH DIVIDEND USD 0.78 PER SHARE - US TAX",
+    "fund_isin": "US72201R8824",
+    "income_type": "interest"
    }
   ],
   "years": {
    "2024/25": {
-    "payments": 1,
+    "payments": 0,
     "gross_gbp": 0.0,
-    "wht_gbp": -5.32,
-    "net_gbp": 5.32,
+    "wht_gbp": 0.0,
+    "net_gbp": 0.0,
     "excluded_estimated": 0,
     "has_pil": false,
+    "interest_payments": 1,
+    "interest_excluded_estimated": 0,
+    "interest_gross_gbp": 0.0,
+    "interest_wht_gbp": -5.32,
+    "interest_net_gbp": 5.32,
     "allowance_gbp": 500.0,
     "above_allowance_gbp": 0.0
    },
    "2025/26": {
-    "payments": 11,
-    "gross_gbp": 74.46,
-    "wht_gbp": 2.53,
-    "net_gbp": 71.93,
+    "payments": 2,
+    "gross_gbp": 9.68,
+    "wht_gbp": 2.41,
+    "net_gbp": 7.27,
     "excluded_estimated": 0,
     "has_pil": false,
+    "interest_payments": 8,
+    "interest_excluded_estimated": 0,
+    "interest_gross_gbp": 64.78,
+    "interest_wht_gbp": 0.12,
+    "interest_net_gbp": 64.66,
     "allowance_gbp": 500.0,
     "above_allowance_gbp": 0.0
    },
    "2026/27": {
-    "payments": 10,
-    "gross_gbp": 65.77,
-    "wht_gbp": 19.08,
-    "net_gbp": 46.69,
+    "payments": 8,
+    "gross_gbp": 45.63,
+    "wht_gbp": 13.04,
+    "net_gbp": 32.59,
     "excluded_estimated": 0,
     "has_pil": false,
+    "interest_payments": 2,
+    "interest_excluded_estimated": 0,
+    "interest_gross_gbp": 20.14,
+    "interest_wht_gbp": 6.04,
+    "interest_net_gbp": 14.1,
     "allowance_gbp": 500.0,
     "above_allowance_gbp": 0.0
    }
