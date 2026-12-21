@@ -125,26 +125,29 @@ def t5_history_rows_stay_readable():
 
 
 def t6_simulated_lines_never_feed_real_money():
-    """The card's SIMULATED lines (display only; since 21 Dec 2026 the market
-    filter and kill switch lines) are built from the account's own NetLiq
-    levels and the money in or out over each step - the same figures as its
-    line, no earmark. They must never reach a figure that is real money: the
-    profit row, the live worst dip, the net-worth card.
+    """The card's MODEL lines (display only, never traded; since 21 Dec 2026
+    V19-Cap30-Live, D3+E1 and D3+E1 with market filter, simulated from 20 Jul
+    with the account's starting money - the earlier Sim lines built from the
+    account's own levels are gone) come from their own files. They must never
+    reach a figure that is real money: the account line, the profit row, the
+    live worst dip, the net-worth card.
     """
     page = _src("docs", "index.html").replace(" ", "")
-    # the Sim lines work on the account's own levels and flows, step by step as the
-    # account line takes them
+    # the account line is the account's own time-weighted chain
     assert "if(base>0)idx*=pts[i].nl/base;" in page
-    assert "lv.nl.push(pts[i].nl);lv.fl.push(f);" in page, \
-        "the Sim lines no longer use the account's own NetLiq and flows"
     # the money rows read the account alone
     assert "constprof=acct?acct.profit:r.profit,myDD=acct?acct.dd:r.youDD;" in page, \
         "the profit or worst-dip row reads something other than the account"
-    i = page.index("functionbenchSims(")
-    body = page[i:page.index("\n}\n", i)]
-    for bad in ("profit", "flows", "exc", "BOT", "netliq"):
-        assert bad not in body, "benchSims touches %r - a Sim line must not reach real money" % bad
-    print("t6 the Sim lines take the account's own levels and flows and never reach profit or worst dip OK")
+    # the model lines read the chart's days, the account's line (to start on it) and their files
+    assert "try{out.models=benchModels(out.labels,out.you,models);}catch(e){out.models=[];}" in page
+    for fn in ("functionbenchModels(", "functionbenchModelFile(", "functiongrowthSimProblem("):
+        i = page.index(fn)
+        body = page[i:page.index("\n}\n", i)]
+        for bad in ("profit", "flows", "exc", "BOT", "netliq", ".nl", "CAL"):
+            assert bad not in body, "%s touches %r - a model line must not reach real money" % (fn, bad)
+    assert "benchSims" not in page and "lv.nl" not in page, "the old Sim line arithmetic is back"
+    print("t6 the model lines come from their own files and never reach the account line, profit or "
+          "worst dip OK")
 
 
 if __name__ == "__main__":

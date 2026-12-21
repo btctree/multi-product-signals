@@ -1,0 +1,227 @@
+name: Growth sims (models from 20 Jul)
+
+# The Positions tab's "Growth vs S&P 500" card draws three MODEL lines beside the account. Each is a simulation that starts in
+# cash with the account's own money (its NetLiq on 20 Jul 2026, its first day on the chart: engine/growth_sims/config.py) and
+# follows its own rules every day after that close:
+#   data/growth_sim_v19.json       V19-Cap30-Live             V19's own engine on the nightly V19 job's price cache
+#   data/growth_sim_d3e1.json      D3+E1                      the D3+E1 job's frozen simulator on that job's cache
+#   data/growth_sim_d3e1_mf.json   D3+E1 with market filter   the same, with the 100-day market filter
+# The files are ADD-ONLY (owner, 18 Dec 2026: past figures are never recalculated): a stored day never changes; each night only
+# appends the new days, joined on with the run's own day returns. See engine/growth_sims/README.md.
+#
+# It does NOT trade and changes nothing the bot does: execution/ never reads these files. The page reads them raw.
+#
+# WHEN: after each run of the two nightly model jobs on main (they refresh the caches this job reads), on a release of this job,
+# by hand, and at 04:15 UTC Tue-Sat as a backstop. A night with nothing new writes nothing and commits nothing.
+#
+# READ-ONLY CACHES: this job only RESTORES the two jobs' newest caches; it never saves one and never builds one from nothing. No
+# cache yet -> that line is skipped with a notice (green). Both runners read their cache offline: no price download here.
+#
+# Least privilege, as in the two model jobs: the build jobs run PyPI code and hold a read-only token; the small commit job (main
+# only) holds the write token, installs nothing, checks each file with the standard library and commits those three files only.
+# Each line stands alone: a refused line fails the run loudly, but never holds back the others.
+
+on:
+  workflow_run:
+    workflows: ["V19 target book", "D3+E1 shadow curve (original model)"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ["engine/growth_sims/**", ".github/workflows/growth-sims.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "15 4 * * 2-6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: growth-sims
+  cancel-in-progress: false
+
+jobs:
+  v19:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pinned libraries (exact versions + hashes)
+        run: |
+          pip install --quiet --require-hashes --only-binary=:all: -r engine/v19_runtime/requirements-v19.txt
+
+      # Restore only: the key never exists, so the newest cache the V19 job saved is taken through restore-keys.
+      - name: Restore the V19 price cache (read only)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/v19_runtime/cache
+          key: growth-sims-restore-only-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            v19-cache-v2-
+
+      - name: No cache yet
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: echo "::notice::no V19 price cache yet (the V19 job saves it); the V19 line is skipped tonight"
+
+      # Writes nothing when the run's last day is not after the committed file's last row (a night with nothing new).
+      - name: Run V19 from 20 Jul with the account's money
+        if: steps.cache.outputs.cache-matched-key != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          python engine/growth_sims/run_v19_growth.py --out-dir "$RUNNER_TEMP/out" \
+            --cache-dir engine/v19_runtime/cache --from data/growth_sim_v19.json --run-id "$GITHUB_RUN_ID"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: growth-v19
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  d3e1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # The D3+E1 job's own exact pins, nothing else pulled in (--no-deps).
+      - name: Install pinned packages
+        run: python -m pip install --quiet --no-deps "numpy==2.4.6" "pandas==3.0.3" "python-dateutil==2.9.0.post0" "six==1.17.0" "tzdata==2026.2"
+
+      # Restore only: the key never exists, so the newest cache the D3+E1 job saved is taken through restore-keys.
+      - name: Restore the D3+E1 bar and SEC cache (read only)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/d3e1-shadow
+          key: growth-sims-restore-only-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            d3e1-shadow-
+
+      - name: No cache yet
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: echo "::notice::no D3+E1 cache yet (the D3+E1 job saves it); the two D3+E1 lines are skipped tonight"
+
+      # Both lines in one run; each is written only when it passes its own checks. Exit 2 when a line was refused: this step,
+      # and so the run, fails loudly, while the other line's file is still handed over. Nothing written on a night with nothing new.
+      - name: Run D3+E1, without and with the market filter, from 20 Jul with the account's money
+        if: steps.cache.outputs.cache-matched-key != ''
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          python engine/growth_sims/run_d3e1_growth.py --out-dir "$RUNNER_TEMP/out" --cache-dir ~/.cache/d3e1-shadow \
+            --from-dir data --e1 on --run-id "$GITHUB_RUN_ID" --report "$RUNNER_TEMP/out/report_d3e1.json"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: growth-d3e1
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Only on main, and only ever the three data files. It runs after a failed build job too: it trusts nothing the build jobs
+  # say, checks each file itself with the standard library against the copy at git HEAD (add-only), and commits each file that
+  # passes; a file that does not is left out and fails this job with an ::error::. On a push race it starts again from the new
+  # origin/main (fetch, reset, check each file against that HEAD, copy, commit) instead of rebasing a commit made on another base.
+  commit:
+    needs: [v19, d3e1]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write          # this one commit - nothing else
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      # Downloaded OUTSIDE the checkout. A missing artifact is fine: no cache, or nothing new tonight.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: growth-v19
+          path: ${{ runner.temp }}/in/v19
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: growth-d3e1
+          path: ${{ runner.temp }}/in/d3e1
+
+      - name: Refuse links in the hand-over
+        run: |
+          if [ -d "$RUNNER_TEMP/in" ] && [ -n "$(find "$RUNNER_TEMP/in" -type l)" ]; then
+            echo "::error::a link in the hand-over: $(find "$RUNNER_TEMP/in" -type l | head -5)"; exit 1
+          fi
+
+      - name: Check, commit and push the files, each line on its own checks
+        run: |
+          set -euo pipefail
+          git config user.name "growth-sims-bot"
+          git config user.email ""
+          pushed=""; refused=""
+          for i in 1 2 3; do
+            git fetch --quiet --depth 1 origin +refs/heads/main:refs/remotes/origin/main
+            git reset --quiet --hard origin/main
+            refused=""
+            for key in v19 d3e1 d3e1_mf; do
+              case "$key" in
+                v19) src="$RUNNER_TEMP/in/v19/growth_sim_v19.json" ;;
+                *) src="$RUNNER_TEMP/in/d3e1/growth_sim_${key}.json" ;;
+              esac
+              dst="data/growth_sim_${key}.json"
+              if [ ! -e "$src" ] && [ ! -L "$src" ]; then echo "$key: no new file tonight"; continue; fi
+              if [ -L "$src" ] || [ -L "$dst" ]; then
+                echo "::error::$key: a link in the hand-over or the checkout"; refused="$refused $key"; continue
+              fi
+              # the new file must keep every row of the copy at this HEAD, unchanged and in place
+              if python3 -I engine/growth_sims/growth_log.py check "$src" --key "$key" --git-path "$dst"; then
+                cp "$src" "$dst"
+                git add "$dst"
+              else
+                echo "::error::$key: refused by the check, not committed"; refused="$refused $key"
+              fi
+            done
+            if git diff --cached --quiet; then
+              echo "nothing new to commit"; pushed=yes; break
+            fi
+            staged=$(git diff --cached --name-only | grep -v -x -e data/growth_sim_v19.json -e data/growth_sim_d3e1.json \
+              -e data/growth_sim_d3e1_mf.json || true)
+            if [ -n "$staged" ]; then echo "::error::refusing: other files staged: $staged"; exit 1; fi
+            # the message comes from the files just checked and staged, never from the build jobs
+            what=$(python3 -I engine/growth_sims/growth_log.py summary $(git diff --cached --name-only)) \
+              || { echo "::error::cannot name the commit"; exit 1; }
+            git commit --quiet -m "growth sims: ${what} [skip ci]" || { echo "::error::the commit failed"; exit 1; }
+            other=$(git diff --name-only HEAD~1 HEAD | grep -v -x -e data/growth_sim_v19.json -e data/growth_sim_d3e1.json \
+              -e data/growth_sim_d3e1_mf.json || true)
+            if [ -n "$other" ]; then echo "::error::refusing to push: the commit touches $other"; exit 1; fi
+            if git push origin HEAD:refs/heads/main; then pushed=yes; break; fi
+            echo "push race, retry $i"; sleep 10
+          done
+          if [ -z "$pushed" ]; then echo "::error::could not push after 3 tries"; exit 1; fi
+          if [ -n "$refused" ]; then
+            echo "::error::not committed tonight:$refused (refused by the check; see above)"; exit 1
+          fi

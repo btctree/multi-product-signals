@@ -69,7 +69,7 @@ them on every site that runs `ib_bot.py` - the 23:35 crontab line and
   (`data/universe.json` listed 995 tickers on 2026-09-25 and **992** on
   2026-10-27) → SEC earnings facts for that hour's US dips (the E1 filter;
   repo secret `SEC_USER_AGENT`; a failure only means plain E) → rebuild every
-  analysis card + charts → the display-only Sim lines (`docs/sim_lines.json`)
+  analysis card + charts → the old Sim lines (`docs/sim_lines.json`, unread since 21 Dec 2026)
   → deploy dashboard. No repo bloat — price data is deployed as a Pages
   artifact, never committed. `docs/data.json` is rebuilt each run and is not
   in the repo.

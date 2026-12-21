@@ -307,10 +307,14 @@ function run(stored){
   return vm.runInContext(String.raw`(()=>{
     const days=['2026-10-19','2026-10-20','2026-10-21','2026-10-22','2026-10-23'];
     const hist={series:days.map((d,i)=>({d, nl:200000+i*1000, exc:0})), flows:[]};
+    // the three model lines (21 Dec 2026): one drawn from a growth_sim/1 file, two not built yet
+    const gs={schema:'growth_sim/1', key:'d3e1', model:'D3+E1', start_date:'2026-07-20',
+      start_capital_hkd:208327, method:'fixture', created_utc:'2026-12-22T02:40:00Z',
+      rows:[{date:'2026-07-20', nav:208327}].concat(days.map((d,i)=>({date:d, nav:210000+i*500}))),
+      last_run:{history_moved_pct:0}};
     BENCH={hist, bench:{prices:days.map((d,i)=>[d,500+i]), generated_at:'2026-10-24T00:00:00Z'},
-           others:[], sims:{complete_through:'2026-10-23', weights:{trend:0.3},
-             trend:{series:days.map((d,i)=>[d,1+i*0.01])},
-             filter:{series:days.map((d,i)=>[d,0]), lots:[]}}};
+           others:[], models:BENCH_MODELS.map(m=>benchModelFile(m, m.id==='d3e1'?{kind:'ok', j:gs}
+                                                                    :{kind:'notbuilt', status:404}))};
     BOT=null; BENCH_WIN=0;
     const out={};
     const rd=()=>{ try{ return localStorage.getItem('mps_bench_notes'); }catch(e){ return null; } };
@@ -597,11 +601,17 @@ def t5_the_notes_toggle(N):
     assert o["notes"] is True and '<div class="card bench"' in o["html"] and \
         "\u2212 Hide notes</button>" in o["html"], o["html"][:300]
     h = N["none"]["html"]
-    # the text stays in the page, only hidden; the figures and the SIMULATED header do not fold
+    # the text stays in the page, only hidden; the figures, the Models header and the models'
+    # one-line note do not fold
     assert 'id="bench-notes" class="nm bnote"' in h and "far too short to judge" in h
-    assert '<tr class="bnote"><td colspan="4" class="nm"' in h, "the filter caveat is not foldable"
+    assert "The model lines</b> are simulations" in h[h.index('id="bench-notes"'):], "model footnote not foldable"
     assert '<div class="nm bnote" style="font-size:11px;opacity:.75">Tap a row' in h
-    assert "Simulated — not real money, not traded" in h and "Profit after money in/out" in h
+    assert ("Models — simulated from 20 Jul with your starting money, not real money, not traded" in h
+            and "Profit after money in/out" in h)
+    assert '<tr data-gs-note="1"><td colspan="4" class="nm"' in h and \
+        "bnote" not in h[h.index('<tr data-gs-note="1">'):h.index("</tr>", h.index('<tr data-gs-note="1">'))], \
+        "the models' one-line note must stay visible"
+    assert 'data-bk="gs_d3e1"' in h and h.count("building - the first nightly run draws it") == 2
     assert h.index("Your worst dip") < h.index("note-tog") < h.index('id="bench-notes"')
     t1, t2 = N["none"]["t1"], N["none"]["t2"]
     assert t1 == {"notes": True, "text": "\u2212 Hide notes", "aria": "true", "off": False,

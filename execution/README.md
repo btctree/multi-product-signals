@@ -361,8 +361,10 @@ prices and the hourly retry".
    SEK and NOK names are EU; crypto has no index. **Where to see it**: the
    Positions tab strip "Market filter · log only", the "filter would have
    skipped" label in History, the digest's Notes line, `/root/bot.log`, and
-   the "Sim: you with market filter (shadow)" line on the Growth vs S&P 500
-   card (since 2026-10-27, display only): the account with the skipped bot
+   until 21 Dec 2026 the "Sim: you with market filter (shadow)" line on the
+   Growth vs S&P 500 card (2026-10-27 to 2026-12-21, display only, now taken
+   off; its data is still built into `docs/sim_lines.json`, which nothing
+   reads): the account with the skipped bot
    BUYs taken out, from this record (and the History tag once a row has
    rolled out of it) plus `data/filter_backfill.json` for the bot BUYs
    before it (`engine/build_filter_backfill.py`, by hand). That file was

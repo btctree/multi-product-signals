@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="552fb348423d">
+  <meta name="app-build" content="8ac81f27711b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -619,8 +619,8 @@ function renderActions(){
       `<div class="sec-h" style="margin-top:16px">Original model (shadow) — D3+E1, not traded</div>` +
       `<div class="nm" style="margin:0 2px 10px">The bot trades V19 now. These are the original model's
        signals (D3+E1 with tie-break A), ranked as before: E dips first, then D3 holds, each by score. They
-       are shown for comparison and <b>nothing here is bought</b>; the Growth card's “Original model
-       (D3+E1)” line follows the model they come from.</div>` +
+       are shown for comparison and <b>nothing here is bought</b>; the Growth card's “D3+E1” line
+       follows the model they come from, simulated from ${mDay(GROWTH_SIM_START,false)} with your starting money.</div>` +
       (a.length? cards(true) :
        `<div class="muted">No original-model signals today.</div>`) +
       `<div class="card" style="padding:10px 14px">` + v19HeadlineNote() + remarkTail +
@@ -2694,36 +2694,32 @@ const BENCH_SYM='SPY';
 // is ahead of or behind it, and its worst dip - all on the same settled days.
 const BENCH_OTHERS=[{sym:'DIA', name:'Dow Jones', color:'#ffc14d'},
                     {sym:'QQQ', name:'Nasdaq-100', color:'#4d9bff'}];
-// SIMULATED lines beside them, display only: the account with the market
-// filter's skipped buys taken out (2026-10-27), and the account with the buys
-// the timed kill switch would have blocked taken out (2026-11-05). Built hourly
-// by engine/build_sim_lines.py, on the same origin as the cards. Nothing the bot
-// reads comes from this file. The file also carries the research 70/30 crypto
-// trend sleeve ("trend") and the M1 Bitcoin slot ("m1"); the card no longer
-// draws them (owner's request, 21 Dec 2026), and nothing here reads them.
-const BENCH_SIM_URL='sim_lines.json';
-// The original model as two lines (owner's items, 15 and 16 Dec 2026): D3+E1 with
-// tie-break A - the rules the bot traded until the switch to V19 - and the same with
-// the 100-day market filter. Each covers the account's whole period on the ACCOUNT's
-// scale: to 15 Dec 2026 it is the model's nightly backtest curve (model_curve/1, the
-// Model tab's file) rebased to this account's value on the first day both have, drawn
-// DASHED and named a backtest on today's list; from the forward start (16 Dec) it goes
-// on SOLID from its add-only forward log (forward_log/1), chained onto the backtest's
-// last value. Both files are read raw like the Model tab's. Optional like every other
-// extra line: a curve not built yet is a calm "building" note and no line. Colours: lime and
-// rose-red, the same two as on the Model tab, and close to none of the card's other lines (the
-// S&P grey, the Dow amber, the Sim filter's orange, the kill switch's cyan).
-const BENCH_FWD=[
-  {key:'fwd_d3e1', file:'d3e1_forward_log.json', curveFile:'d3e1_shadow_curve.json',
-   name:'Original model (D3+E1)', color:'#a3e635', mf:false},
-  {key:'fwd_d3e1_mf', file:'d3e1_mf_forward_log.json', curveFile:'d3e1_mf_shadow_curve.json',
-   name:'Original model with market filter', color:'#f43f5e', mf:true}];
+// Three MODEL lines beside them (owner's request, 21 Dec 2026: "keep this account /
+// v19-cap30-live / D3+E1 / D3+E1 with market filter, all sim model simulate from Jul till
+// up-to-date everyday"). Each is a simulation, never traded: it starts in cash with exactly
+// this account's money at the close of its first chart day (GROWTH_SIM_CAPITAL on
+// GROWTH_SIM_START, the first row of data/netliq_history.json), follows its own rules on
+// its own engine, and is brought up to date every night by .github/workflows/growth-sims.yml
+// (engine/growth_sims). Its file (growth_sim/1) is ADD-ONLY: a day once written is never
+// recalculated (owner, 18 Dec 2026), and a night only appends the days after its last row.
+// Read raw like the Model tab's files; each one optional and failing on its own. Colours:
+// V19's blue and the original model's lime and rose-red, as on the Model tab.
+// (Until 21 Dec the card also had two "Sim:" lines from docs/sim_lines.json - the account
+// with the market filter's skipped buys or the kill switch's blocked buys taken out - and
+// the original model's backtest + forward log as two "Original model" lines. All off.)
+const GROWTH_SIM_START='2026-07-20', GROWTH_SIM_CAPITAL=208327;
+const GROWTH_SIM_STALE_WEEKDAYS=6;   // last row further behind the account's last day: said
+const BENCH_MODELS=[
+  {key:'gs_v19', id:'v19', file:'growth_sim_v19.json', name:'V19-Cap30-Live', color:'#338ced'},
+  {key:'gs_d3e1', id:'d3e1', file:'growth_sim_d3e1.json', name:'D3+E1', color:'#a3e635'},
+  {key:'gs_d3e1_mf', id:'d3e1_mf', file:'growth_sim_d3e1_mf.json', name:'D3+E1 with market filter',
+   color:'#f43f5e'}];
 // Every line can be shown or hidden by tapping its row in the table, and the
 // table is the legend. Each line has a FIXED key - never one taken from the
 // data - so the key that goes into an onclick and into storage is always one
-// of these.
-const BENCH_KEYS=['acct','spy'].concat(BENCH_OTHERS.map(o=>o.sym),['sim_filter','sim_ks'],
-                                       BENCH_FWD.map(m=>m.key));
+// of these. A key stored by an older page (sim_filter, sim_ks, fwd_d3e1, ...)
+// is not one of them, so it is dropped on load and hides nothing.
+const BENCH_KEYS=['acct','spy'].concat(BENCH_OTHERS.map(o=>o.sym), BENCH_MODELS.map(m=>m.key));
 // The range buttons, [days, label]; 0 is the whole history. 90 and 30 are the
 // windows the card always had, so a phone that remembers one keeps it.
 const BENCH_WINS=[[0,'All'],[180,'6M'],[90,'3M'],[60,'2M'],[30,'1M']];
@@ -2783,10 +2779,10 @@ async function refreshBenchHist(){
     const r=await fetch('https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/netliq_history.json?t='+Date.now());
     if(r.ok){
       const h=await r.json();
-      // every field but the history carried over, or the simulated lines
+      // every field but the history carried over, or the model lines
       // would vanish at the first five-minute refresh
       if(BENCH&&BENCH.bench){ CAL=h; BENCH={hist:h, bench:BENCH.bench, others:BENCH.others,
-                                            sims:BENCH.sims, fwd:BENCH.fwd};
+                                            models:BENCH.models};
                               renderBench(); posCalChanged(); }
     }
   }catch(e){}
@@ -2816,19 +2812,14 @@ async function loadBench(){
     const others=Promise.all(BENCH_OTHERS.map(o=>
       fetch('products/'+safe(o.sym)+'.json?t='+Date.now())
         .then(r=>r.ok?r.json():null).catch(()=>null)));
-    // The simulated lines are optional the same way: no file, or a garbled
-    // one, and the card simply has no Sim rows.
-    const sims=fetch(BENCH_SIM_URL+'?t='+Date.now())
-      .then(r=>r.ok?r.json():null).catch(()=>null);
-    // the original model's two lines, the same way: each one's backtest curve and
-    // forward log, every file failing on its own
-    const raw=file=>fetchRaw(file).catch(()=>({kind:'unreachable',status:0}));
-    const fwds=Promise.all(BENCH_FWD.map(m=>Promise.all([raw(m.file), raw(m.curveFile)])
-      .then(([f,c])=>Object.assign(benchFwdLog(m,f), {curve:benchCurveFile(m,c)}))));
-    const [h,b,ox,sx,fx]=await Promise.all([hist,bench,others,sims,fwds]);
+    // The three model lines are optional the same way, each file failing on its own:
+    // read raw like the Model tab's, a 404 is a calm "building" row, never the card.
+    const models=Promise.all(BENCH_MODELS.map(m=>
+      fetchRaw(m.file).catch(()=>({kind:'unreachable',status:0})).then(f=>benchModelFile(m,f))));
+    const [h,b,ox,mx]=await Promise.all([hist,bench,others,models]);
     CAL=h; BENCH={hist:h, bench:b,
                   others:BENCH_OTHERS.map((o,i)=>({...o, prices:((ox||[])[i]||{}).prices||null})),
-                  sims:(sx&&typeof sx==='object')?sx:null, fwd:fx};
+                  models:mx};
   }catch(e){ BENCH={err:true}; }
   BENCH_BUSY=false;
   renderBench();
@@ -2867,10 +2858,8 @@ function benchPaintRows(){
 }
 // Pure: (our daily NetLiq, cash flows, benchmark closes, window) -> both curves.
 // Kept free of the DOM so it can be checked on its own.
-// fwd: BENCH.fwd, the original model's forward logs (benchFwdLog); sw: the day the
-// bot switched to V19 (v19SwitchDay), which ends the two lines built from the bot's
-// own D3+E1 buys - null while it trades D3+E1.
-function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw){
+// models: BENCH.models, the three model files as benchModelFile holds them.
+function benchCompute(series, flows, closes, days, genAt, others, models){
   const spy=new Map(closes||[]), fl=(flows||[]).slice();
   const s=(series||[]).slice().sort((a,b)=>a.d<b.d?-1:(a.d>b.d?1:0));
   // Earmarked cash ("exc") takes NO part in this arithmetic (board review
@@ -2910,14 +2899,10 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
              from:pts[0].d, to:pts[pts.length-1].d, days:pts.length,
              short:short, whole:whole, fullDays:full, settled:settled};
   let idx=1, peak=1, bpeak=1;
-  // the account's NetLiq on each day with the money in or out over each step
-  // (fl[0] is 0), for the Sim lines, which work on levels, not returns
-  const lv={nl:[pts[0].nl], fl:[0]};
   for(let i=1;i<pts.length;i++){
     const f=flowIn(pts[i-1].d, pts[i].d);
     const base=pts[i-1].nl+f;
     if(base>0) idx*=pts[i].nl/base;            // money in or out is not profit
-    lv.nl.push(pts[i].nl); lv.fl.push(f);
     const b=pts[i].px/pts[0].px;
     peak=Math.max(peak,idx); bpeak=Math.max(bpeak,b);
     out.youDD=Math.min(out.youDD, idx/peak-1);
@@ -2949,250 +2934,93 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
     const end=[...data].reverse().find(v=>v!=null);
     return {sym:o.sym, name:o.name, color:o.color, data:data, end:end, dd:dd};
   }).filter(Boolean);
-  out.sims=benchSims(out.labels, sims, lv, sw);
   // the model lines are extra: anything odd in their files costs them, never the card
-  try{ out.fwd=benchFwd(out.labels, out.you, fwd); }catch(e){ out.fwd=[]; }
+  try{ out.models=benchModels(out.labels, out.you, models); }catch(e){ out.models=[]; }
   // cash profit over the window: what the account gained once money in and
   // money out are removed (earmarked cash is already outside every nl)
   out.profit=Math.round(pts[pts.length-1].nl-pts[0].nl-out.flows);
   return out;
 }
-// The SIMULATED lines - display only, never traded (owner's decisions
-// 2026-10-27 and 2026-11-05). Both are built from THIS account's real figures,
-// so each starts at 0% with the account and covers its very days. (The 70/30
-// crypto trend and M1 Bitcoin slot lines were taken off the card on the owner's
-// request, 21 Dec 2026; their rows in the file are not read.)
-//   * Market filter: the account's NetLiq less c, the bot buys the 100-day
-//     market filter would have skipped - their value less their cost in HKD
-//     that day, their realised profit once sold - so their money sits as idle
-//     cash instead. Levels, not returns: over each step the same arithmetic
-//     as the account, on nl - c (lv: NetLiq per day and the money in or out
-//     over each step). With c = 0 every day it IS the account, to the cent.
-//     A day the file has no figure for (a missing breakdown) is stepped
-//     across exactly: growth from day j to day i is (nl_i - c_i) /
-//     ((nl_j - c_j) + the money in or out over every step between), and the
-//     chart shows a gap on the day itself.
-//   * Kill switch (log only): exactly the same arithmetic on its own c - the
-//     bot buys ORDERED while the timed kill switch would have blocked new
-//     buys (replayed from the day-end history by the build), whenever they
-//     filled. Before its first trip c is 0 and it IS the account.
-// Both run on the account's own days, to the last one the file can price. A
-// line that stops early ends on its own last day, is measured there, and is
-// compared with the account on that SAME day. Neither touches profit, net
-// worth or your worst dip.
-// sims: docs/sim_lines.json - {complete_through, weights,
-//   trend:{series:[[d, equity]]}, m1:{series:[[d, equity, in]]} (not read here),
-//   filter:{series:[[d, c_hkd]], lots:[...], judged_through, first_live,
-//           unjudged:[{time, sym}]},
-//   killswitch:{series:[[d, c_hkd]], lots:[...], blocks:[...], trip, days,
-//               first_close}}.
-// sw: the day the bot switched to V19, or null. The market filter and kill switch
-// lines take out the bot's OWN D3+E1 buys, so from that day they would describe a
-// V19 account: each ends on the last chart day before it ("ended at the switch to
-// V19"). 'unknown' (V19 mode, no day published) ends them before the first day.
-function benchSims(labels, sims, lv, sw){
-  if(!sims||typeof sims!=='object') return [];
-  const rowsOf=s=>(s&&Array.isArray(s.series))
-    ? s.series.filter(r=>Array.isArray(r)&&typeof r[0]==='string')
-              .slice().sort((a,b)=>a[0]<b[0]?-1:(a[0]>b[0]?1:0))
-    : null;
-  const defs=[];
-  // grow(j, i, r0, r1): the line's growth from labels[j], its last day, to
-  // labels[i] from its two file rows, or null to end the line there. j is
-  // i-1 but for a day the file lacks, which the line steps across (gaps).
-  // The two lines on levels - the market filter and the kill switch: NetLiq
-  // less c, the account's own arithmetic. Levels need no daily step, so a day
-  // with no figure is crossed exactly: the money in or out over every step
-  // from j to i goes into the base.
-  const levels=(j,i,r0,r1)=>{ const c0=r0[1], c1=r1[1];
-        if(!(Number.isFinite(c0)&&Number.isFinite(c1))) return null;
-        let f=0; for(let m=j+1;m<=i;m++) f+=lv.fl[m];
-        const base=(lv.nl[j]-c0)+f, now=lv.nl[i]-c1;
-        if(!(now>0)) return null;                 // nothing left to measure: stop
-        return base>0?now/base:1; };              // as the account: no step on base <= 0
-  const swEnd=sw?(sw==='unknown'?'0000-00-00':String(sw)):null;
-  const F=lv?rowsOf(sims.filter):null;
-  if(F){
-    defs.push({key:'sim_filter', color:'#e07b39', rows:F, gaps:true, sw:swEnd,
-      name:'Sim: you with market filter (shadow)', grow:levels}); }
-  // The timed kill switch, log only (owner's approval 2026-11-05): c is the
-  // value less cost of the bot buys ordered while it would have blocked.
-  const K=lv?rowsOf(sims.killswitch):null;
-  if(K){
-    defs.push({key:'sim_ks', color:'#22d3ee', rows:K, gaps:true, sw:swEnd,
-      name:'Sim: you + kill switch (log only)', grow:levels}); }
-  return defs.map(s=>{
-    const at=new Map(s.rows.map((r,k)=>[r[0],k]));
-    if(!at.has(labels[0])||(s.sw&&labels[0]>=s.sw)) return null;
-    let idx=1, pk=1, dd=0, last=0, ended=false;
-    const data=[0];
-    for(let i=1;i<labels.length;i++){
-      if(s.sw&&labels[i]>=s.sw){ ended=true; break; }
-      const k0=at.get(labels[last]), k1=at.get(labels[i]);
-      // a day the file lacks: the line steps across it (a gap on the chart
-      // that day)
-      if(k1==null){ if(s.gaps){ data.push(null); continue; } break; }
-      const g=s.grow(last, i, s.rows[k0], s.rows[k1]);
-      if(g==null) break;
-      idx*=g;
-      pk=Math.max(pk,idx); dd=Math.min(dd, idx/pk-1);
-      data.push((idx-1)*100); last=i;
-    }
-    if(last<1) return null;
-    while(data.length<labels.length) data.push(null);
-    return {key:s.key, name:s.name, color:s.color, data:data, end:data[last], dd:dd,
-            last:last, to:labels[last], cut:last<labels.length-1, switched:ended};
-  }).filter(Boolean);
-}
-// One forward log as the Growth card holds it: {..spec, state, rows, why}. state 'ok'
-// (rows may be empty: nothing logged yet), 'none' (404: not built yet - normal until
-// the first night after the forward start), 'error' (rate limit, offline: try again)
-// or 'malformed'. The Model tab's own checks (forwardLogProblem), plus which of the
-// two it is: the market-filter log must say so in its model name, the plain one must
-// not, so the two files can never be drawn under each other's names.
-function benchFwdLog(m, f){
-  const o=Object.assign({}, m, {rows:[]});
+// One model file as the Growth card holds it: {..spec, state, rows, doc, why}. state 'ok', 'none'
+// (404: not built yet - normal until the first nightly run), 'error' (rate limit, offline: try
+// again) or 'malformed' (growthSimProblem). Nothing from a file that is not 'ok' is drawn.
+function benchModelFile(m, f){
+  const o=Object.assign({}, m, {rows:[], doc:null, why:''});
   if(!f||f.kind==='notbuilt') return Object.assign(o, {state:'none'});
   if(f.kind==='badjson') return Object.assign(o, {state:'malformed', why:'not valid JSON'});
-  if(f.kind!=='ok') return Object.assign(o, {state:'error', why:mFetchWhy(f)});
-  const bad=forwardLogProblem(f.j, 'D3+E1')
-    ||(/market filter|MF100/i.test(String(f.j.model||''))!==m.mf
-       ?(m.mf?'it does not name the market filter':'it names the market filter'):'');
+  if(f.kind!=='ok') return Object.assign(o, {state:'error',
+    why:'could not be fetched'+(Number(f.status)>0?' (HTTP '+Number(f.status)+')':'')+': try again'});
+  const bad=growthSimProblem(f.j, m);
   if(bad) return Object.assign(o, {state:'malformed', why:bad});
-  return Object.assign(o, {state:'ok', rows:f.j.rows.slice()});
+  return Object.assign(o, {state:'ok', rows:f.j.rows.slice(), doc:f.j});
 }
-// One backtest curve as the Growth card holds it: {state, s, end, why}. state 'ok', 'none'
-// (404: the nightly job has not published it yet - calm), 'error' (rate limit, offline) or
-// 'malformed' (the Model tab's own checks, curveProblem, plus the same market-filter name
-// test as the logs, so the two files can never swap names).
-function benchCurveFile(m, f){
-  if(!f||f.kind==='notbuilt') return {state:'none'};
-  if(f.kind==='badjson') return {state:'malformed', why:'not valid JSON'};
-  if(f.kind!=='ok') return {state:'error', why:mFetchWhy(f)};
-  const bad=curveProblem(f.j, 'D3+E1')
-    ||(/market filter|MF100/i.test(String(f.j.model||''))!==m.mf
-       ?(m.mf?'it does not name the market filter':'it names the market filter'):'');
-  if(bad) return {state:'malformed', why:bad};
-  const s=f.j.series;
-  return {state:'ok', s:s, end:s[s.length-1][0]};
+// What is wrong with a growth_sim/1 file, or '' when nothing is: the checks of rule 1 in
+// engine/growth_sims/growth_log.py problems() - rows strictly ascending, no two for one day,
+// every nav a finite number above 0 rounded to 2 decimals, the first row the start day at the
+// start money - plus that it is THIS line's file (key, model name, start day and money), so two
+// files can never be drawn under each other's names. File text in the answer is cut short; the
+// card escapes it.
+function growthSimProblem(j, m){
+  if(!j||typeof j!=='object'||Array.isArray(j)) return 'not a growth_sim file';
+  if(j.schema!=='growth_sim/1') return 'unknown schema '+String(j.schema).slice(0,30);
+  if(j.key!==m.id) return 'it is the file of another line ('+String(j.key).slice(0,20)+')';
+  if(j.model!==m.name) return 'it names another model ('+String(j.model).slice(0,40)+')';
+  if(j.start_date!==GROWTH_SIM_START)
+    return 'it starts on '+String(j.start_date).slice(0,12)+', not '+GROWTH_SIM_START;
+  if(j.start_capital_hkd!==GROWTH_SIM_CAPITAL)
+    return 'it starts with '+String(j.start_capital_hkd).slice(0,14)+' HKD, not '+GROWTH_SIM_CAPITAL;
+  const rows=j.rows;
+  if(!Array.isArray(rows)||!rows.length) return 'no rows';
+  let prev='';
+  for(const r of rows){
+    if(!r||typeof r!=='object'||!mIsDay(r.date)) return 'a row without a date';
+    if(r.date<=prev) return (r.date===prev?'two rows for ':'dates out of order at ')+r.date;
+    if(typeof r.nav!=='number'||!isFinite(r.nav)||r.nav<=0||Math.round(r.nav*100)/100!==r.nav)
+      return 'a bad value on '+r.date;
+    prev=r.date;
+  }
+  if(rows[0].date!==GROWTH_SIM_START||rows[0].nav!==GROWTH_SIM_CAPITAL)
+    return 'its first row is not '+GROWTH_SIM_START+' at '+GROWTH_SIM_CAPITAL+' HKD';
+  return '';
 }
-// The original model's lines on the chart's own days (labels) and the account's scale (you,
-// % from labels[0]):
-//   1. BACKTEST (dashed): on every chart day before the forward start, the curve's value
-//      rebased so that on the first day both have it equals the account's; a day the curve
-//      lacks keeps its last value, and it never runs past the curve's own last day;
-//   2. FORWARD (solid): from the forward start, each logged return compounded onto the
-//      backtest's last value, every return dated after the previous chart day up to and
-//      including this one, only to the last chart day on or before the last logged day.
-//      In a window that starts on or after the forward start there is no backtest part: the
-//      line starts with the account and the others at 0%.
-// No curve (not built, unreadable, malformed): no line, and a note says why. A curve with no
-// log yet: the backtest part alone. Its figures (end, worst dip, the day it is compared with
-// the account) are its whole drawn path's.
-function benchFwd(labels, you, fwd){
-  // not loaded (an older card state): both are simply not there yet
-  if(!Array.isArray(fwd)) fwd=BENCH_FWD.map(m=>Object.assign({}, m, {state:'none', rows:[], curve:{state:'none'}}));
-  return fwd.filter(l=>l&&typeof l==='object').map(l=>{
-    const cv=(l.curve&&typeof l.curve==='object')?l.curve:{state:'none'};
-    const base={key:l.key, name:l.name, color:l.color, state:l.state, why:l.why||'',
-                curve:cv.state, cwhy:cv.why||''};
-    if(cv.state!=='ok'||!Array.isArray(cv.s)||!labels.length) return Object.assign(base, {drawn:false});
-    const data=labels.map(()=>null), bt=labels.map(()=>false), bf=labels.map(()=>false), filled=[];
-    const at=new Map(cv.s), cEnd=cv.end;
-    // the curve's own last point before the forward start: where the forward record joins it,
-    // even when that day (15 Dec, say) is not a chart day, so its move is never dropped
-    let pre=null;
-    for(const p of cv.s){ if(p[0]<FORWARD_START) pre=p; else break; }
-    let scale=null, cur=null, v=null, pk=0, dd=0, a=-1, last=-1, btLast=-1, lastPre=-1;
-    const step=i=>{ pk=Math.max(pk,v); dd=Math.min(dd, v/pk-1); data[i]=(v-1)*100; last=i; };
-    // 1. the backtest; past the curve's own last day the chart days stay empty (a gap)
-    for(let i=0;i<labels.length&&labels[i]<FORWARD_START;i++){
-      lastPre=i;
-      if(labels[i]>cEnd) continue;
-      const x=at.get(labels[i]);
-      if(scale===null){ if(!(x>0)) continue; scale=(1+(you[i]||0)/100)/x; a=i; }
-      if(x>0) cur=x;
-      v=cur*scale; bt[i]=true; btLast=i; step(i);
-    }
-    // a curve that stops before the chart's last day before the forward start: the forward
-    // days cannot be joined to it without the days in between, so they are not drawn
-    const short=btLast>=0&&lastPre>btLast;
-    // 2. the forward record: from the curve's own last value before the forward start, or -
-    // in a window that starts on or after it - from the window's first day
-    let join=-1, base0=null, from0=null;
-    if(btLast>=0&&!short&&pre&&scale!==null){ join=btLast; base0=pre[1]*scale; from0=pre[0]; }
-    else if(btLast<0&&labels[0]>=FORWARD_START){ join=0; a=0; v=1+(you[0]||0)/100; step(0); base0=v; from0=labels[0]; }
+// The three model lines on the chart's own days (labels) and the account's scale (you, % from
+// labels[0]). A model's value on chart day d is the nav of its last row dated on or before d, so a
+// chart day it has no row for (a holiday in its own markets) keeps its last value, and a row on a
+// day the chart lacks (a US holiday, a weekend) shows on the next chart day. Nothing before its
+// first row or after its last row. Rebased like every other line: 0% on the window's first day; a
+// model that starts later in the window starts there on the account's value, the money it starts
+// with. Its figures - end, worst dip, the day it is compared with the account on - are its drawn
+// path's. Never touches the account line, the profit or your worst dip.
+function benchModels(labels, you, models){
+  if(!Array.isArray(models)) return [];
+  return models.filter(l=>l&&typeof l==='object').map(l=>{
+    const base={key:l.key, name:l.name, color:l.color, state:l.state, why:l.why||'', doc:l.doc||null};
     const rows=(l.state==='ok'&&Array.isArray(l.rows))?l.rows:[];
-    let k=0, k0=0, days=0, missing=null;
-    if(join>=0&&rows.length){
-      v=base0;
-      while(k<rows.length&&rows[k].date<=from0) k++;                    // already inside the join
-      k0=k;
-      const logged=new Set(rows.map(r=>r.date)), lastLog=rows[rows.length-1].date;
-      for(let i=join+1;i<labels.length&&labels[i]<=lastLog;i++){
-        // a chart day the log has no row for: the line stops before it - each row's return is
-        // over the model's previous day, so going on would leave that day's move out
-        if(!logged.has(labels[i])){ missing=labels[i]; break; }
-        while(k<rows.length&&rows[k].date<=labels[i]){ v*=1+rows[k].ret;
-          // a day written in one go after a missed period: drawn lighter, and said
-          if(rows[k].backfilled===true){ bf[i]=true; filled.push(rows[k]); }
-          k++; }
-        step(i); days++;
-      }
+    if(!rows.length||!labels.length) return Object.assign(base, {drawn:false});
+    const first=rows[0].date, lastRow=rows[rows.length-1].date, data=labels.map(()=>null);
+    let k=-1, a=-1, last=-1, v0=null, scale=1, pk=0, dd=0;
+    for(let i=0;i<labels.length;i++){
+      const d=labels[i];
+      if(d<first) continue;
+      if(d>lastRow) break;
+      while(k+1<rows.length&&rows[k+1].date<=d) k++;
+      const v=rows[k].nav;
+      if(a<0){ a=i; v0=v; scale=1+(you[i]||0)/100; }
+      const x=scale*v/v0;
+      pk=Math.max(pk,x); dd=Math.min(dd, x/pk-1);
+      data[i]=(x-1)*100; last=i;
     }
-    if(a<0||last<=a) return Object.assign(base, {drawn:false, waiting:a>=0||rows.length>0,
-                                                 before:(!labels.length||cEnd<labels[0])?cEnd:null});
-    return Object.assign(base, {drawn:true, data:data, end:data[last], dd:dd, last:last, from:labels[a],
-                                to:labels[last], cut:last<labels.length-1, days:days, logged:rows.length, bt:bt,
-                                btTo:btLast>=0?labels[btLast]:null, join:join, missing:missing,
-                                short:short?cEnd:null, bf:bf, filled:fwdFilled(filled)});
+    if(a<0||last<=a) return Object.assign(base, {drawn:false, lastRow:lastRow, before:lastRow<labels[0]});
+    return Object.assign(base, {drawn:true, data:data, end:data[last], dd:dd, from:labels[a], last:last,
+                                to:labels[last], cut:last<labels.length-1, lastRow:lastRow});
   });
 }
-// Forward-log rows marked "backfilled": true (written in one go after a missed period, e.g.
-// the market-filter log's first run) as one fact: how many, from and to which day, and the
-// day(s) they were logged. null when there are none.
-function fwdFilled(rows){
-  const r=(rows||[]).filter(x=>x&&x.backfilled===true&&mIsDay(x.date));
-  if(!r.length) return null;
-  const logged=[...new Set(r.map(x=>String(x.logged_utc||'').slice(0,10)).filter(mIsDay))].sort();
-  return {n:r.length, from:r[0].date, to:r[r.length-1].date, logged:logged};
-}
-// The words for it: "3 days (14 Dec to 16 Dec) filled in on 17 Dec 2026".
-function fwdFilledText(f){
-  if(!f) return '';
-  const d=x=>mDay(x,false);
-  return f.n+' day'+(f.n===1?' ('+d(f.from)+')':'s ('+d(f.from)+' to '+d(f.to)+')')+' filled in'
-    +(f.logged.length?' on '+f.logged.map(x=>mDay(x)).join(', '):' later')+', in one go after a missed period';
-}
-// The first chart day that can hold a V19 trade, from the moment V19 took over: that moment's
-// day, or - at or after 23:25 UTC, the publisher's day-end snapshot that is the chart's figure
-// for the day - the next day, that day's figure being all D3+E1. One time-aware rule for both
-// sources: the bot's config.live_model_since ("2026-12-16 10:00 UTC", the first run this code
-// made in V19 mode) and data/live_model.json's switched_utc ("2026-12-16T02:26:00Z").
-function switchBoundary(ms){
-  const d=new Date(ms), late=d.getUTCHours()*60+d.getUTCMinutes()>=23*60+25;
-  return new Date(Date.parse(d.toISOString().slice(0,10)+'T00:00:00Z')+(late?864e5:0)).toISOString().slice(0,10);
-}
-// Where the market filter and kill switch lines (the bot's own D3+E1 buys) end:
-//   'ended'   - the bot has run as V19: the boundary from its live_model_since, else from the
-//               switch file's switched_utc;
-//   'pending' - V19 is switched on but the bot has not run as V19 yet: no day of the account
-//               is V19's, so the lines run on (and say they will end);
-//   'unknown' - the bot runs V19 but neither source gives a moment (the switch file did not
-//               load, an older bot): the lines run on unended, and say so;
-//   null      - D3+E1 is the live model.
-function v19SwitchState(){
-  if(liveModel()!=='V19') return null;
-  if(botLiveModel()!=='V19') return {state:'pending'};
-  const since=utcMs(((BOT||{}).config||{}).live_model_since);
-  if(isFinite(since)) return {state:'ended', day:switchBoundary(since)};
-  const sw=utcMs((LIVE_FILE||{}).switched_utc);
-  if(isFinite(sw)) return {state:'ended', day:switchBoundary(sw)};
-  return {state:'unknown'};
-}
-function v19SwitchDay(){
-  const s=v19SwitchState();
-  return s&&s.state==='ended'?s.day:null;
+// The money and the day the model lines start with, for the words on the card: from the files
+// themselves (each checked to be GROWTH_SIM_CAPITAL on GROWTH_SIM_START), else those two.
+function benchModelStart(models){
+  const ok=(models||[]).find(l=>l&&l.state==='ok'&&l.doc);
+  return ok?{cap:Number(ok.doc.start_capital_hkd), day:String(ok.doc.start_date)}
+           :{cap:GROWTH_SIM_CAPITAL, day:GROWTH_SIM_START};
 }
 // ACCOUNT-ONLY figures, measured to NOW.
 // Everything else on the vs-S&P card waits for a day both sides have CLOSED,
@@ -3231,10 +3059,9 @@ function renderBench(){
   if(!BENCH){ el.innerHTML=''; return; }
   if(BENCH.err){ el.innerHTML=`<div class="card" style="padding:10px 14px;margin-bottom:10px">
     <div class="nm">vs S&P 500 — could not load the history.</div></div>`; return; }
-  const sw=v19SwitchDay();
   const r=benchCompute((BENCH.hist||{}).series, (BENCH.hist||{}).flows,
                        (BENCH.bench||{}).prices, BENCH_WIN, (BENCH.bench||{}).generated_at,
-                       BENCH.others, BENCH.sims, BENCH.fwd, sw);
+                       BENCH.others, BENCH.models);
   if(!r){ el.innerHTML=`<div class="card" style="padding:10px 14px;margin-bottom:10px">
     <div class="nm">vs S&P 500 — not enough overlapping days yet.</div></div>`; return; }
   const gap=r.youEnd-r.benchEnd, sign=v=>(v>0?'+':'')+v.toFixed(1)+'%';
@@ -3265,35 +3092,17 @@ function renderBench(){
   const lines=[{key:'acct', name:'This account', color:'#29d086', end:r.youEnd, dd:r.youDD, you:true},
                {key:'spy', name:'S&P 500', color:'#93a4c0', end:r.benchEnd, dd:r.benchDD}]
     .concat((r.others||[]).map(o=>({key:o.sym, name:o.name, color:o.color, end:o.end, dd:o.dd})));
-  // A Sim line that stops before r.to is compared with the account on ITS
-  // last day, and says which day that is.
-  const simLines=(r.sims||[]).map(s=>({key:s.key, name:s.name, color:s.color, end:s.end, dd:s.dd,
-    sim:true, youAt:r.you[s.last], to:s.cut?s.to:null, switched:!!s.switched,
-    // the switch has happened even where the chart's days have not reached it yet
-    swEnded:(v19SwitchState()||{}).state==='ended'}));
-  // The original model's shadow lines: drawn ones as rows like the Sim rows, each
-  // compared with the account on its own last day; the rest named in one calm line.
-  // Each says what it is made of: "backtest (today's list) to 15 Dec", then the forward days.
-  // "You vs it" is never against a backtest (a list picked with hindsight, partly over months
-  // the account ran model E): while the line's last day is in its backtest it reads "vs
-  // backtest" in grey; once forward days exist, ahead or behind is over the forward span only,
-  // from the day they join - both sides measured from that same day.
-  const fwdAll=r.fwd||[], fwdLines=fwdAll.filter(l=>l.drawn).map(l=>{
-    let vs='<span class="nm">vs backtest</span>';
-    if(l.days>0&&l.join>=0){
-      const yj=1+r.you[l.join]/100, yl=1+r.you[l.last]/100, mj=1+l.data[l.join]/100, ml=1+l.data[l.last]/100;
-      const g=((yl/yj)-(ml/mj))*100;
-      vs='<span class="'+(g>=0?'pnl-pos':'pnl-neg')+'">'+(g>=0?'ahead ':'behind ')+Math.abs(g).toFixed(1)+'%</span>'
-        +'<br><span class="nm" style="font-size:10px">since '+dayS(r.labels[l.join])+'</span>';
-    }
-    return {key:l.key, name:l.name, color:l.color, end:l.end, dd:l.dd, sim:true, vs:vs, to:l.cut?l.to:null,
-      tag:(l.btTo?'backtest (today’s list) to '+dayS(l.btTo):'')
-        +(l.days>0?(l.btTo?', then ':'')+'forward from '+dayS(l.from>FORWARD_START?l.from:FORWARD_START):'')}; });
-  const allHidden=lines.concat(simLines,fwdLines).every(l=>BENCH_HIDE.has(l.key));
-  // The explanations (the two caveat rows in the table, "Tap a row", the long
-  // footnote) fold away behind one "+ Show notes / − Hide notes" button (owner's
-  // request 2026-11-09). Hidden by default; the text stays in the page, only
-  // hidden, and the choice is kept on the phone (BENCH_NOTES).
+  // The model lines: a drawn one is a row like the others, compared with the account on
+  // its OWN last drawn day (a line that stops before r.to says "to <day>"); one that is
+  // not drawn is one calm line saying why (benchModelWaitRow).
+  const mAll=r.models||[], modelLines=mAll.filter(l=>l.drawn).map(l=>({key:l.key, name:l.name,
+    color:l.color, end:l.end, dd:l.dd, model:true, youAt:r.you[l.last], to:l.cut?l.to:null}));
+  const mStart=benchModelStart(mAll);
+  const allHidden=lines.concat(modelLines).every(l=>BENCH_HIDE.has(l.key));
+  // The explanations ("Tap a row", the long footnote) fold away behind one
+  // "+ Show notes / − Hide notes" button (owner's request 2026-11-09). Hidden by
+  // default; the text stays in the page, only hidden, and the choice is kept on
+  // the phone (BENCH_NOTES). The models' one-line note is never folded.
   el.innerHTML=`<div class="card bench${BENCH_NOTES?'':' notes-off'}" style="padding:12px 14px;margin-bottom:10px">
     <div class="nm">📈 Growth vs S&P 500</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${
@@ -3306,7 +3115,7 @@ function renderBench(){
     ${(function(){
       // The figures never wrap; the names may. At 320px "This account" held on
       // one line pushed the last column past the card's edge, so there a name
-      // wraps to two lines instead - from 360px up only a Sim name wraps.
+      // wraps to two lines instead - from 360px up only a long model name wraps.
       const cell='style="text-align:right;padding:3px 0 3px 8px;white-space:nowrap"';
       // dated: "Your worst dip" below runs live, and this one stops at r.to.
       const toS=dayS(r.to);
@@ -3315,17 +3124,12 @@ function renderBench(){
       const row=l=>{ const hid=BENCH_HIDE.has(l.key);
           const g=(l.youAt!=null?l.youAt:r.youEnd)-l.end;
           return `<tr data-bk="${l.key}" onclick="benchToggle('${l.key}')" style="cursor:pointer${hid?';opacity:.45':''}">
-            <td style="padding:3px 0;line-height:1.25${l.sim?';font-size:12px':''}"><span class="bk-dot" style="color:${l.color}">${hid?'○':'●'}</span>
+            <td style="padding:3px 0;line-height:1.25${l.model?';font-size:12px':''}"><span class="bk-dot" style="color:${l.color}">${hid?'○':'●'}</span>
               ${l.you?'<b>'+l.name+'</b>':(l.name.includes(' ')?l.name
-                :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.tag
-                ?' <span class="nm" style="font-size:10px">'+l.tag+'</span>':''}${l.switched
-                ?' <span class="nm" style="font-size:10px">ended at the switch to V19, '+dayS(l.to)
-                  +(l.key==='sim_filter'?'; the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account':'')+'</span>'
-                :(l.to?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':'')
-                  +(l.key==='sim_filter'&&l.swEnded?' <span class="nm" style="font-size:10px">ended at the switch to V19; '
-                    +'the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account</span>':'')}</td>
+                :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.to
+                ?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':''}</td>
             <td ${cell}><b class="${l.end>=0?'pnl-pos':'pnl-neg'}"${l.you?' style="font-size:16px"':''}>${sign(l.end)}</b></td>
-            <td ${cell}>${l.you?'<span class="nm">—</span>':l.vs?l.vs
+            <td ${cell}>${l.you?'<span class="nm">—</span>'
               :'<span class="'+(g>=0?'pnl-pos':'pnl-neg')+'">'+(g>=0?'ahead ':'behind ')
                +Math.abs(g).toFixed(1)+'%</span>'}</td>
             <td ${cell}>${(l.dd*100).toFixed(1)}%</td></tr>`; };
@@ -3333,32 +3137,17 @@ function renderBench(){
         <tr class="nm" style="font-size:11px;vertical-align:bottom"><td></td><td ${cell}>Return</td>
           <td ${cell}>You vs it</td><td ${cell}>Worst dip<br>to ${toS}</td></tr>`
         +lines.map(row).join('')
-        +(simLines.length?`<tr><td colspan="4" style="padding:8px 0 2px;font-size:10px;font-weight:700;
-            letter-spacing:.5px;text-transform:uppercase;color:#b48cff">Simulated — not real money, not traded</td></tr>`
-          +simLines.map(row).join(''):'')
-        // the filter line's one caveat, right under it (owner's request
-        // 2026-10-27); the footnote below names the buys it takes out
-        +(simLines.some(l=>l.key==='sim_filter')?`<tr class="bnote"><td colspan="4" class="nm"
-            style="padding:2px 0 0;font-size:10px;line-height:1.35;white-space:normal">Filter
-            line: the bot buys the 100-day market filter would have skipped are taken out and
-            their money left idle. A live filter would have used those slots for other buys,
-            which it does not guess.</td></tr>`:'')
-        // the kill switch line's caveat and the bot's own status line, under
-        // the Sim rows (owner's approval 2026-11-05)
-        +(simLines.length?benchKsRow(simLines.some(l=>l.key==='sim_ks'), BENCH.sims||{}):'')
-        // the D3+E1-based lines after the switch: said even where none is drawn
-        +((BENCH.sims&&(BENCH.sims.filter||BENCH.sims.killswitch))?benchSwitchRow(sw, simLines):'')
-        // the original model, from its forward logs: rows once there is data on
-        // the chart, and one calm line for whatever has none yet
-        +`<tr><td colspan="4" style="padding:8px 0 2px;font-size:10px;font-weight:700;
-            letter-spacing:.5px;text-transform:uppercase;color:#a3e635">Original model — not real money, not traded</td></tr>`
-        // always visible, never behind "Show notes": what the dashed part is
-        +`<tr data-fwd-note="1"><td colspan="4" class="nm" style="padding:0 0 3px;font-size:10.5px;line-height:1.35;white-space:normal">
-            Dashed: a backtest on today’s stock list, which no model could have achieved; your account ran
-            the older model E until 26 Oct. Solid: the frozen forward record from ${dayS(FORWARD_START)}.</td></tr>`
-        +fwdLines.map(row).join('')
-        +benchFwdFillRow(fwdAll)
-        +benchFwdRow(fwdAll)
+        // the three models: their own header, one line that is never folded away
+        // (what they are), then a row per drawn line and a calm line for the rest
+        +(mAll.length?`<tr><td colspan="4" style="padding:8px 0 2px;font-size:10px;font-weight:700;
+            letter-spacing:.5px;text-transform:uppercase;color:#b48cff">${
+            'Models — simulated from '+dayS(mStart.day)+' with your starting money, not real money, not traded'}</td></tr>`
+          +`<tr data-gs-note="1"><td colspan="4" class="nm" style="padding:0 0 3px;font-size:10.5px;line-height:1.35;white-space:normal">${
+            'Each starts in cash with HK$'+Math.round(mStart.cap).toLocaleString('en-GB')+', your account on '
+            +dayS(mStart.day)+', follows its own rules every day, and keeps every past day as first worked out; '
+            +'a new day is added each night.'}</td></tr>`
+          +modelLines.map(row).join('')
+          +mAll.filter(l=>!l.drawn).map(benchModelWaitRow).join(''):'')
         +`</table>`;
     })()}
     <div class="nm bnote" style="font-size:11px;opacity:.75">Tap a row to show or hide its line.</div>
@@ -3409,207 +3198,66 @@ function renderBench(){
         +', on the same days and adjusted the same way'
         +(r.others.some(o=>o.sym==='QQQ')?'; QQQ follows the Nasdaq-100, the 100 largest Nasdaq '
           +'companies, not the full Nasdaq Composite':'')+'.':''}
-      ${benchSimNote(r.sims||[], BENCH.sims||{})}
-      ${benchFwdNote(fwdAll)}
+      ${benchModelNote(mAll, (BENCH.hist||{}).series)}
       ${r.days} trading days is far too short to judge a strategy - this is a scoreboard, not a verdict.
   </div>`;
   drawBench(r);
 }
-// What the Sim lines are, in words, for the footnote: only the lines on the
-// card, and what the file states about them (which buys the filter would have
-// skipped, which the kill switch would have blocked, how they were judged) -
-// the reader must never have to guess whether a line is real money.
-function benchSimNote(lines, sims){
-  if(!lines.length) return '';
-  const one=k=>lines.find(s=>s.key===k)||null;
-  const f=one('sim_filter'), k=one('sim_ks');
-  const day=d=>escH(String(d||'').slice(0,10));
-  return '<br><b style="color:#b48cff">Simulated lines</b> (dash-dot) are not real money and '
-    +'were never traded: each is built from this account’s own daily figures. '
-    +(f?benchFilterNote(f, sims.filter||{}, day):'')
-    +(k?benchKsNote(k, sims.killswitch||{}, day):'')
-    +'A line that ends before the others is compared with your account on its own last day. '
-    +'Three months is far too short to judge '+(lines.length>2?'any of them':lines.length>1
-      ?'either':'it')+'.<br>';
-}
-// The filter line's part of the footnote: what it shows, which buys it takes
-// out (from the file: escaped, numbers through Number), the one caveat, and
-// which buys were judged how: from the index history up to the date AND time
-// the backfill reached, then by the bot's own shadow record once the backfill
-// records when that took over (first_live) - until then later buys are not
-// judged yet, and the file names them (unjudged).
-function benchFilterNote(f, F, day){
-  const lots=(Array.isArray(F.lots)?F.lots:[]).filter(l=>l&&typeof l==='object');
-  const unj=(Array.isArray(F.unjudged)?F.unjudged:[]).filter(u=>u&&typeof u==='object');
-  const hk=v=>{ const n=Math.round(Number(v));
-    return Number.isFinite(n)?(n>=0?'+':'−')+Math.abs(n).toLocaleString()+' HKD':''; };
-  // a time from the file as it is written ("2026-10-27 18:25 UTC"), escaped
-  const when=t=>escH(String(t||'').slice(0,24));
-  // a lot the shadow tagged on its History row may have no market: left out
-  const lot=l=>escH(l.sym)+' ('+(l.mkt?escH(l.mkt)+', ':'')+'bought '+day(l.fill)
-    +(l.sold?', sold '+day(l.sold):', still held')+(hk(l.pl)?', '+hk(l.pl):'')+')';
-  // the profit or loss of each is to the file's last day, which can be later
-  // than the chart's last settled day
-  const rows=Array.isArray(F.series)?F.series:[], upto=rows.length?(rows[rows.length-1]||[])[0]:'';
-  return '“'+escH(f.name)+'” is your account without the bot buys the 100-day market filter '
-    +'would have skipped'+(lots.length?' — '+lots.map(lot).join(' and ')
-      +(upto?', results to '+day(upto):'')+' — with their money left as idle cash, '
-      +'which earns nothing here. '
-      :'. None would have been so far, so it is your account. ')
-    +'The filter runs in log-only mode: a live filter would have used those free slots for '
-    +'other buys, which this line does not guess. '
-    +(F.judged_through?'Buys to '+when(F.judged_through)+' were judged from the index history'
-      +(F.first_live
-        ?(String(F.first_live)===String(F.judged_through)?', later ones by the bot’s own shadow record'
-          :', from '+when(F.first_live)+' by the bot’s own shadow record')
-        :'; later buys are not judged yet'+(unj.length?': '+unj.slice(0,6)
-            .map(u=>escH(u.sym)+' ('+day(u.time)+')').join(', ')
-            +(unj.length>6?' and '+(unj.length-6)+' more':'')
-            +' — this line keeps '+(unj.length>1?'them':'it'):''))+'. ':'');
-}
-// The timed kill switch, log only (owner's approval 2026-11-05: "agree to run
-// in shadow, also add a line on performance compare chart to show this"). The
-// bot's last trading run publishes what the rule says now as bot_state.json
-// "kill_switch_shadow"; this is that view in one plain sentence. Every value
-// from the file goes through Number, a date pattern or escH.
-function ksShadowView(){
-  const k=BOT&&BOT.kill_switch_shadow;
-  return (k&&typeof k==='object'&&!Array.isArray(k)&&k.mode!=='off')?k:null;
-}
-function ksStatusText(k){
-  if(!k) return '';
-  const day=d=>{ const s=String(d||'');
-    return /^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(Date.parse(s+'T00:00:00Z'))
-      .toLocaleDateString('en-GB',{day:'numeric', month:'short', timeZone:'UTC'}):''; };
-  if(k.status!=='ok') return 'Kill switch, log only: unknown on the bot’s last run'
-    +(k.why?' ('+escH(String(k.why).slice(0,80))+')':'')+'; it blocks nothing either way.';
-  const fall=Number(k.fall_pct), trip=Number(k.trip)*100;
-  const where=Number.isFinite(fall)?(fall>=0.05?'the account is '+fall.toFixed(1)+'% below its peak'
-    :'the account is at its peak'):'the account’s fall is not known';
-  if(k.would_block===true){ const end=day(k.block_end);
-    return 'Kill switch, log only: '+where+'; it would block new buys until '
-      +(end?'the 23:35 UTC run on '+end:'its last weekday')+'.'; }
-  return 'Kill switch, log only: '+where+'; it would not block now'
-    +(Number.isFinite(fall)&&Number.isFinite(trip)&&fall>=trip?' (only a day-end close can trip it)':'')+'.';
-}
-// The row under the Sim rows: the kill switch line's caveat when the line is
-// drawn, and the bot's status sentence when its last run published one.
-function benchKsRow(drawn, sims){
-  const K=(sims&&sims.killswitch&&typeof sims.killswitch==='object')?sims.killswitch:{};
-  const pc=Number(K.trip)>0&&Number(K.trip)<1?Math.round(Number(K.trip)*1000)/10:8;
-  const nd=Number.isInteger(Number(K.days))&&Number(K.days)>1?Number(K.days):20;
-  const st=ksStatusText(ksShadowView());
-  if(!drawn&&!st) return '';
-  return `<tr class="bnote"><td colspan="4" class="nm"
-            style="padding:2px 0 0;font-size:10px;line-height:1.35;white-space:normal">${drawn
-    ?'Kill switch line: the bot buys ordered while the '+pc+'% / '+nd+'-weekday kill switch '
-      +'would have blocked new buys are taken out and their money left idle. ':''}${st}</td></tr>`;
-}
-// Once the bot trades V19, the market filter and kill switch lines - built from the
-// bot's OWN D3+E1 buys - end at the switch. One visible row says so whether or not
-// either is drawn in this window (one that starts after the switch has neither),
-// with the day when the bot published it.
-function benchSwitchRow(sw, simLines){
-  const st=v19SwitchState();
-  if(!st) return '';
-  const td='<tr><td colspan="4" class="nm" style="padding:2px 0 0;font-size:10.5px;line-height:1.35;white-space:normal">';
-  if(st.state==='pending') return td+`Market filter and kill switch lines: they end at the switch to V19, on
-    the last day before the bot's first V19 run; until it runs they are still your D3+E1 account.</td></tr>`;
-  if(st.state==='unknown') return td+`Market filter and kill switch lines: the bot runs V19, but the moment it
-    started is not published, so they run on here; after the switch they describe a V19 account.</td></tr>`;
-  // their last day: the last one either line reaches, else the last weekday before the boundary
-  const ends=(simLines||[]).filter(l=>l.switched&&l.to).map(l=>l.to).sort();
-  let last=ends.length?ends[ends.length-1]:null;
-  if(!last){ let t=Date.parse(st.day+'T00:00:00Z')-864e5;
-    for(let i=0;i<7;i++,t-=864e5){ const w=new Date(t).getUTCDay(); if(w>0&&w<6) break; }
-    last=new Date(t).toISOString().slice(0,10); }
-  return td+`Market filter and kill switch lines: ended at the switch to V19 (their last day:
-    ${dayLong(last)}). They take out the bot's own D3+E1 buys, so after it they would describe a V19
-    account.</td></tr>`;
-}
-// A quiet line for a drawn shadow line with back-filled days (forward-log rows marked
-// "backfilled": true): which days, and when they were filled in. They are drawn lighter.
-// Quiet lines under a drawn model line: back-filled forward days (rows marked "backfilled":
-// true: which days, when they were filled in; drawn lighter), and a forward log that is not
-// there yet or cannot be read (the backtest part is drawn; the forward part waits).
-function benchFwdFillRow(fwd){
-  const start=dayLong(FORWARD_START);
-  return (fwd||[]).filter(l=>l.drawn).map(l=>{
-    const t=[];
-    if(l.filled) t.push(fwdFilledText(l.filled)+'; drawn lighter');
-    if(l.missing) t.push('its forward log has no row for '+mDay(l.missing,false)+', so the line stops before it');
-    if(l.short) t.push('its backtest ends '+mDay(l.short,false)+', so the days after it are left empty and the '
-      +'forward days cannot be joined to it');
-    else if(!(l.days>0)&&!l.missing) t.push(l.state==='malformed'?'its forward log is malformed ('+mEsc(String(l.why||'').slice(0,90))
-        +'), so only its backtest is drawn'
-      :l.state==='error'?'its forward log could not be fetched just now, so only its backtest is drawn'
-      :l.logged>0?'its forward days from '+start+' join the chart once both sides have closed'
-      :'its forward days from '+start+' join after the nightly job');
-    return t.length?`<tr data-fill="${l.key}"><td colspan="4" class="nm"
-      style="padding:1px 0 2px;font-size:10.5px;line-height:1.35;white-space:normal;opacity:.85">${l.name}: ${
-      t.join('; ')}.</td></tr>`:'';
-  }).join('');
-}
-function dayLong(d){
-  return new Date(Date.parse(d+'T00:00:00Z')).toLocaleDateString('en-GB',
-    {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
-}
-// One calm line per model line that is not on the chart, saying why: its backtest curve is
-// not built yet (normal until the nightly job's first run), cannot be fetched just now, or is
-// malformed; or it has nothing on the chart's days yet.
-function benchFwdRow(fwd){
-  return (fwd||[]).filter(l=>!l.drawn).map(l=>{
-    const why=l.curve==='error'?'could not be fetched just now: it is tried again with the next refresh'
-      :l.curve==='malformed'?'not drawn: its backtest curve is malformed ('+mEsc(String(l.cwhy||'').slice(0,90))+')'
-      :l.curve==='ok'&&l.before?'its backtest ends '+mDay(l.before,false)+', before this window'
-      :l.curve==='ok'?'nothing on the chart’s days yet: a day joins once both sides have closed'
-      :'building - first data after the nightly job';
-    return `<tr data-fwd="${l.key}"><td colspan="4" class="nm" style="padding:2px 0;font-size:11px;line-height:1.35;white-space:normal">
+// One calm line for a model line that is not on the chart, saying why: its file is not built
+// yet (normal until the first nightly run), could not be fetched just now, is malformed (a
+// quiet note, no line), or has nothing on the chart's days.
+function benchModelWaitRow(l){
+  const why=l.state==='none'?'building - the first nightly run draws it'
+    :l.state==='error'?escH(l.why||'could not be fetched: try again')
+    :l.state==='malformed'?'not drawn: its file is malformed ('+escH(String(l.why||'').slice(0,90))+')'
+    :l.before?'its last day is '+mDay(l.lastRow,false)+', before this window'
+    :'nothing on the chart’s days yet: a day joins once both sides have closed';
+  return `<tr data-gs="${l.key}"><td colspan="4" class="nm" style="padding:2px 0;font-size:11px;line-height:1.35;white-space:normal">
       <span style="color:${l.color}">○</span> ${l.name} — ${why}.</td></tr>`;
-  }).join('');
 }
-// The model lines' part of the footnote: what they are, where they come from, and how they
-// are put on the account's scale.
-function benchFwdNote(fwd){
-  if(!(fwd||[]).length) return '';
-  return '<b style="color:#a3e635">The original model</b> — D3+E1 with tie-break A, '
-    +(liveModel()==='V19'?'the rules the bot traded until its switch to V19':'the rules the bot trades now')
-    +' — and the same with the 100-day market filter (no new buy in a market whose home index closed below '
-    +'its 100-day average). Neither is real money, and neither was traded. To '
-    +dayLong(new Date(Date.parse(FORWARD_START+'T00:00:00Z')-864e5).toISOString().slice(0,10))
-    +' each line is the model’s <b>backtest on today’s stock list</b> (dashed), re-run every night by this '
-    +'repo’s live-faithful simulator and rebased to your account’s value on the first day both have; the list '
-    +'was picked with today’s winners in it, so that part flatters the model. From '+dayLong(FORWARD_START)
-    +' it goes on solid from the model’s frozen forward log: every night adds that day’s return, a logged day '
-    +'is never rewritten, and the days are chained onto the backtest’s last value. The model runs at its own '
-    +'size (HK$200,000 in 2015, millions now), where order caps and board lots act unlike at yours.<br>';
-}
-// The kill switch line's part of the footnote: the rule, the blocks the build
-// replayed from the day-end history, the buys it takes out (escaped, numbers
-// through Number) and what it does not guess.
-function benchKsNote(s, K, day){
-  const lots=(Array.isArray(K.lots)?K.lots:[]).filter(l=>l&&typeof l==='object');
-  const blocks=(Array.isArray(K.blocks)?K.blocks:[]).filter(b=>b&&typeof b==='object');
-  const pc=Number(K.trip)>0&&Number(K.trip)<1?Math.round(Number(K.trip)*1000)/10:8;
-  const nd=Number.isInteger(Number(K.days))&&Number(K.days)>1?Number(K.days):20;
-  const hk=v=>{ const n=Math.round(Number(v));
-    return Number.isFinite(n)?(n>=0?'+':'−')+Math.abs(n).toLocaleString()+' HKD':''; };
-  const lot=l=>escH(l.sym)+' (ordered '+day(l.order)+', bought '+day(l.fill)
-    +(l.sold?', sold '+day(l.sold):', still held')+(hk(l.pl)?', '+hk(l.pl):'')+')';
-  const blk=b=>day(b.start)+' to '+day(b.end)+(b.reset===true?'':' (still running)');
-  const since=K.first_close?' since '+day(K.first_close):'';
-  return '“'+escH(s.name)+'” is your account without the bot buys ordered while the kill '
-    +'switch would have blocked new buys: a day-end close of your trading wealth (NetLiq '
-    +'less the money paid in) '+pc+'% or more below its peak blocks them for '+nd+' weekdays '
-    +'from that day, whatever the account does, and then the peak resets. '
-    +(blocks.length?'Replayed from your own day-end history'+since+', it would have fired '
-      +(blocks.length===1?'once':blocks.length+' times')+': '+blocks.map(blk).join(', ')+'. '
-      :'Replayed from your own day-end history'+since+', it has not fired, so the line is your account. ')
-    +(lots.length?'Taken out: '+lots.map(lot).join(' and ')+', their money left as idle cash, '
-      +'which earns nothing here. '
-      :(blocks.length?'No bot buy was ordered inside a block, so the line is still your account. ':''))
-    +'It runs in log-only mode: every order is still sent, and the line does not guess what '
-    +'the money would have bought once a block ended. ';
+// The model lines' part of the footnote: what they are, the hindsight in today's stock list, the
+// add-only rule, and per model its engine and data (the file's "method"), when its file was
+// started, how far last night's re-run moved from the kept line (when it did), and a line whose
+// last day is more than GROWTH_SIM_STALE_WEEKDAYS weekdays behind the account's last day. Every
+// value from a file goes through escH, Number or a date pattern.
+function benchModelNote(models, series){
+  const ok=(models||[]).filter(l=>l&&l.state==='ok'&&l.doc&&Array.isArray(l.doc.rows)&&l.doc.rows.length);
+  if(!ok.length) return '';
+  const st=benchModelStart(models);
+  const acctLast=(series||[]).reduce((z,x)=>(x&&mIsDay(x.d)&&x.d>z)?x.d:z, '');
+  const months=acctLast?Math.max(1, Math.round((Date.parse(acctLast)-Date.parse(st.day))/(30.44*864e5))):0;
+  const per=ok.map(l=>{
+    const d=l.doc, rows=d.rows, lr=rows[rows.length-1].date;
+    const run=(d.last_run&&typeof d.last_run==='object'&&!Array.isArray(d.last_run))?d.last_run:{};
+    // a long method is cut at a word with an ellipsis, never mid-word (it reads as a fact)
+    let method=String(d.method==null?'':d.method).trim();
+    if(method.length>800){ method=method.slice(0,800); const sp=method.lastIndexOf(' ');
+      method=(sp>600?method.slice(0,sp):method).replace(/[\s,;:.]+$/,'')+'…'; }
+    const made=/^\d{4}-\d{2}-\d{2}/.test(String(d.created_utc||''))?String(d.created_utc).slice(0,10):'';
+    const t=['<b style="color:'+l.color+'">'+l.name+'</b>: '
+      +(method?escH(method)+(/[.!?…]$/.test(method)?'':'.'):'the file does not say which engine made it.')];
+    t.push('Kept'+(made?' since '+mDay(made):'')+': '+rows.length+' day'+(rows.length===1?'':'s')
+      +', the last '+mDay(lr)+'.');
+    const hm=Number(run.history_moved_pct);
+    if(run.history_moved_pct!=null&&Number.isFinite(hm)&&hm!==0)
+      t.push('Last night’s re-run differs from the kept line by '+(hm>0?'+':'−')
+        +Math.abs(hm).toFixed(Math.abs(hm)<0.1?3:2)+'% at its last kept day; the kept days do not change.');
+    const lag=weekdaysAfter(lr, acctLast);
+    if(lag>GROWTH_SIM_STALE_WEEKDAYS)
+      t.push('Its last day is '+lag+' weekdays before your account’s last day ('+mDay(acctLast)
+        +'). Pull down to reload the page; if it stays behind, its nightly run has not added a day since'
+        +(String(run.note||'').trim()?' ('+escH(String(run.note).trim().slice(0,160))+')':'')+'.');
+    return t.join(' ');
+  });
+  return '<br><b style="color:#b48cff">The model lines</b> are simulations: none is real money, and none was '
+    +'traded. Each starts in cash with HK$'+Math.round(st.cap).toLocaleString('en-GB')+', your account at the close of '
+    +mDay(st.day)+', makes its first trades after that close, and follows its own rules every day on its own '
+    +'engine, with its own costs. Each picks from today’s stock list: a list chosen with hindsight flatters any '
+    +'backtest; over '+(months?months+' month'+(months===1?'':'s'):'a few months')+' the effect is small, but '
+    +'not nil. Add-only: a day once worked out is never recalculated. Each night the model is run again and only '
+    +'the new days are added, each by that run’s own day-to-day moves, chained onto the last kept day. A line '
+    +'that ends before the others is compared with your account on its own last day.<br>'
+    +per.join('<br>')+'<br>';
 }
 async function drawBench(r){
   const ok=await loadChartLib(); const cv=$('#bench-cv'); if(!cv) return;
@@ -3623,20 +3271,11 @@ async function drawBench(r){
     {benchKey:'spy',label:'S&P 500 (SPY)',data:r.bench,borderColor:'#93a4c0',borderWidth:1.4,borderDash:[5,4],pointRadius:0,tension:.15}
   ].concat((r.others||[]).map(o=>({benchKey:o.sym, label:o.name+' ('+o.sym+')', data:o.data, borderColor:o.color,
       borderWidth:1.2, borderDash:[2,3], pointRadius:0, tension:.15, spanGaps:true})))
-  // Simulated: thin dash-dot in colours no real line uses, "Sim:" in the
-  // name, and no spanGaps - a Sim line ends where its data ends, and the
-  // filter line shows a gap on a day its file has no figure for.
-   .concat((r.sims||[]).map(s=>({benchKey:s.key, label:s.name, data:s.data, borderColor:s.color,
-      borderWidth:1.2, borderDash:[6,3,1,3], pointRadius:0, tension:.15, spanGaps:false})))
-  // The original model's two lines, in their own colours: DASHED over the backtest (to the
-  // day before the forward start), SOLID over the frozen forward days, nothing past the last
-  // logged day; a segment ending on a back-filled day is lighter (benchFwdFillRow says which).
-   .concat((r.fwd||[]).filter(l=>l.drawn).map(l=>({benchKey:l.key,
-      label:l.name+(l.btTo?' — backtest (today’s list) to '+mDay(l.btTo,false)+(l.days>0?', then forward':'')
-        :(l.days>0?' — forward':'')), data:l.data,
-      borderColor:l.color, borderWidth:1.5, borderDash:[], pointRadius:0, tension:.15, spanGaps:false,
-      segment:{borderDash:c=>(l.bt&&l.bt[c.p1DataIndex])?[6,4]:undefined,
-               borderColor:c=>(l.bf&&l.bf[c.p1DataIndex])?l.color+'59':undefined}})));
+  // The three model lines: solid, in their own colours, nothing before their first row or
+  // after their last (no spanGaps), "simulated" in the tooltip.
+   .concat((r.models||[]).filter(l=>l.drawn).map(l=>({benchKey:l.key, label:l.name+' (simulated)',
+      data:l.data, borderColor:l.color, borderWidth:1.5, borderDash:[], pointRadius:0, tension:.15,
+      spanGaps:false})));
   ds.forEach(d=>{ d.hidden=BENCH_HIDE.has(d.benchKey); });
   benchChart=new Chart(cv,{type:'line',data:{labels:r.labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,interaction:{intersect:false,mode:'index'},
     // The table above is the legend, and each of its rows shows or hides its
@@ -5747,6 +5386,22 @@ function forwardLogProblem(j,must){
     prev=r.date;
   }
   return '';
+}
+// Forward-log rows marked "backfilled": true (written in one go after a missed period, e.g.
+// the market-filter log's first run) as one fact: how many, from and to which day, and the
+// day(s) they were logged. null when there are none.
+function fwdFilled(rows){
+  const r=(rows||[]).filter(x=>x&&x.backfilled===true&&mIsDay(x.date));
+  if(!r.length) return null;
+  const logged=[...new Set(r.map(x=>String(x.logged_utc||'').slice(0,10)).filter(mIsDay))].sort();
+  return {n:r.length, from:r[0].date, to:r[r.length-1].date, logged:logged};
+}
+// The words for it: "3 days (14 Dec to 16 Dec) filled in on 17 Dec 2026".
+function fwdFilledText(f){
+  if(!f) return '';
+  const d=x=>mDay(x,false);
+  return f.n+' day'+(f.n===1?' ('+d(f.from)+')':'s ('+d(f.from)+' to '+d(f.to)+')')+' filled in'
+    +(f.logged.length?' on '+f.logged.map(x=>mDay(x)).join(', '):' later')+', in one go after a missed period';
 }
 // One curve: {..spec, state:'ok', c, s, end}, or state 'missing' (with kind) or 'malformed'.
 async function fetchModelCurve(m){

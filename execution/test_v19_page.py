@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Golden tests: the dashboard in V19 trading mode (step 2) - header, Actions tab, Growth card.
+"""Golden tests: the dashboard in V19 trading mode (step 2) - header, Actions tab, Model tab.
 
 Run from this directory:  python test_v19_page.py
 
@@ -18,14 +18,12 @@ What must stay true:
   * Actions, V19 mode: V19's signals first (the orders the bot sent, then the book's queued
     trades and its holdings after the next open), the D3+E1 cards after them under "Original
     model (shadow)" with no BUY record button; an old, missing or odd book is said so;
-  * Growth card: the account line and the index lines do not move by one cent; "Original model
-    (shadow)" and "Original model with market filter (shadow)" come from their forward logs,
-    start at the account's value on the last chart day before their first logged day (16 Dec
-    2026) and move by the logged returns on the chart's own days, never past the last logged
-    day; no log yet is a calm "no data yet"; the two files can never swap names; their rows are
-    stored switches and the five-minute refresh keeps them; after the switch to V19 the market
-    filter and kill switch lines end on the day before it ("ended at the switch to V19"), and
-    are not drawn at all when the bot has not published the day.
+  * Growth card: the same card in either mode. Since 21 Dec 2026 its model lines are three
+    simulations from 20 Jul with the account's money (test_growth_card.py); the "Sim:" lines
+    built from the bot's own D3+E1 buys, which ended at the switch to V19, and the "Original
+    model" backtest + forward-log lines are gone, so nothing on it depends on the switch;
+  * Model tab: its own V19, original-model and market-filter lines, back-filled forward-log
+    rows drawn lighter and named.
 Like the other page suites, the page's own script runs under node (stub DOM, stub fetch, a
 fake Chart that records its config). Set MPS_NODE when node is not on the PATH; without node
 the page checks are skipped and say so, and the text checks run everywhere.
@@ -119,18 +117,15 @@ PLAN = {"mode": "plan", "at": "2026-12-15 23:35 UTC", "book_as_of": "2026-12-15"
 
 def growth():
     """Account days 1 Dec 2026 - 29 Jan 2027 with a deposit on 10 Dec; SPY has no bar on 25 Dec
-    or 1 Jan, so the chart has neither. The plain log skips 18 Dec (it keeps its value) and has
-    25 Dec (JP traded: it lands on the next chart day); the filter log runs to 29 Jan."""
+    or 1 Jan, so the chart has neither. The Model tab's curves (2 Nov - 29 Jan) and the
+    market-filter forward log (16 Dec - 29 Jan), once as written and once with its first three
+    days back-filled; and a growth_sim/1 file for the Growth card's D3+E1 line."""
     days = weekdays("2026-12-01", "2027-01-29")
     series, flows = [], [{"d": "2026-12-10", "amt": 5000, "note": "deposit"}]
     for i, d in enumerate(days):
         nl = 200000 * (1 + 0.001 * i + 0.004 * math.sin(i / 3.0)) + (5000 if d >= "2026-12-10" else 0)
         series.append({"d": d, "nl": round(nl), "exc": 0})
     spy = [[d, round(500 + 0.5 * i, 2)] for i, d in enumerate(days) if d not in ("2026-12-25", "2027-01-01")]
-    plain = [(d, round(0.003 * math.sin(k) + 0.0005, 6)) for k, d in enumerate(weekdays(FS, "2027-01-15"))]
-    plain = [r for r in plain if r[0] != "2026-12-25"]
-    plain.append(("2026-12-25", 0.01))
-    plain.sort()
     mf = [(d, round(0.002 * math.cos(k), 6)) for k, d in enumerate(weekdays(FS, "2027-01-29"))
           if d not in ("2026-12-25", "2027-01-01")]
 
@@ -138,10 +133,6 @@ def growth():
         return {"schema": "forward_log/1", "model": model, "forward_start": FS, "method": "fixture",
                 "rows": [{"date": d, "ret": r, "nav_run": 1e6, "history_moved_pct": 0.0,
                           "logged_utc": d + "T02:40:00Z", "run": "local"} for d, r in rows]}
-    sims = {"complete_through": "2027-01-29", "weights": {"trend": 0.3, "m1": 0.2},
-            "filter": {"series": [[d, 0] for d in days], "lots": []},
-            "killswitch": {"series": [[d, 0] for d in days], "lots": [], "blocks": [], "trip": 0.08,
-                           "days": 20}}
     mfname = "D3+E1 with tie-break A and the 100-day market filter (original model with market filter)"
     mflog = flog(mfname, mf)
     # the market-filter log's first run, a few nights late: 16-18 Dec written in one go on 19 Dec
@@ -158,56 +149,16 @@ def growth():
                 "as_of_bar": ds[-1],
                 "series": [[d, round(3.5e6 * math.exp(rate * i + 0.02 * math.sin(i / 5.0)), 2)]
                            for i, d in enumerate(ds)]}
-    # the plain curve has no bar on 9 Dec (a day it keeps its value on the chart)
+    # the Growth card's D3+E1 line: a growth_sim/1 file from the account's first day here
+    gs = {"schema": "growth_sim/1", "key": "d3e1", "model": "D3+E1", "start_date": "2026-07-20",
+          "start_capital_hkd": 208327, "method": "fixture", "created_utc": "2026-12-22T02:40:00Z",
+          "rows": [{"date": "2026-07-20", "nav": 208327}] + [{"date": d, "nav": round(208327 + 150.5 * i, 2)}
+                                                             for i, d in enumerate(days, 1)],
+          "last_run": {"history_moved_pct": 0.0, "note": ""}}
     return {"hist": {"series": series, "flows": flows}, "spy": spy, "gen": "2027-02-01T00:00:00Z",
-            "log": flog("D3+E1 with tie-break A (original model)", plain), "mflog": mflog,
-            # the same log missing its 18 Dec row: the line stops before that day
-            "loggap": flog("D3+E1 with tie-break A (original model)", [r for r in plain if r[0] != "2026-12-18"]),
-            "mflogBF": bf, "sims": sims,
+            "mflog": mflog, "mflogBF": bf, "gs": gs,
             "curve": mcurve("D3+E1 with tie-break A (original model)", 0.0011, skip=("2026-12-09",)),
             "mfcurve": mcurve(mfname, 0.0007), "v19curve": mcurve("V19-Cap30-Live", 0.0009)}
-
-
-def expect_line(g, rows, curve, win=0):
-    """benchCompute + benchFwd, independently: (labels, you, data, backtest flags)."""
-    spy = dict(g["spy"])
-    pts = [r for r in g["hist"]["series"] if r["d"] in spy]
-    if win:
-        cut = (date.fromisoformat(pts[-1]["d"]) - timedelta(days=win)).isoformat()
-        pts = [p for p in pts if p["d"] >= cut]
-    labels, you, idx = [pts[0]["d"]], [0.0], 1.0
-    for i in range(1, len(pts)):
-        f = sum(x["amt"] for x in g["hist"]["flows"] if pts[i - 1]["d"] < x["d"] <= pts[i]["d"])
-        idx *= pts[i]["nl"] / (pts[i - 1]["nl"] + f)
-        labels.append(pts[i]["d"])
-        you.append((idx - 1) * 100)
-    cv = dict((d, v) for d, v in curve["series"])
-    data, bt = [None] * len(labels), [False] * len(labels)
-    scale, cur, bt_last = None, None, -1
-    for i, d in enumerate(labels):                       # the backtest, rebased, before 16 Dec
-        if d >= FS:
-            break
-        x = cv.get(d)
-        if scale is None:
-            if not x:
-                continue
-            scale = (1 + you[i] / 100) / x
-        cur = x or cur
-        data[i], bt[i], bt_last = (cur * scale - 1) * 100, True, i
-    anchor = bt_last
-    if anchor < 0 and labels[0] >= FS:
-        anchor, data[0] = 0, you[0]
-    v = 1 + data[anchor] / 100
-    last_log = rows[-1]["date"] if rows else ""
-    have = {r["date"] for r in rows}
-    for i in range(anchor + 1, len(labels)):             # the forward record, chained on
-        if labels[i] > last_log or labels[i] not in have:
-            break
-        for r in rows:
-            if labels[i - 1] < r["date"] <= labels[i] and r["date"] > labels[anchor]:
-                v *= 1 + r["ret"]
-        data[i] = (v - 1) * 100
-    return labels, you, data, bt
 
 
 def build_cases():
@@ -317,102 +268,19 @@ const test=String.raw`(async()=>{
   ACT_BOOK={kind:'ok', j:CASES.bookLegacy}; renderActions(); R.aLegacy=act();
   ACT_BOOK={kind:'ok', j:{schema:'model_curve/1'}}; renderActions(); R.aNotBook=act();
   BOT={config:{live_model:'V19'}}; ACT_BOOK={kind:'ok', j:CASES.book}; renderActions(); R.aNoPlanV19=act();
-  // ---------------- Growth card
+  // ---------------- Growth card: the same card whichever model the bot trades
   const G=CASES.growth, card=()=>document.querySelector('#bench-card').innerHTML;
-  const ok=j=>({kind:'ok', j}), none={kind:'notbuilt', status:404};
-  // each model line: its forward log (a, b) and its backtest curve (ca, cb; both there unless given)
-  const fwdOf=(a,b,ca,cb)=>BENCH_FWD.map((m,i)=>Object.assign(benchFwdLog(m,[a,b][i]),
-    {curve:benchCurveFile(m,[ca===undefined?ok(G.curve):ca, cb===undefined?ok(G.mfcurve):cb][i])}));
-  const comp=(win,fwd,sims,sw)=>benchCompute(G.hist.series, G.hist.flows, G.spy, win, G.gen, [], sims, fwd, sw);
+  const ok=j=>({kind:'ok', j});
   const dsOf=()=>CHARTS.length?CHARTS[CHARTS.length-1].data.datasets:[];
-  BENCH_WIN=0; BENCH_HIDE=new Set(); BOT=null;
-  BENCH={hist:G.hist, bench:{prices:G.spy, generated_at:G.gen}, others:[], sims:null, fwd:fwdOf(none,none,none,none)};
-  renderBench(); R.gNone=card();
-  BENCH.fwd=fwdOf(none,none); CHARTS.length=0; renderBench(); R.gCurveOnly=card(); await settle();
-  R.cCurveOnly=comp(0, BENCH.fwd, null, null);
-  BENCH.fwd=fwdOf(ok(G.log), ok(G.mflog)); CHARTS.length=0; renderBench(); R.gLogs=card(); await settle();
-  R.ds=dsOf().map(d=>({k:d.benchKey, dash:d.borderDash, first:d.data.findIndex(v=>v!=null), n:d.data.length,
-    label:d.label, seg:(d.segment&&d.segment.borderDash)?d.data.map((_,i)=>{
-      const x=d.segment.borderDash({p1DataIndex:i}); return x?x.join(','):null; }):null}));
-  R.cLogs=comp(0, BENCH.fwd, null, null);
-  R.cNoFwd=comp(0, null, null, null);
-  R.c30=comp(30, BENCH.fwd, null, null);
-  R.swap=fwdOf(ok(G.mflog), ok(G.log)).map(l=>[l.state,l.why]);
-  R.swapC=fwdOf(ok(G.log), ok(G.mflog), ok(G.mfcurve), ok(G.curve)).map(l=>[l.curve.state,l.curve.why]);
-  R.errs=fwdOf({kind:'rate',status:429}, ok({...G.log, forward_start:'2026-12-17'})).map(l=>[l.state,l.why]);
-  BENCH.fwd=fwdOf(ok(G.log), ok(G.mflog), {kind:'rate',status:429}, {kind:'badjson'}); renderBench(); R.gErr=card();
-  BENCH.fwd=fwdOf({kind:'rate',status:429}, ok(G.mflog)); renderBench(); R.gLogErr=card();
-  // a curve that ends before the chart's first day: nothing on the chart's days
-  BENCH.fwd=fwdOf(none, none, ok({...G.curve, series:G.curve.series.filter(p=>p[0]<'2026-11-20')}), none);
-  renderBench(); R.gWait=card();
-  // logged days past the chart's last settled day (the chart ends 15 Dec): the backtest is drawn,
-  // the forward days wait for both sides to close
-  BENCH.bench={prices:G.spy.filter(p=>p[0]<='2026-12-15'), generated_at:G.gen};
-  BENCH.fwd=fwdOf(ok(G.log), none); renderBench(); R.gLate=card();
-  BENCH.bench={prices:G.spy, generated_at:G.gen};
-  // V19 with no sim file: no word about lines that are not there
-  BOT={config:{live_model:'V19', live_model_since:'2026-12-18'}}; renderBench(); R.gNoSims=card(); BOT=null;
-  BENCH.fwd=fwdOf(ok(G.log), ok(G.mflog));
-  benchToggle('fwd_d3e1'); R.store=localStorage.getItem('mps_bench_hide'); renderBench(); R.gHidden=card();
-  benchToggle('fwd_d3e1'); R.store2=localStorage.getItem('mps_bench_hide');
-  globalThis.ROUTE=u=>Promise.resolve(u.includes('netliq_history')?resp(200,JSON.stringify(G.hist)):resp(404,''));
-  await refreshBenchHist(); R.kept=(BENCH.fwd||[]).map(l=>[l.state, l.curve&&l.curve.state]);
-  // loadBench end to end: both curves and both logs read raw; a 404 on any one is its own
-  const seen=[];
-  globalThis.ROUTE=u=>{ seen.push(u);
-    if(u.includes('netliq_history')) return Promise.resolve(resp(200,JSON.stringify(G.hist)));
-    if(u.includes('products/SPY')) return Promise.resolve(resp(200,JSON.stringify({prices:G.spy,generated_at:G.gen})));
-    if(u.includes('/d3e1_forward_log.json')) return Promise.resolve(resp(200,JSON.stringify(G.log)));
-    if(u.includes('/d3e1_shadow_curve.json')) return Promise.resolve(resp(200,JSON.stringify(G.curve)));
-    if(u.includes('/d3e1_mf_shadow_curve.json')) return Promise.resolve(resp(200,JSON.stringify(G.mfcurve)));
-    return Promise.resolve(resp(404,'')); };
-  BENCH=null; CAL=null; await loadBench(); R.loaded=(BENCH.fwd||[]).map(l=>[l.state, l.curve&&l.curve.state]);
-  R.loadedUrls=seen.filter(u=>u.includes('forward_log')||u.includes('shadow_curve')).map(u=>u.split('?')[0]).sort();
-  // the switch to V19
-  BENCH={hist:G.hist, bench:{prices:G.spy, generated_at:G.gen}, others:[], sims:G.sims, fwd:fwdOf(ok(G.log), ok(G.mflog))};
-  BOT={config:{live_model:'D3E1', live_model_since:'2026-12-18'}}; renderBench(); R.swD3=card();
-  R.swD3c=comp(0, BENCH.fwd, G.sims, v19SwitchDay()).sims;
-  BOT={config:{live_model:'V19', live_model_since:'2026-12-18'}}; renderBench(); R.swOn=card();
-  R.swOnc=comp(0, BENCH.fwd, G.sims, v19SwitchDay());
-  BOT={config:{live_model:'V19', live_model_since:'2026-12-18T00:10:00Z'}}; R.swStamp=v19SwitchDay();
-  BOT={config:{live_model:'V19'}}; renderBench(); R.swUnk=card();
-  R.swUnkc=comp(0, BENCH.fwd, G.sims, v19SwitchDay()).sims;
-  BOT={config:{live_model:'V19', live_model_since:'2026-11-01'}}; BENCH_WIN=30; renderBench(); R.swBefore=card();
-  BENCH_WIN=0;
-  // switched on, but no V19 run yet: the lines run on, and say they will end
-  const LF0={live_model:'V19', switched_utc:'2026-12-16T02:26:00Z', first_trading_run_utc:'2026-12-16T23:35:00Z'};
-  BOT={config:{at:'2026-12-15 23:35 UTC'}}; LIVE_FILE=LF0;
-  R.swPend=v19SwitchState(); R.swPendc=comp(0, BENCH.fwd, G.sims, v19SwitchDay()).sims; renderBench(); R.swPendCard=card();
-  // one time-aware parse for both sources, the bot's real format included
-  const SD=(since,file)=>{ BOT={config:{live_model:'V19', at:'2026-12-17 10:00 UTC', live_model_since:since}};
-    LIVE_FILE=file; return v19SwitchDay(); };
-  R.swParse={bot1000:SD('2026-12-16 10:00 UTC',null), bot2335:SD('2026-12-16 23:35 UTC',null),
-    file0226:SD(undefined,LF0), file2340:SD(undefined,{live_model:'V19', switched_utc:'2026-12-16T23:40:00Z'}),
-    bothAgree:[SD('2026-12-16 10:00 UTC',LF0), SD(undefined,LF0)]};
-  BOT={config:{live_model:'V19', at:'2026-12-17 10:00 UTC', live_model_since:'2026-12-16 23:35 UTC'}}; LIVE_FILE=LF0;
-  R.swReal=comp(0, BENCH.fwd, G.sims, v19SwitchDay()).sims; renderBench(); R.swRealCard=card();
-  // the switch file did not load and the bot gives no moment: the lines are kept, unended
-  BOT={config:{live_model:'V19', at:'2026-12-17 10:00 UTC'}}; LIVE_FILE=null;
-  R.swNoFile=comp(0, BENCH.fwd, G.sims, v19SwitchDay()).sims; renderBench(); R.swNoFileCard=card();
-  // switched (the 10:00 UTC run, 16 Dec) while the chart's days end on 15 Dec: still said
-  BOT={config:{live_model:'V19', at:'2026-12-16 10:00 UTC', live_model_since:'2026-12-16 10:00 UTC'}};
-  BENCH.bench={prices:G.spy.filter(p=>p[0]<='2026-12-15'), generated_at:G.gen}; renderBench(); R.swNotReached=card();
-  BENCH.bench={prices:G.spy, generated_at:G.gen};
-  LIVE_FILE=null; BOT=null;
-  // the join on the curve's own last day before 16 Dec, when the chart has no 15 Dec
-  BENCH.sims=null;
-  const spyNo15=G.spy.filter(p=>p[0]!=='2026-12-15');
-  R.cNo15=benchCompute(G.hist.series, G.hist.flows, spyNo15, 0, G.gen, [], null, fwdOf(ok(G.log), ok(G.mflog)), null);
-  // a log missing a day: the line stops before it, and says so
-  BENCH.fwd=fwdOf(ok(G.loggap), ok(G.mflog)); renderBench(); R.gGap=card();
-  R.cGap=comp(0, BENCH.fwd, null, null);
-  // a curve that ends on 11 Dec: the days after it stay empty and the forward part is not joined
-  BENCH.fwd=fwdOf(ok(G.log), ok(G.mflog), ok({...G.curve, series:G.curve.series.filter(p=>p[0]<='2026-12-11'),
-    as_of_bar:'2026-12-11'})); renderBench(); R.gShort=card();
-  R.cShort=comp(0, BENCH.fwd, null, null);
-  CHARTS.length=0; BENCH.fwd=fwdOf(none, none); renderBench(); await settle();
-  R.dsBtOnly=dsOf().filter(d=>String(d.benchKey).startsWith('fwd_')).map(d=>d.label);
-  BENCH.fwd=fwdOf(ok(G.log), ok(G.mflog));
+  BENCH_WIN=0; BENCH_HIDE=new Set();
+  BENCH={hist:G.hist, bench:{prices:G.spy, generated_at:G.gen}, others:[],
+         models:BENCH_MODELS.map(m=>benchModelFile(m, m.id==='d3e1'?ok(G.gs):{kind:'notbuilt', status:404}))};
+  BOT={config:{live_model:'D3E1', live_model_since:'2026-12-18'}}; LIVE_FILE=null; renderBench(); R.gD3=card();
+  BOT={config:{live_model:'V19', live_model_since:'2026-12-18'}}; renderBench(); R.gV19=card();
+  BOT={config:{live_model:'V19'}}; LIVE_FILE={live_model:'V19', switched_utc:'2026-12-16T02:26:00Z'};
+  renderBench(); R.gV19file=card();
+  BOT={config:{at:'2026-12-15 23:35 UTC'}}; renderBench(); R.gPend=card();
+  BOT=null; LIVE_FILE=null;
   // the Model tab's words follow the mode too
   V19B=Object.assign({sim_nav_hkd:3529807.55, guards:{}, backtest:{cagr_pct:28.06, max_dd_pct:-13.91}}, CASES.book);
   MCURVES=[]; MLOGS=[]; CAL=null;
@@ -443,18 +311,10 @@ const test=String.raw`(async()=>{
     ?resp(200,JSON.stringify({config:{live_model:'D3E1'}, positions:[], activity:[]})):resp(404,''));
   await loadBot(); await settle(); R.lLive={tried:BOT_TRIED, h:hdr()};
   DATA=CASES.data; BOT=null; BOT_TRIED=true;
-  // ---------------- back-filled forward-log rows: accepted, same figures, drawn lighter, said
-  BENCH_WIN=0; BENCH_HIDE=new Set(); BOT=null;
-  BENCH={hist:G.hist, bench:{prices:G.spy, generated_at:G.gen}, others:[], sims:null,
-         fwd:fwdOf(ok(G.log), ok(G.mflogBF))};   // the curves come with fwdOf
-  CHARTS.length=0; renderBench(); R.bfCard=card(); await settle();
-  R.bfC=comp(0, BENCH.fwd, null, null);
-  const dsBF=CHARTS[CHARTS.length-1].data.datasets.find(d=>d.benchKey==='fwd_d3e1_mf');
-  const i17=R.bfC.labels.indexOf('2026-12-17'), i21=R.bfC.labels.indexOf('2026-12-21');
-  R.bfSeg=[dsBF.segment.borderColor({p1DataIndex:i17}), dsBF.segment.borderColor({p1DataIndex:i21})||null];
-  R.bfBad=fwdOf(ok(G.log), ok({...G.mflog, rows:[{...G.mflog.rows[0], backfilled:'yes'}].concat(G.mflog.rows.slice(1))}))
-    .map(l=>[l.state, l.why]);
-  R.bfFalse=fwdOf(ok(G.log), ok({...G.mflog, rows:G.mflog.rows.map(r=>({...r, backfilled:false}))})).map(l=>l.state);
+  // ---------------- back-filled forward-log rows (the Model tab): accepted, drawn lighter, said
+  BOT=null;
+  R.bfBad=forwardLogProblem({...G.mflog, rows:[{...G.mflog.rows[0], backfilled:'yes'}].concat(G.mflog.rows.slice(1))}, 'D3+E1');
+  R.bfFalse=forwardLogProblem({...G.mflog, rows:G.mflog.rows.map(r=>({...r, backfilled:false}))}, 'D3+E1');
   // the Model tab's Forward view: the same rows from the original model's log
   MODEL_VIEW='fwd'; V19B=null; MCURVES=[];
   MLOGS=[Object.assign({}, MODEL_CURVES[1], {state:'ok', rows:G.mflogBF.rows.map(r=>({...r})),
@@ -700,187 +560,20 @@ def t3_actions_v19(R):
           "said so OK")
 
 
-def t4_growth_lines(R):
-    g = build_cases()["growth"]
-    base = "https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/"
-    # no curve yet (today): a calm "building" note for each, no line, nothing red
-    h = R["gNone"]
-    assert "Original model — not real money, not traded" in h
-    assert h.count("building - first data after the nightly job") == 2, h
-    assert 'data-bk="fwd_d3e1"' not in h and "color:var(--red)" not in h
-    c, n = R["cLogs"], R["cNoFwd"]
-    assert c["you"] == n["you"] and c["bench"] == n["bench"] and c["profit"] == n["profit"], \
-        "the account or the S&P line moved with the model lines"
-    i15, i16 = c["labels"].index("2026-12-15"), c["labels"].index("2026-12-16")
-    for key, log, curve in (("fwd_d3e1", g["log"], g["curve"]), ("fwd_d3e1_mf", g["mflog"], g["mfcurve"])):
-        line = next(x for x in c["fwd"] if x["key"] == key)
-        labels, you, want, bt = expect_line(g, log["rows"], curve)
-        assert c["labels"] == labels and all(abs(x - y) < 1e-9 for x, y in zip(c["you"], you))
-        # the account's whole period: from its first chart day, on its value there
-        assert line["drawn"] and line["from"] == labels[0] and abs(line["data"][0] - you[0]) < 1e-12
-        assert line["bt"] == bt and line["btTo"] == "2026-12-15" and all(bt[:i16]) and not any(bt[i16:])
-        for x, y in zip(line["data"], want):
-            assert (x is None) == (y is None) and (x is None or abs(x - y) < 1e-9), (key, x, y)
-    p = next(x for x in c["fwd"] if x["key"] == "fwd_d3e1")
-    # the plain curve has no 9 Dec bar: that chart day keeps the 8 Dec value
-    i8, i9 = c["labels"].index("2026-12-08"), c["labels"].index("2026-12-09")
-    assert p["data"][i9] == p["data"][i8]
-    # 16 Dec is chained onto 15 Dec's backtest value, not onto the curve's own 16 Dec bar
-    r16 = next(r["ret"] for r in g["log"]["rows"] if r["date"] == "2026-12-16")
-    assert abs((1 + p["data"][i16] / 100) / (1 + p["data"][i15] / 100) - (1 + r16)) < 1e-12
-    assert p["to"] == "2027-01-15" and p["cut"] and p["missing"] is None, "it must stop at its last logged day"
-    # a log missing a chart day (18 Dec): the line stops before it - no flat line, and said
-    gp = next(x for x in R["cGap"]["fwd"] if x["key"] == "fwd_d3e1")
-    i17 = c["labels"].index("2026-12-17")
-    assert gp["missing"] == "2026-12-18" and gp["to"] == "2026-12-17" and all(v is None for v in gp["data"][i17 + 1:])
-    assert "its forward log has no row for 18 Dec, so the line stops before it" in R["gGap"]
-    # the join is on the curve's own last day before 16 Dec, even when the chart has no 15 Dec
-    n15 = R["cNo15"]
-    q = next(x for x in n15["fwd"] if x["key"] == "fwd_d3e1")
-    j14, j16 = n15["labels"].index("2026-12-14"), n15["labels"].index("2026-12-16")
-    cv = dict((d, v) for d, v in g["curve"]["series"])
-    assert "2026-12-15" not in n15["labels"] and q["btTo"] == "2026-12-14"
-    assert abs((1 + q["data"][j16] / 100) / (1 + q["data"][j14] / 100)
-               - cv["2026-12-15"] / cv["2026-12-14"] * (1 + r16)) < 1e-12, "the 15 Dec move was dropped"
-    # a curve that ends on 11 Dec: 14-15 Dec stay empty, no forward part, and it is said
-    sh = next(x for x in R["cShort"]["fwd"] if x["key"] == "fwd_d3e1")
-    i11 = c["labels"].index("2026-12-11")
-    assert sh["drawn"] and sh["to"] == "2026-12-11" and sh["short"] == "2026-12-11" and sh["days"] == 0
-    assert all(v is None for v in sh["data"][i11 + 1:])
-    assert "its backtest ends 11 Dec, so the days after it are left empty" in R["gShort"]
-    i24, i28 = c["labels"].index("2026-12-24"), c["labels"].index("2026-12-28")
-    r28 = next(r["ret"] for r in g["log"]["rows"] if r["date"] == "2026-12-28")
-    assert abs(p["data"][i28] - ((1 + p["data"][i24] / 100) * 1.01 * (1 + r28) - 1) * 100) < 1e-9, \
-        "25 Dec's return must land on 28 Dec"
-    # a curve with no log yet: the backtest part alone, to 15 Dec, and a calm word for the rest
-    co = next(x for x in R["cCurveOnly"]["fwd"] if x["key"] == "fwd_d3e1")
-    assert co["drawn"] and co["to"] == "2026-12-15" and co["days"] == 0 \
-        and all(v is None for v in co["data"][i16:]), co["to"]
-    assert R["gCurveOnly"].count("its forward days from 16 Dec 2026 join after the nightly job") == 2
-    assert "backtest (today’s list) to 15 Dec</span>" in R["gCurveOnly"]
-    # a 1M window that starts after the forward start: no backtest part, all start at 0% together
-    w = R["c30"]
-    pw = next(x for x in w["fwd"] if x["key"] == "fwd_d3e1")
-    labels, you, want, bt = expect_line(g, g["log"]["rows"], g["curve"], win=30)
-    assert w["labels"] == labels and pw["from"] == labels[0] and pw["data"][0] == 0 and pw["btTo"] is None
-    assert all((x is None) == (y is None) and (x is None or abs(x - y) < 1e-9) for x, y in zip(pw["data"], want))
-    # rows, legend keys, chart: dashed over the backtest, solid from 16 Dec
-    h = R["gLogs"]
-    for key, name in (("fwd_d3e1", "Original model (D3+E1)"), ("fwd_d3e1_mf", "Original model with market filter")):
-        assert ('<tr data-bk="%s" onclick="benchToggle(\'%s\')" style="cursor:pointer">' % (key, key)) in h
-        assert name in h
-    assert h.count("backtest (today’s list) to 15 Dec, then forward from 16 Dec</span>") == 2, h
-    assert "to 15 Jan</span>" in h and "building" not in h
-    assert "backtest on today’s stock list</b> (dashed)" in h and "the rules the bot trades now" in h
-    ds = {d["k"]: d for d in R["ds"]}
-    for k in ("fwd_d3e1", "fwd_d3e1_mf"):
-        d = ds[k]
-        assert d["dash"] == [] and d["first"] == 0, d
-        assert d["seg"][:i16] == ["6,4"] * i16 and all(x is None for x in d["seg"][i16:]), d["seg"]
-        assert "backtest (today’s list) to 15 Dec, then forward" in d["label"]
-    assert ds["acct"]["first"] == 0
-    # with no forward days the label says so: no ", then forward"
-    assert R["dsBtOnly"] == ["Original model (D3+E1) — backtest (today’s list) to 15 Dec",
-                             "Original model with market filter — backtest (today’s list) to 15 Dec"], R["dsBtOnly"]
-    # "You vs it" is never against the backtest: grey "vs backtest" with no forward days; with
-    # them, ahead/behind over the forward span only, from the day they join (15 Dec)
-    assert R["gCurveOnly"].count('<span class="nm">vs backtest</span>') == 2
-    assert "ahead" not in R["gCurveOnly"].split("Original model — not real money")[1].split("</table>")[0] \
-        and "behind" not in R["gCurveOnly"].split("Original model — not real money")[1].split("</table>")[0]
-    for k in ("fwd_d3e1", "fwd_d3e1_mf"):
-        L = next(x for x in c["fwd"] if x["key"] == k)
-        j, z = L["join"], L["last"]
-        assert c["labels"][j] == "2026-12-15"
-        gap = ((1 + c["you"][z] / 100) / (1 + c["you"][j] / 100) - (1 + L["data"][z] / 100) / (1 + L["data"][j] / 100)) * 100
-        want = ("ahead " if gap >= 0 else "behind ") + "%.1f%%</span><br><span class=\"nm\" style=\"font-size:10px\">since 15 Dec</span>" % abs(gap)
-        row = h[h.index('data-bk="%s"' % k):]
-        assert want in row[:row.index("</tr>")], (k, want, row[:900])
-    # one always-visible line under the heading: what the dashed part is (not in the folded notes)
-    note = h[h.index('data-fwd-note="1"'):]
-    note = note[:note.index("</tr>")]
-    assert "bnote" not in note and "Dashed: a backtest on today’s stock list, which no model could have achieved" in note \
-        and "the older model E until 26 Oct" in note and "Solid: the frozen forward record from 16 Dec" in note
-    # the two files can never swap names: logs or curves
-    assert R["swap"][0] == ["malformed", "it names the market filter"], R["swap"]
-    assert R["swap"][1] == ["malformed", "it does not name the market filter"], R["swap"]
-    assert R["swapC"][0] == ["malformed", "it names the market filter"], R["swapC"]
-    assert R["swapC"][1] == ["malformed", "it does not name the market filter"], R["swapC"]
-    assert R["errs"][0][0] == "error" and R["errs"][1][0] == "malformed" and "2026-12-17" in R["errs"][1][1]
-    e = R["gErr"]
-    assert "could not be fetched just now" in e and "not drawn: its backtest curve is malformed (not valid JSON)" in e
-    assert "its forward log could not be fetched just now, so only its backtest is drawn" in R["gLogErr"]
-    assert "its backtest ends 19 Nov, before this window" in R["gWait"]
-    assert "Original model (D3+E1): its forward days from 16 Dec 2026 join the chart once both sides have closed" \
-        in R["gLate"] and 'data-bk="fwd_d3e1"' in R["gLate"]
-    assert "ended at the switch" not in R["gNoSims"], "a switch row for lines the card does not have"
-    assert R["store"] == '["fwd_d3e1"]' and R["store2"] == "[]"
-    assert ('<tr data-bk="fwd_d3e1" onclick="benchToggle(\'fwd_d3e1\')" style="cursor:pointer;opacity:.45">'
-            in R["gHidden"])
-    assert R["kept"] == [["ok", "ok"], ["ok", "ok"]], "the five-minute refresh dropped the model lines"
-    assert R["loaded"] == [["ok", "ok"], ["none", "ok"]], R["loaded"]
-    assert R["loadedUrls"] == sorted(base + f for f in ("d3e1_forward_log.json", "d3e1_mf_forward_log.json",
-                                                        "d3e1_shadow_curve.json", "d3e1_mf_shadow_curve.json"))
-    print("t4 Growth card: account and S&P untouched; each model line covers the account's whole period - "
-          "its backtest rebased to the account's first day, DASHED to 15 Dec, then SOLID from the frozen "
-          "log chained on the backtest's last value (a missing day kept, 25 Dec on 28 Dec, stop at the "
-          "last log); a curve alone draws to 15 Dec; no curve is a calm 'building' note; names cannot "
-          "swap; switches stored and kept OK")
-
-
-def t5_switch(R):
-    d3 = {s["key"]: s for s in R["swD3c"]}
-    assert not d3["sim_filter"]["switched"] and not d3["sim_filter"]["cut"], "D3+E1 mode cut a line"
-    assert "ended at the switch" not in R["swD3"]
-    on = R["swOnc"]
-    s = {x["key"]: x for x in on["sims"]}
-    for k in ("sim_filter", "sim_ks"):
-        assert s[k]["switched"] and s[k]["to"] == "2026-12-17", (k, s[k]["to"])
-        last = on["labels"].index("2026-12-17")
-        assert all(v is None for v in s[k]["data"][last + 1:]) and s[k]["data"][last] is not None
-    # the account and the model lines do not end at the switch
-    assert on["you"] == R["cLogs"]["you"]
-    assert next(x for x in on["fwd"] if x["key"] == "fwd_d3e1_mf")["to"] == "2027-01-29"
-    h = R["swOn"]
-    assert h.count("ended at the switch to V19, 17 Dec") == 2
-    # the filter row says what carries it on
-    row = h[h.index('data-bk="sim_filter"'):]
-    assert "ended at the switch to V19, 17 Dec; the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account" \
-        in row[:row.index("</tr>")]
-    assert "ended at the switch to V19 (their last day:\n    17 Dec 2026)" in h
-    assert "the rules the bot traded until its switch" in h
-    assert R["swStamp"] == "2026-12-18"
-    # V19 runs but no moment is published (and the switch file did not load): kept, unended, said
-    assert {x["key"]: x["switched"] for x in R["swUnkc"]} == {"sim_filter": False, "sim_ks": False}
-    assert "the moment it\n    started is not published, so they run on here" in R["swUnk"]
-    assert 'data-bk="sim_filter"' in R["swUnk"]
-    # the last day is a weekday: a switch on Sunday 1 Nov ends them on Friday 30 Oct
-    assert 'data-bk="sim_filter"' not in R["swBefore"] \
-        and "ended at the switch to V19 (their last day:\n    30 Oct 2026)" in R["swBefore"]
-    # switched on, no V19 run yet: no day is V19's - they run on, and say they will end
-    assert R["swPend"] == {"state": "pending"}
-    assert all(not x["switched"] for x in R["swPendc"])
-    assert "they end at the switch to V19, on\n    the last day before the bot's first V19 run" in R["swPendCard"]
-    # one time-aware parse: the bot's "2026-12-16 23:35 UTC" (on or after 23:25, the day-end
-    # snapshot, so 16 Dec is still all D3+E1) and the file's ISO moment, the same rule
-    P = R["swParse"]
-    assert P["bot1000"] == "2026-12-16" and P["bot2335"] == "2026-12-17", P
-    assert P["file0226"] == "2026-12-16" and P["file2340"] == "2026-12-17", P
-    assert P["bothAgree"] == ["2026-12-16", "2026-12-16"], P
-    rl = {x["key"]: x for x in R["swReal"]}
-    assert rl["sim_filter"]["to"] == "2026-12-16" and rl["sim_filter"]["switched"]
-    assert "(their last day:\n    16 Dec 2026)" in R["swRealCard"]
-    # the switch file did not load: the lines are kept (unended), never dropped
-    assert all(not x["switched"] for x in R["swNoFile"]) and len(R["swNoFile"]) == 2
-    assert 'data-bk="sim_filter"' in R["swNoFileCard"]
-    nr = R["swNotReached"]
-    row = nr[nr.index('data-bk="sim_filter"'):]
-    assert "ended at the switch to V19; the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account" \
-        in row[:row.index("</tr>")]
-    assert "(their last day:\n    15 Dec 2026)" in nr
+def t4_growth_card_in_either_mode(R):
+    """The Growth card no longer has lines built from the bot's own D3+E1 buys, so nothing on it
+    ends at the switch to V19: the card is the same, byte for byte, whichever model the bot
+    trades, before its first V19 run and after."""
+    d3 = R["gD3"]
+    assert 'data-bk="gs_d3e1"' in d3 and "Models — simulated from 20 Jul" in d3, d3[:600]
+    for k in ("gV19", "gV19file", "gPend"):
+        assert R[k] == d3, "the Growth card changed with the live model (%s)" % k
+    low = d3.lower()
+    for gone in ("switch to v19", "original model", "sim:", "kill switch", "forward log", "backtest (today"):
+        assert gone not in low, "%r is back on the Growth card" % gone
     assert R["rej"] == [], R["rej"]
-    print("t5 the market filter and kill switch lines end on their last D3+E1 weekday once the bot has "
-          "run as V19 - one parse for the bot's '2026-12-16 23:35 UTC' and the file's ISO moment; before "
-          "a V19 run, or with no moment, they run on and say so; the filter row names its successor OK")
+    print("t4 the Growth card is the same in D3+E1 mode, in V19 mode, from the switch file and before "
+          "the first V19 run: no switch rows, no Original model or Sim lines OK")
 
 
 def t5b_model_tab_words(R):
@@ -967,28 +660,15 @@ def t8_loading_state(R):
 
 
 def t9_backfilled_rows(R):
-    c = R["bfC"]
-    plain = next(x for x in R["cLogs"]["fwd"] if x["key"] == "fwd_d3e1_mf")
-    mf = next(x for x in c["fwd"] if x["key"] == "fwd_d3e1_mf")
-    assert mf["drawn"] and mf["data"] == plain["data"], "a back-filled row must not change a figure"
-    i16, i18, i21 = (c["labels"].index(d) for d in ("2026-12-16", "2026-12-18", "2026-12-21"))
-    assert all(mf["bf"][i16:i18 + 1]) and not any(mf["bf"][i18 + 1:]) and not any(mf["bf"][:i16])
-    assert mf["filled"] == {"n": 3, "from": "2026-12-16", "to": "2026-12-18", "logged": ["2026-12-19"]}
-    h = R["bfCard"]
-    assert 'data-fill="fwd_d3e1_mf"' in h and 'data-fill="fwd_d3e1"' not in h
-    assert ("Original model with market filter: 3 days (16 Dec to 18 Dec) filled in on "
-            "19 Dec 2026, in one go after a missed period; drawn lighter.") in h
-    assert R["bfSeg"] == ["#f43f5e59", None], R["bfSeg"]
-    assert R["bfBad"][1] == ["malformed", "a bad backfilled flag on 2026-12-16"], R["bfBad"]
-    assert R["bfFalse"] == ["ok", "ok"]
+    assert R["bfBad"] == "a bad backfilled flag on 2026-12-16", R["bfBad"]
+    assert R["bfFalse"] == ""
     m = R["mFwd"]
     assert ("Original model: 3 days (16 Dec to 18 Dec) filled in on 19 Dec 2026, in one go after a "
             "missed period; drawn lighter.") in m, m[m.find("Forward from"):][:600]
     assert R["mSeg"] == ["#a3e63559", None], R["mSeg"]
     assert R["mProb"] == "", "a log with back-filled rows was refused: %r" % R["mProb"]
-    print("t9 forward-log rows marked backfilled: accepted (a non-boolean flag refused), figures unchanged, "
-          "drawn lighter and named - 'filled in on 19 Dec 2026' - on the Growth card and the Model tab's "
-          "Forward view OK")
+    print("t9 forward-log rows marked backfilled: accepted (a non-boolean flag refused), drawn lighter and "
+          "named - 'filled in on 19 Dec 2026' - on the Model tab's Forward view OK")
 
 
 def t10_switched_before_the_bot_runs(R):
@@ -1099,19 +779,19 @@ def t12_stops_only_runs_and_the_newer_word(R):
            "meta.push('soldbyV19atitsnexteveningrunifV19doesnotholdit');" \
            "elseif(maxBars&&held!=null)" in flat
     assert "Cut-loss${x.stopPending?'·handedtobot':v19m?'·V19':''}" in flat
-    # the original-model colours: the same on the Growth card and the Model tab, and none of the
-    # card's other lines (S&P grey, account green, Dow, Nasdaq, the two sims - the crypto trend
-    # and M1 lines, #b48cff and #ff7ad9, are off the card since 21 Dec 2026)
+    # the model colours: the same on the Growth card and the Model tab, and none of the card's
+    # other lines (account green, S&P grey, Dow amber, Nasdaq blue)
     import re
-    fwdc = dict(re.findall(r"name:'(Original model[^']*)', color:'(#[0-9a-f]{6})'", page))
+    gs = dict(re.findall(r"\{key:'gs_[a-z0-9_]+', id:'([a-z0-9_]+)', file:'growth_sim_[a-z0-9_]+\.json', "
+                         r"name:'[^']*',\s*color:'(#[0-9a-f]{6})'\}", page))
     mc = dict(re.findall(r"color:'(#[0-9a-f]{6})', file:'(d3e1[a-z_]*)_shadow_curve\.json'", page))
-    assert fwdc == {"Original model (D3+E1)": "#a3e635", "Original model with market filter": "#f43f5e"}, fwdc
+    assert gs == {"v19": "#338ced", "d3e1": "#a3e635", "d3e1_mf": "#f43f5e"}, gs
     assert mc == {"#a3e635": "d3e1", "#f43f5e": "d3e1_mf"}, mc
-    others = {"#93a4c0", "#29d086", "#ffc14d", "#4d9bff", "#b48cff", "#ff7ad9", "#e07b39", "#22d3ee", "#338ced"}
-    for k in ("color:'#93a4c0'", "color:'#29d086'", "color:'#ffc14d'", "color:'#4d9bff'",
-              "color:'#e07b39'", "color:'#22d3ee'", "color:'#338ced'"):
+    assert "short:'V19', color:'#338ced'" in page
+    others = {"#29d086", "#93a4c0", "#ffc14d", "#4d9bff"}
+    for k in ("color:'#29d086'", "color:'#93a4c0'", "color:'#ffc14d'", "color:'#4d9bff'"):
         assert k in page, k
-    assert not (set(fwdc.values()) & others)
+    assert not (set(gs.values()) & others) and len(set(gs.values())) == 3
     # narrow phones: the header's four boxes wrap to two rows instead of a sideways swipe
     assert "@media(max-width:380px){.stats{flex-wrap:wrap;overflow-x:visible}" in flat
     print("t12 the 10:00 UTC stops-only run: its checks with results, 'V19's buys and sells go at the 23:35 UTC "
@@ -1126,9 +806,9 @@ def t6_wiring():
     # exactly "V19" is V19, from the bot's word and from the switch file alike
     assert "constw=fileNewer?f:b;returnw==='V19'?'V19':'D3E1';" in flat, "the mode is not exactly 'V19'"
     assert "if(f!==null)returnf==='V19'?'V19':'D3E1';" in flat, "the switch file's mode is not exactly 'V19'"
-    assert "BENCH_FWD.map(m=>m.key));" in flat and "['sim_filter','sim_ks']" in page
-    assert "{key:'fwd_d3e1',file:'d3e1_forward_log.json',curveFile:'d3e1_shadow_curve.json'" in flat
-    assert "{key:'fwd_d3e1_mf',file:'d3e1_mf_forward_log.json',curveFile:'d3e1_mf_shadow_curve.json'" in flat
+    assert "BENCH_MODELS.map(m=>m.key));" in flat and "'sim_filter'" not in page and "BENCH_FWD" not in page
+    assert "{key:'gs_d3e1',id:'d3e1',file:'growth_sim_d3e1.json'" in flat
+    assert "{key:'gs_d3e1_mf',id:'d3e1_mf',file:'growth_sim_d3e1_mf.json'" in flat
     assert page.count("const FORWARD_START=") == 1, "one forward start for the page"
     assert "if(DATA){renderHeader();renderActions();}" in flat, "a bot-state load does not redraw the mode"
     assert "V19 dry run - not traded" in page
@@ -1163,13 +843,12 @@ def t11_switch_file_matches_the_bot():
 if __name__ == "__main__":
     R = _run()
     if R is None:
-        print("t1-t5 node not on PATH - the page's script was NOT run")
+        print("t1-t13 node not on PATH - the page's script was NOT run")
     else:
         t1_header(R)
         t2_actions_d3e1(R)
         t3_actions_v19(R)
-        t4_growth_lines(R)
-        t5_switch(R)
+        t4_growth_card_in_either_mode(R)
         t5b_model_tab_words(R)
         t7_planned_orders_with_results(R)
         t8_loading_state(R)
@@ -1180,4 +859,4 @@ if __name__ == "__main__":
     t6_wiring()
     t11_switch_file_matches_the_bot()
     print("ALL V19 PAGE TESTS PASS" if R is not None else
-          "ALL V19 PAGE TESTS EXCEPT THE PAGE SCRIPT (t1-t5: no node) - PARTIAL PASS")
+          "ALL V19 PAGE TESTS EXCEPT THE PAGE SCRIPT (t1-t13: no node) - PARTIAL PASS")
