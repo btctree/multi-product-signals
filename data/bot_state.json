@@ -1,11 +1,12 @@
 {
- "updated": "2026-12-21 23:25 UTC",
- "netliq": 200821,
+ "updated": "2026-12-21 23:35 UTC",
+ "netliq": 200818,
  "base_ccy": "HKD",
  "cash": {
+  "HKD": -16,
   "JPY": 345889,
-  "EUR": 3352,
-  "USD": 3781
+  "EUR": 60,
+  "USD": 7305
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -28,7 +29,8 @@
    "avg_cost": 91.6326,
    "ccy": "USD",
    "entry": 91.57,
-   "stop": 0
+   "stop": 0,
+   "model": "V19"
   },
   {
    "symbol": "USDU",
@@ -42,28 +44,6 @@
   }
  ],
  "activity": [
-  {
-   "time": "2026-09-28 23:35 UTC",
-   "action": "HALT",
-   "qty": 0,
-   "symbol": "ENTRIES",
-   "limit": "",
-   "ccy": "HKD",
-   "reason": "kill-switch: NetLiq 217291 vs peak 240603",
-   "status": "notice",
-   "error": ""
-  },
-  {
-   "time": "2026-09-29 09:00 UTC",
-   "action": "HALT",
-   "qty": 0,
-   "symbol": "ENTRIES",
-   "limit": "",
-   "ccy": "HKD",
-   "reason": "kill-switch: NetLiq 217967 vs peak 240603",
-   "status": "notice",
-   "error": ""
-  },
   {
    "time": "2026-09-30 09:00 UTC",
    "action": "HALT",
@@ -1174,12 +1154,34 @@
    "reason": "V19 entry: catch up to V19's book",
    "status": "sent",
    "error": ""
+  },
+  {
+   "time": "2026-12-21 23:35 UTC",
+   "action": "FX SELL",
+   "qty": 3292,
+   "symbol": "EUR.USD",
+   "limit": "MKT",
+   "ccy": "USD",
+   "reason": "EUR->USD",
+   "status": "filled",
+   "error": ""
+  },
+  {
+   "time": "2026-12-21 23:35 UTC",
+   "action": "BUY",
+   "qty": 79,
+   "symbol": "BIL",
+   "limit": 92.05,
+   "ccy": "USD",
+   "reason": "V19 rebalance: ETF sleeve rebalance: V19's first evening on this account",
+   "status": "sent",
+   "error": ""
   }
  ],
  "config": {
-  "at": "2026-12-20 23:35 UTC",
+  "at": "2026-12-21 23:35 UTC",
   "dry": false,
-  "commit": "bb82935a70a3",
+  "commit": "d101ef609f82",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,43 +1217,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-20 23:35 UTC",
+  "at": "2026-12-21 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7301.33,
-    "sma100": 7564.23,
-    "pct_vs_sma100": -3.48,
+    "close": 7349.16,
+    "sma100": 7563.35,
+    "pct_vs_sma100": -2.83,
     "below": true,
-    "bar": "2026-12-18"
+    "bar": "2026-12-21"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22006.64,
-    "sma100": 24173.35,
-    "pct_vs_sma100": -8.96,
+    "close": 22214.8,
+    "sma100": 24136.91,
+    "pct_vs_sma100": -7.96,
     "below": true,
-    "bar": "2026-12-18"
+    "bar": "2026-12-21"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 60482.35,
-    "sma100": 63629.9,
-    "pct_vs_sma100": -4.95,
+    "close": 61438.76,
+    "sma100": 63580.06,
+    "pct_vs_sma100": -3.37,
     "below": true,
-    "bar": "2026-12-18"
+    "bar": "2026-12-21"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6120.59,
-    "sma100": 6263.4,
-    "pct_vs_sma100": -2.28,
+    "close": 6160.26,
+    "sma100": 6260.74,
+    "pct_vs_sma100": -1.6,
     "below": true,
-    "bar": "2026-12-18"
+    "bar": "2026-12-21"
    }
   },
   "would_have_skipped": [
@@ -1385,19 +1387,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-20 23:35 UTC",
+  "at": "2026-12-21 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-18",
+  "evening": true,
+  "close_through": "2026-12-21",
   "first_day": "2026-07-20",
-  "netliq": 200714,
+  "netliq": 200818,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.16,
+  "fall_pct": 5.11,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,64 +1419,101 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-20 23:35 UTC",
-  "book_as_of": "2026-12-18",
-  "book_generated_utc": "2026-12-18T22:43:33Z",
+  "at": "2026-12-21 23:35 UTC",
+  "book_as_of": "2026-12-21",
+  "book_generated_utc": "2026-12-21T22:43:23Z",
   "book_source": "file",
-  "settled_close": "2026-12-18",
+  "settled_close": "2026-12-21",
   "stale": false,
-  "trading_nav_hkd": 200095.3,
-  "orders": [],
-  "skips": [
-   {
-    "symbol": "2269.T",
-    "reason": "one lot of 100 costs HK$23,275, target is only HK$1,482 - skipped, never rounded up"
-   },
-   {
-    "symbol": "4307.T",
-    "reason": "one lot of 100 costs HK$34,595, target is only HK$8,810 - skipped, never rounded up"
-   },
-   {
-    "symbol": "6532.T",
-    "reason": "one lot of 100 costs HK$71,932, target is only HK$9,159 - skipped, never rounded up"
-   },
-   {
-    "symbol": "7832.T",
-    "reason": "one lot of 100 costs HK$34,692, target is only HK$2,209 - skipped, never rounded up"
-   },
-   {
-    "symbol": "9843.T",
-    "reason": "one lot of 100 costs HK$16,217, target is only HK$9,292 - skipped, never rounded up"
-   },
-   {
-    "symbol": "PANW",
-    "reason": "no recent V19 buy signal (it has held it since 2026-12-04) - waits for V19's next one"
-   },
-   {
-    "symbol": "TBF",
-    "reason": "backstop: target 298 cut to 297 (no position above 30% of trading NAV)"
-   }
-  ],
-  "refused": null,
-  "whatif": [],
-  "working": [
+  "trading_nav_hkd": 200701.84,
+  "orders": [
    {
     "symbol": "BIL",
     "action": "BUY",
-    "qty": 19
+    "qty": 88,
+    "ccy": "USD",
+    "px_local": 91.5800018311,
+    "est_hkd": 63099.87,
+    "kind": "rebalance",
+    "reason": "ETF sleeve rebalance: V19's first evening on this account",
+    "lot": 1,
+    "book": "fund",
+    "stk": 0,
+    "etf": 88,
+    "kinds": [
+     "fund"
+    ],
+    "min_qty": 1
    }
   ],
+  "skips": [],
+  "refused": null,
+  "whatif": [],
+  "working": [],
+  "method": "own account",
   "nav_parts": {
-   "holdings": 112039,
-   "free_cash": 74355,
-   "working_buys": 13701,
+   "free_cash": 74462,
    "free_cash_parts": [
-    "EUR 28,035",
-    "JPY 16,755",
-    "USD 29,566"
+    "EUR 28,099",
+    "JPY 16,752",
+    "USD 29,611"
    ],
-   "free_cash_exact": 74355.05
+   "working_buys": 0
   },
-  "results": []
+  "own": {
+   "since": "2026-12-21",
+   "close": "2026-12-21",
+   "stocks": [],
+   "funds": [
+    {
+     "symbol": "TBF",
+     "qty": 259,
+     "last": 25.9300003052
+    },
+    {
+     "symbol": "BIL",
+     "qty": 19,
+     "last": 91.5800018311
+    },
+    {
+     "symbol": "USDU",
+     "qty": 271,
+     "last": 28.2900009155
+    }
+   ],
+   "market": {
+    "stock_limit_pct": 23.2,
+    "stocks_pct": 0.0,
+    "defensive": true,
+    "rebalance": [
+     "V19's first evening on this account"
+    ],
+    "signals": 0,
+    "slots_used": 0,
+    "bar": 3029
+   }
+  },
+  "preflight": [
+   {
+    "symbol": "BIL",
+    "qty": 88,
+    "limit": 92.04,
+    "ok": true,
+    "amount": "8,059.92 USD (88 Shares)",
+    "commission": "1.00 USD",
+    "total": "8,060.92 USD",
+    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
+    "verdict": "ok"
+   }
+  ],
+  "results": [
+   {
+    "symbol": "BIL",
+    "action": "BUY",
+    "qty": 79,
+    "status": "sent",
+    "note": ""
+   }
+  ]
  }
 }

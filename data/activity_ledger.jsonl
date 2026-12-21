@@ -214,3 +214,5 @@
 {"id": "a-986d8a537af848aa", "time": "2026-12-17 23:35 UTC", "action": "BUY", "qty": 259, "symbol": "TBF", "limit": 25.96, "ccy": "USD", "reason": "V19 entry: catch up to V19's book", "status": "sent", "error": ""}
 {"id": "a-a268ad1dd3b22b6e", "time": "2026-12-17 23:35 UTC", "action": "BUY", "qty": 271, "symbol": "USDU", "limit": 28.42, "ccy": "USD", "reason": "V19 entry: catch up to V19's book", "status": "sent", "error": ""}
 {"id": "a-d117494be35f107d", "time": "2026-12-18 23:35 UTC", "action": "BUY", "qty": 19, "symbol": "BIL", "limit": 92.04, "ccy": "USD", "reason": "V19 entry: catch up to V19's book", "status": "sent", "error": ""}
+{"id": "a-90e7a8e2f1befd08", "time": "2026-12-21 23:35 UTC", "action": "FX SELL", "qty": 3292, "symbol": "EUR.USD", "limit": "MKT", "ccy": "USD", "reason": "EUR->USD", "status": "filled", "error": ""}
+{"id": "a-3aa8280a1b01f8d3", "time": "2026-12-21 23:35 UTC", "action": "BUY", "qty": 79, "symbol": "BIL", "limit": 92.05, "ccy": "USD", "reason": "V19 rebalance: ETF sleeve rebalance: V19's first evening on this account", "status": "sent", "error": ""}
