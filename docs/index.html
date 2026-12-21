@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="625dad8eea44">
+  <meta name="app-build" content="552fb348423d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -2694,13 +2694,13 @@ const BENCH_SYM='SPY';
 // is ahead of or behind it, and its worst dip - all on the same settled days.
 const BENCH_OTHERS=[{sym:'DIA', name:'Dow Jones', color:'#ffc14d'},
                     {sym:'QQQ', name:'Nasdaq-100', color:'#4d9bff'}];
-// SIMULATED lines beside them, display only: the research 70/30 with its
-// crypto trend sleeve and the account with a Bitcoin slot run by M1 (owner's
-// decision 2026-10-26), the account with the market filter's skipped buys
-// taken out (2026-10-27), and the account with the buys the timed kill switch
-// would have blocked taken out (2026-11-05). Built hourly by
-// engine/build_sim_lines.py, on the same origin as the cards. Nothing the bot
-// reads comes from this file.
+// SIMULATED lines beside them, display only: the account with the market
+// filter's skipped buys taken out (2026-10-27), and the account with the buys
+// the timed kill switch would have blocked taken out (2026-11-05). Built hourly
+// by engine/build_sim_lines.py, on the same origin as the cards. Nothing the bot
+// reads comes from this file. The file also carries the research 70/30 crypto
+// trend sleeve ("trend") and the M1 Bitcoin slot ("m1"); the card no longer
+// draws them (owner's request, 21 Dec 2026), and nothing here reads them.
 const BENCH_SIM_URL='sim_lines.json';
 // The original model as two lines (owner's items, 15 and 16 Dec 2026): D3+E1 with
 // tie-break A - the rules the bot traded until the switch to V19 - and the same with
@@ -2712,7 +2712,7 @@ const BENCH_SIM_URL='sim_lines.json';
 // last value. Both files are read raw like the Model tab's. Optional like every other
 // extra line: a curve not built yet is a calm "building" note and no line. Colours: lime and
 // rose-red, the same two as on the Model tab, and close to none of the card's other lines (the
-// S&P grey, the Dow amber, the Sim filter's orange, the M1 slot's pink).
+// S&P grey, the Dow amber, the Sim filter's orange, the kill switch's cyan).
 const BENCH_FWD=[
   {key:'fwd_d3e1', file:'d3e1_forward_log.json', curveFile:'d3e1_shadow_curve.json',
    name:'Original model (D3+E1)', color:'#a3e635', mf:false},
@@ -2722,7 +2722,7 @@ const BENCH_FWD=[
 // table is the legend. Each line has a FIXED key - never one taken from the
 // data - so the key that goes into an onclick and into storage is always one
 // of these.
-const BENCH_KEYS=['acct','spy'].concat(BENCH_OTHERS.map(o=>o.sym),['sim_crypto','sim_m1','sim_filter','sim_ks'],
+const BENCH_KEYS=['acct','spy'].concat(BENCH_OTHERS.map(o=>o.sym),['sim_filter','sim_ks'],
                                        BENCH_FWD.map(m=>m.key));
 // The range buttons, [days, label]; 0 is the whole history. 90 and 30 are the
 // windows the card always had, so a phone that remembers one keeps it.
@@ -2910,15 +2910,13 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
              from:pts[0].d, to:pts[pts.length-1].d, days:pts.length,
              short:short, whole:whole, fullDays:full, settled:settled};
   let idx=1, peak=1, bpeak=1;
-  const ra=[];        // the account's own return over each step, for the Sim lines
-  // ...and its NetLiq on each day with the money in or out over each step
-  // (fl[0] is 0), for the filter line, which works on levels, not returns
+  // the account's NetLiq on each day with the money in or out over each step
+  // (fl[0] is 0), for the Sim lines, which work on levels, not returns
   const lv={nl:[pts[0].nl], fl:[0]};
   for(let i=1;i<pts.length;i++){
     const f=flowIn(pts[i-1].d, pts[i].d);
     const base=pts[i-1].nl+f;
     if(base>0) idx*=pts[i].nl/base;            // money in or out is not profit
-    ra.push(base>0?pts[i].nl/base-1:0);       // the same step, as a return
     lv.nl.push(pts[i].nl); lv.fl.push(f);
     const b=pts[i].px/pts[0].px;
     peak=Math.max(peak,idx); bpeak=Math.max(bpeak,b);
@@ -2951,7 +2949,7 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
     const end=[...data].reverse().find(v=>v!=null);
     return {sym:o.sym, name:o.name, color:o.color, data:data, end:end, dd:dd};
   }).filter(Boolean);
-  out.sims=benchSims(out.labels, ra, sims, lv, sw);
+  out.sims=benchSims(out.labels, sims, lv, sw);
   // the model lines are extra: anything odd in their files costs them, never the card
   try{ out.fwd=benchFwd(out.labels, out.you, fwd); }catch(e){ out.fwd=[]; }
   // cash profit over the window: what the account gained once money in and
@@ -2960,16 +2958,10 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
   return out;
 }
 // The SIMULATED lines - display only, never traded (owner's decisions
-// 2026-10-26 and 2026-10-27). All are built from THIS account's real figures:
-// ra[i-1] is the account's time-weighted return from labels[i-1] to labels[i],
-// flows already out, so each line starts at 0% with the account and covers its
-// very days.
-//   * 70/30: each step, 70% the account's return and 30% the crypto trend
-//     sleeve's over the same span (fixed daily weights).
-//   * M1 slot: over a step where the slot was in (e = 1), 20% of the book is
-//     in it and the stock part is scaled DOWN to 80%. Never the account plus
-//     20% on top: the account was 85-100% invested from late July, so that
-//     would be money it did not have. Flat (e = 0), the line IS the account.
+// 2026-10-27 and 2026-11-05). Both are built from THIS account's real figures,
+// so each starts at 0% with the account and covers its very days. (The 70/30
+// crypto trend and M1 Bitcoin slot lines were taken off the card on the owner's
+// request, 21 Dec 2026; their rows in the file are not read.)
 //   * Market filter: the account's NetLiq less c, the bot buys the 100-day
 //     market filter would have skipped - their value less their cost in HKD
 //     that day, their realised profit once sold - so their money sits as idle
@@ -2984,14 +2976,12 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
 //     bot buys ORDERED while the timed kill switch would have blocked new
 //     buys (replayed from the day-end history by the build), whenever they
 //     filled. Before its first trip c is 0 and it IS the account.
-// The two Bitcoin lines never run past the file's complete_through, the last
-// UTC day whose Bitcoin bar had closed, and end at a day their file lacks;
-// the filter line runs on the account's own days, to the last one the file
-// can price. A line that stops early ends on its own last day, is measured
-// there, and is compared with the account on that SAME day. None touches
-// profit, net worth or your worst dip.
+// Both run on the account's own days, to the last one the file can price. A
+// line that stops early ends on its own last day, is measured there, and is
+// compared with the account on that SAME day. Neither touches profit, net
+// worth or your worst dip.
 // sims: docs/sim_lines.json - {complete_through, weights,
-//   trend:{series:[[d, equity]]}, m1:{series:[[d, equity, in]]},
+//   trend:{series:[[d, equity]]}, m1:{series:[[d, equity, in]]} (not read here),
 //   filter:{series:[[d, c_hkd]], lots:[...], judged_through, first_live,
 //           unjudged:[{time, sym}]},
 //   killswitch:{series:[[d, c_hkd]], lots:[...], blocks:[...], trip, days,
@@ -3000,11 +2990,8 @@ function benchCompute(series, flows, closes, days, genAt, others, sims, fwd, sw)
 // lines take out the bot's OWN D3+E1 buys, so from that day they would describe a
 // V19 account: each ends on the last chart day before it ("ended at the switch to
 // V19"). 'unknown' (V19 mode, no day published) ends them before the first day.
-function benchSims(labels, ra, sims, lv, sw){
+function benchSims(labels, sims, lv, sw){
   if(!sims||typeof sims!=='object') return [];
-  const ct=typeof sims.complete_through==='string'?sims.complete_through:null;
-  const W=sims.weights||{};
-  const wt=(v,d)=>(typeof v==='number'&&v>0&&v<1)?v:d;
   const rowsOf=s=>(s&&Array.isArray(s.series))
     ? s.series.filter(r=>Array.isArray(r)&&typeof r[0]==='string')
               .slice().sort((a,b)=>a[0]<b[0]?-1:(a[0]>b[0]?1:0))
@@ -3012,21 +2999,7 @@ function benchSims(labels, ra, sims, lv, sw){
   const defs=[];
   // grow(j, i, r0, r1): the line's growth from labels[j], its last day, to
   // labels[i] from its two file rows, or null to end the line there. j is
-  // i-1 but for a line that steps across days its file lacks (gaps).
-  const T=rowsOf(sims.trend);
-  if(T){ const w=wt(W.trend,0.30);
-    const step=(a,s)=>(1-w)*a+w*s;
-    defs.push({key:'sim_crypto', color:'#b48cff', rows:T, w:w, ct:ct,
-      name:'Sim: '+Math.round((1-w)*100)+'% you + '+Math.round(w*100)+'% crypto trend',
-      grow:(j,i,r0,r1)=>{ const v0=+r0[1], v1=+r1[1];
-        return (v0>0&&v1>0)?1+step(ra[i-1], v1/v0-1):null; }}); }
-  const M=rowsOf(sims.m1);
-  if(M){ const w=wt(W.m1,0.20);
-    const step=(a,s,e)=>(1-w*e)*a+w*e*s;
-    defs.push({key:'sim_m1', color:'#ff7ad9', rows:M, w:w, ct:ct, slot:true,
-      name:'Sim: you + M1 Bitcoin slot',
-      grow:(j,i,r0,r1,e)=>{ const v0=+r0[1], v1=+r1[1];
-        return (v0>0&&v1>0)?1+step(ra[i-1], v1/v0-1, e):null; }}); }
+  // i-1 but for a day the file lacks, which the line steps across (gaps).
   // The two lines on levels - the market filter and the kill switch: NetLiq
   // less c, the account's own arithmetic. Levels need no daily step, so a day
   // with no figure is crossed exactly: the money in or out over every step
@@ -3040,30 +3013,26 @@ function benchSims(labels, ra, sims, lv, sw){
   const swEnd=sw?(sw==='unknown'?'0000-00-00':String(sw)):null;
   const F=lv?rowsOf(sims.filter):null;
   if(F){
-    defs.push({key:'sim_filter', color:'#e07b39', rows:F, ct:null, gaps:true, sw:swEnd,
+    defs.push({key:'sim_filter', color:'#e07b39', rows:F, gaps:true, sw:swEnd,
       name:'Sim: you with market filter (shadow)', grow:levels}); }
   // The timed kill switch, log only (owner's approval 2026-11-05): c is the
   // value less cost of the bot buys ordered while it would have blocked.
   const K=lv?rowsOf(sims.killswitch):null;
   if(K){
-    defs.push({key:'sim_ks', color:'#22d3ee', rows:K, ct:null, gaps:true, sw:swEnd,
+    defs.push({key:'sim_ks', color:'#22d3ee', rows:K, gaps:true, sw:swEnd,
       name:'Sim: you + kill switch (log only)', grow:levels}); }
   return defs.map(s=>{
     const at=new Map(s.rows.map((r,k)=>[r[0],k]));
-    const inC=[0];                        // days the slot was in, cumulative
-    s.rows.forEach((r,k)=>inC.push(inC[k]+(r[2]===1?1:0)));
-    if(!at.has(labels[0])||(s.ct&&labels[0]>s.ct)||(s.sw&&labels[0]>=s.sw)) return null;
+    if(!at.has(labels[0])||(s.sw&&labels[0]>=s.sw)) return null;
     let idx=1, pk=1, dd=0, last=0, ended=false;
     const data=[0];
     for(let i=1;i<labels.length;i++){
-      if(s.ct&&labels[i]>s.ct) break;
       if(s.sw&&labels[i]>=s.sw){ ended=true; break; }
       const k0=at.get(labels[last]), k1=at.get(labels[i]);
-      // a day the file lacks: the filter line steps across it (a gap on the
-      // chart that day); every other line ends there
+      // a day the file lacks: the line steps across it (a gap on the chart
+      // that day)
       if(k1==null){ if(s.gaps){ data.push(null); continue; } break; }
-      const e=s.slot&&(inC[k1+1]-inC[k0+1])>0?1:0;   // in on any day of (d0, d1]
-      const g=s.grow(last, i, s.rows[k0], s.rows[k1], e);
+      const g=s.grow(last, i, s.rows[k0], s.rows[k1]);
       if(g==null) break;
       idx*=g;
       pk=Math.max(pk,idx); dd=Math.min(dd, idx/pk-1);
@@ -3071,7 +3040,7 @@ function benchSims(labels, ra, sims, lv, sw){
     }
     if(last<1) return null;
     while(data.length<labels.length) data.push(null);
-    return {key:s.key, name:s.name, color:s.color, w:s.w, data:data, end:data[last], dd:dd,
+    return {key:s.key, name:s.name, color:s.color, data:data, end:data[last], dd:dd,
             last:last, to:labels[last], cut:last<labels.length-1, switched:ended};
   }).filter(Boolean);
 }
@@ -3341,9 +3310,8 @@ function renderBench(){
       const cell='style="text-align:right;padding:3px 0 3px 8px;white-space:nowrap"';
       // dated: "Your worst dip" below runs live, and this one stops at r.to.
       const toS=dayS(r.to);
-      // Names are the page's own constants (a Sim name's weight is a rounded
-      // number), so they go in as they are; a one-word name never splits at
-      // its hyphen ("Nasdaq-" / "100").
+      // Names are the page's own constants, so they go in as they are; a
+      // one-word name never splits at its hyphen ("Nasdaq-" / "100").
       const row=l=>{ const hid=BENCH_HIDE.has(l.key);
           const g=(l.youAt!=null?l.youAt:r.youEnd)-l.end;
           return `<tr data-bk="${l.key}" onclick="benchToggle('${l.key}')" style="cursor:pointer${hid?';opacity:.45':''}">
@@ -3352,10 +3320,10 @@ function renderBench(){
                 :'<span style="white-space:nowrap">'+l.name+'</span>')}${l.tag
                 ?' <span class="nm" style="font-size:10px">'+l.tag+'</span>':''}${l.switched
                 ?' <span class="nm" style="font-size:10px">ended at the switch to V19, '+dayS(l.to)
-                  +(l.key==='sim_filter'?'; carried on by “Original model with market filter” below':'')+'</span>'
+                  +(l.key==='sim_filter'?'; the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account':'')+'</span>'
                 :(l.to?' <span class="nm" style="font-size:10px;white-space:nowrap">to '+dayS(l.to)+'</span>':'')
                   +(l.key==='sim_filter'&&l.swEnded?' <span class="nm" style="font-size:10px">ended at the switch to V19; '
-                    +'carried on by “Original model with market filter” below</span>':'')}</td>
+                    +'the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account</span>':'')}</td>
             <td ${cell}><b class="${l.end>=0?'pnl-pos':'pnl-neg'}"${l.you?' style="font-size:16px"':''}>${sign(l.end)}</b></td>
             <td ${cell}>${l.you?'<span class="nm">—</span>':l.vs?l.vs
               :'<span class="'+(g>=0?'pnl-pos':'pnl-neg')+'">'+(g>=0?'ahead ':'behind ')
@@ -3448,30 +3416,16 @@ function renderBench(){
   drawBench(r);
 }
 // What the Sim lines are, in words, for the footnote: only the lines on the
-// card, and every fact the file states about itself (source, when it was
-// fetched, the last complete day, which buys the filter would have skipped) -
+// card, and what the file states about them (which buys the filter would have
+// skipped, which the kill switch would have blocked, how they were judged) -
 // the reader must never have to guess whether a line is real money.
 function benchSimNote(lines, sims){
   if(!lines.length) return '';
   const one=k=>lines.find(s=>s.key===k)||null;
-  const pc=s=>Math.round(s.w*100)+'%';
-  const c=one('sim_crypto'), m=one('sim_m1'), f=one('sim_filter'), k=one('sim_ks'), m1=sims.m1||{};
+  const f=one('sim_filter'), k=one('sim_ks');
   const day=d=>escH(String(d||'').slice(0,10));
   return '<br><b style="color:#b48cff">Simulated lines</b> (dash-dot) are not real money and '
     +'were never traded: each is built from this account’s own daily figures. '
-    +(c?'“'+escH(c.name)+'” puts '+pc(c)+' of every day in the '
-      +'engine’s BTC/ETH trend sleeve, on Yahoo prices at 0.20% a side — the sleeve '
-      +'inside the header’s research figure. The bot does not run it (it is on hold), and IBKR '
-      +'HK could not run it as configured: its PAXOS crypto is not offered there, the HK ETF '
-      +'route costs more, and a 10% crypto cap is reported but unverified. ':'')
-    +(m?'“'+escH(m.name)+'” puts '+pc(m)+' of the account in Bitcoin '
-      +'while M1’s published trade record is long, with the stock part scaled down to make '
-      +'room — never added on top — one Hong Kong session late, at 0.23% a side plus '
-      +'1%/yr; while M1 is flat it is simply the account. It uses M1’s dates only, never its '
-      +'booked prices, and that record has been restated before (2026-09-19), so the line can '
-      +'change after the fact'+(m1.fetched_at?' (record fetched '+day(m1.fetched_at)+')':'')+'. ':'')
-    +((c||m)&&sims.complete_through?'The Bitcoin '+(c&&m?'lines stop':'line stops')+' at '
-      +day(sims.complete_through)+', the last day whose Bitcoin bar had closed. ':'')
     +(f?benchFilterNote(f, sims.filter||{}, day):'')
     +(k?benchKsNote(k, sims.killswitch||{}, day):'')
     +'A line that ends before the others is compared with your account on its own last day. '

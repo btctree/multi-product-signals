@@ -844,7 +844,7 @@ def t5_switch(R):
     assert h.count("ended at the switch to V19, 17 Dec") == 2
     # the filter row says what carries it on
     row = h[h.index('data-bk="sim_filter"'):]
-    assert "ended at the switch to V19, 17 Dec; carried on by “Original model with market filter” below" \
+    assert "ended at the switch to V19, 17 Dec; the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account" \
         in row[:row.index("</tr>")]
     assert "ended at the switch to V19 (their last day:\n    17 Dec 2026)" in h
     assert "the rules the bot traded until its switch" in h
@@ -874,7 +874,7 @@ def t5_switch(R):
     assert 'data-bk="sim_filter"' in R["swNoFileCard"]
     nr = R["swNotReached"]
     row = nr[nr.index('data-bk="sim_filter"'):]
-    assert "ended at the switch to V19; carried on by “Original model with market filter” below" \
+    assert "ended at the switch to V19; the filter goes on in “Original model with market filter” below: the model’s backtest and forward log, not your account" \
         in row[:row.index("</tr>")]
     assert "(their last day:\n    15 Dec 2026)" in nr
     assert R["rej"] == [], R["rej"]
@@ -1100,15 +1100,16 @@ def t12_stops_only_runs_and_the_newer_word(R):
            "elseif(maxBars&&held!=null)" in flat
     assert "Cut-loss${x.stopPending?'·handedtobot':v19m?'·V19':''}" in flat
     # the original-model colours: the same on the Growth card and the Model tab, and none of the
-    # card's other lines (S&P grey, account green, Dow, Nasdaq, the four sims)
+    # card's other lines (S&P grey, account green, Dow, Nasdaq, the two sims - the crypto trend
+    # and M1 lines, #b48cff and #ff7ad9, are off the card since 21 Dec 2026)
     import re
     fwdc = dict(re.findall(r"name:'(Original model[^']*)', color:'(#[0-9a-f]{6})'", page))
     mc = dict(re.findall(r"color:'(#[0-9a-f]{6})', file:'(d3e1[a-z_]*)_shadow_curve\.json'", page))
     assert fwdc == {"Original model (D3+E1)": "#a3e635", "Original model with market filter": "#f43f5e"}, fwdc
     assert mc == {"#a3e635": "d3e1", "#f43f5e": "d3e1_mf"}, mc
     others = {"#93a4c0", "#29d086", "#ffc14d", "#4d9bff", "#b48cff", "#ff7ad9", "#e07b39", "#22d3ee", "#338ced"}
-    for k in ("color:'#93a4c0'", "color:'#29d086'", "color:'#ffc14d'", "color:'#4d9bff'", "color:'#b48cff'",
-              "color:'#ff7ad9'", "color:'#e07b39'", "color:'#22d3ee'", "color:'#338ced'"):
+    for k in ("color:'#93a4c0'", "color:'#29d086'", "color:'#ffc14d'", "color:'#4d9bff'",
+              "color:'#e07b39'", "color:'#22d3ee'", "color:'#338ced'"):
         assert k in page, k
     assert not (set(fwdc.values()) & others)
     # narrow phones: the header's four boxes wrap to two rows instead of a sideways swipe
@@ -1125,7 +1126,7 @@ def t6_wiring():
     # exactly "V19" is V19, from the bot's word and from the switch file alike
     assert "constw=fileNewer?f:b;returnw==='V19'?'V19':'D3E1';" in flat, "the mode is not exactly 'V19'"
     assert "if(f!==null)returnf==='V19'?'V19':'D3E1';" in flat, "the switch file's mode is not exactly 'V19'"
-    assert "BENCH_FWD.map(m=>m.key));" in flat and "['sim_crypto','sim_m1','sim_filter','sim_ks']" in page
+    assert "BENCH_FWD.map(m=>m.key));" in flat and "['sim_filter','sim_ks']" in page
     assert "{key:'fwd_d3e1',file:'d3e1_forward_log.json',curveFile:'d3e1_shadow_curve.json'" in flat
     assert "{key:'fwd_d3e1_mf',file:'d3e1_mf_forward_log.json',curveFile:'d3e1_mf_shadow_curve.json'" in flat
     assert page.count("const FORWARD_START=") == 1, "one forward start for the page"

@@ -16,8 +16,9 @@ arithmetic. What must stay true:
   * one skipped lot that gained HK$1,000 over a flat HK$200,000 account puts
     the filter line 0.5% below the account at the end (1,000 / 200,000), and
     the table says the account is ahead by 0.5%;
-  * it runs on the account's own days: the Bitcoin lines' complete_through
-    does not cut it; a day the file has no figure for (a missing breakdown)
+  * it runs on the account's own days: the file's complete_through (the
+    Bitcoin bars' last day; the Bitcoin lines were taken off the card on
+    21 Dec 2026) does not cut it; a day the file has no figure for (a missing breakdown)
     is stepped across exactly on levels - growth over the gap is
     (nl_end - c_end) / ((nl_start - c_start) + the money in or out over the
     gap) - with a gap on the chart that day; a figure that is not a number
@@ -87,7 +88,8 @@ vm.runInContext(String.raw`(async()=>{
   const gain=days.map((d,i)=>[d,250*i]);
   const G=benchCompute(flat,[],cl,0,g,[],{filter:{series:gain}});
   R.gain={you:G.you, f:G.sims.find(s=>s.key==='sim_filter')};
-  // 3. complete_through (Bitcoin) before the end: the Bitcoin line stops, the filter does not
+  // 3. the file's Bitcoin rows (trend, complete_through) are no longer read (21 Dec 2026):
+  //    no crypto line is drawn, and complete_through never cuts the filter line
   const tr=days.map((d,i)=>[d,Math.pow(1.10,i)]);
   const C=benchCompute(flat,[],cl,0,g,[],{complete_through:'2026-10-21',
     trend:{series:tr}, filter:{series:gain}});
@@ -179,7 +181,7 @@ def t2_its_own_days_and_it_stops_rather_than_guess(R):
         print("t2 node not on PATH - skipped")
         return
     ct = {s["key"]: s for s in R["ct"]}
-    assert ct["sim_crypto"]["last"] == 2 and ct["sim_crypto"]["cut"], ct
+    assert set(ct) == {"sim_filter"}, "a line drawn from the file's crypto trend rows: %r" % ct
     assert ct["sim_filter"]["last"] == 4 and not ct["sim_filter"]["cut"], \
         "the Bitcoin bars' complete_through cut the filter line"
     st = R["stop"]
@@ -289,10 +291,10 @@ def t4_the_wiring():
     """Text checks that run without node."""
     page = io.open(PAGE, encoding="utf-8").read()
     flat = page.replace(" ", "").replace("\n", "")
-    assert "['sim_crypto','sim_m1','sim_filter','sim_ks']" in page, \
-        "sim_filter is not a known line key"
+    assert "['sim_filter','sim_ks']" in page, \
+        "sim_filter is not a known line key (or a removed Sim line came back)"
     # sw (step 2, V19 trading): the day the bot switched to V19 ends this line there
-    assert "out.sims=benchSims(out.labels,ra,sims,lv,sw);" in flat, "the levels never reach the line"
+    assert "out.sims=benchSims(out.labels,sims,lv,sw);" in flat, "the levels never reach the line"
     assert "lv.nl.push(pts[i].nl);lv.fl.push(f);" in flat
     assert "letf=0;for(letm=j+1;m<=i;m++)f+=lv.fl[m];" in flat and \
         "constbase=(lv.nl[j]-c0)+f,now=lv.nl[i]-c1;" in flat, \

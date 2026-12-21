@@ -18,7 +18,8 @@ true:
     last digit - money in and out included; a blocked lot that gained
     HK$1,000 over a flat HK$200,000 account ends it 0.5% below;
   * a day the file has no figure for is stepped across on levels, as the
-    filter line does, and the Bitcoin lines' complete_through never cuts it;
+    filter line does, and the file's complete_through (the Bitcoin bars'
+    last day) never cuts it;
   * its row is a stored show/hide switch in its own colour, with the caveat
     and the status sentence under the Sim rows: "the account is 8.4% below
     its peak; it would block new buys until the 23:35 UTC run on 2 Dec", "it
@@ -176,8 +177,9 @@ def t2_the_filter_arithmetic_on_its_own_days(R):
     both = {s["key"]: s for s in R["both"]}
     # the same c gives the same line on both levels lines: one arithmetic
     assert both["sim_ks"]["data"] == both["sim_filter"]["data"], both
-    # complete_through (Bitcoin) cuts the trend line, never this one
-    assert both["sim_crypto"]["cut"] and both["sim_ks"]["last"] == 4 \
+    # the file's crypto trend rows draw no line (removed 21 Dec 2026), and complete_through
+    # (Bitcoin) never cuts this one
+    assert set(both) == {"sim_filter", "sim_ks"} and both["sim_ks"]["last"] == 4 \
         and not both["sim_ks"]["cut"], both
     m, n = R["stop"]["miss"], R["stop"]["nan"]
     assert m["last"] == 4 and not m["cut"] and m["data"][3] is None, m

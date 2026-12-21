@@ -125,16 +125,18 @@ def t5_history_rows_stay_readable():
 
 
 def t6_simulated_lines_never_feed_real_money():
-    """The card's two SIMULATED lines (2026-10-26, display only) are built
-    from the account's own step returns, the same time-weighted steps as its
-    line - flows already out, no earmark. They must never reach a figure that
-    is real money: the profit row, the live worst dip, the net-worth card.
+    """The card's SIMULATED lines (display only; since 21 Dec 2026 the market
+    filter and kill switch lines) are built from the account's own NetLiq
+    levels and the money in or out over each step - the same figures as its
+    line, no earmark. They must never reach a figure that is real money: the
+    profit row, the live worst dip, the net-worth card.
     """
     page = _src("docs", "index.html").replace(" ", "")
-    # the Sim step return is the account's own step, as the account line takes it
+    # the Sim lines work on the account's own levels and flows, step by step as the
+    # account line takes them
     assert "if(base>0)idx*=pts[i].nl/base;" in page
-    assert "ra.push(base>0?pts[i].nl/base-1:0);" in page, \
-        "the Sim lines no longer use the account's own time-weighted step"
+    assert "lv.nl.push(pts[i].nl);lv.fl.push(f);" in page, \
+        "the Sim lines no longer use the account's own NetLiq and flows"
     # the money rows read the account alone
     assert "constprof=acct?acct.profit:r.profit,myDD=acct?acct.dd:r.youDD;" in page, \
         "the profit or worst-dip row reads something other than the account"
@@ -142,7 +144,7 @@ def t6_simulated_lines_never_feed_real_money():
     body = page[i:page.index("\n}\n", i)]
     for bad in ("profit", "flows", "exc", "BOT", "netliq"):
         assert bad not in body, "benchSims touches %r - a Sim line must not reach real money" % bad
-    print("t6 the Sim lines take the account's own steps and never reach profit or worst dip OK")
+    print("t6 the Sim lines take the account's own levels and flows and never reach profit or worst dip OK")
 
 
 if __name__ == "__main__":
