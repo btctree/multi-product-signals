@@ -80,6 +80,8 @@ date gives a `WARNING stale` line, never a failure.
 - The commit job (main only, the write token, nothing installed) checks each file against the copy at git HEAD, commits
   only these three files with `[skip ci]`, and retries a push race 3 times from the newest main. A refused line fails the
   run loudly but never holds back the other lines.
+- Its data commits carry GitHub's skip-ci marker on purpose, so they start no other job. A release commit must not
+  contain that marker anywhere in its message, or none of its push jobs (this one, the hourly build) start.
 
 ## A caveat for the reader
 
