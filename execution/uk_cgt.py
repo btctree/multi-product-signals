@@ -19,13 +19,27 @@ Rows with source=="estimate" or missing gbp_rate taint everything they touch:
 those disposals are excluded from headline totals (basis_quality ESTIMATED).
 """
 import json
+import re
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+try:
+    import uk_funds
+except ImportError:                       # imported from outside execution/
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import uk_funds
 
 REPO = Path(__file__).resolve().parent.parent
 LEDGER = REPO / "data" / "fills_ledger.jsonl"
 DIV_LEDGER = REPO / "data" / "dividends_ledger.jsonl"
 REPORT = REPO / "data" / "tax_report.json"
+# Excess reportable income of reporting funds, typed in from the funds' UK reports
+ERI_FILE = Path(__file__).resolve().parent / "uk_fund_eri.json"
+# the repo's share lists: a traded symbol in neither these nor the fund table is
+# flagged (check_symbols) - live fills carry no name, so an ETF missing from
+# uk_funds.py would otherwise be taxed as a share without a word
+KNOWN_FILES = (("universe.json", "tickers"), ("company_names.json", None))
 PROVISIONAL_DAYS = 31
 # Dividend income is Income Tax, not CGT: £500 allowance; above it, 2026/27
 # rates are 10.75% basic / 35.75% higher / 39.35% additional (ordinary+upper
@@ -86,6 +100,19 @@ def _load_dividends():
     return list(rows.values())
 
 
+def _div_fund(r):
+    """(the symbol a cash row is grouped under, its fund entry or None). A fund's
+    rows group under its table symbol, so SQQQ.OLD's late adjustments meet SQQQ's
+    payments; every other row keeps its own symbol, exactly as before."""
+    f = uk_funds.lookup(r.get("symbol"), r.get("ccy"),
+                        isin=uk_funds.isin_from_text(r.get("description")))
+    if f and not f.get("unknown"):
+        return f["symbols"][0][0], f
+    if f:                       # an ETF not in the table (uk_funds.OTHER_ETFS)
+        return r.get("symbol"), f
+    return r.get("symbol"), None
+
+
 def dividends_section(div_rows, today=None):
     """Cash-transaction rows -> per-payment records + per-tax-year totals.
 
@@ -97,7 +124,11 @@ def dividends_section(div_rows, today=None):
     within WHT_MATCH_DAYS, not exact-date; reversals (negative dividends) stay
     visible and net off the year; orphaned withholding still counts; PIL rows
     keep their type (substitute payments are NOT treaty dividends); undated
-    rows are counted, never silently dropped."""
+    rows are counted, never silently dropped.
+    A fund (an ETF) that holds more than 60% in interest-bearing investments pays
+    INTEREST for UK tax, not a dividend (ITTOIA 2005 s378A): such payments are
+    marked income_type "interest" and totalled apart (interest_*), outside the
+    dividend allowance; uk_funds.py records which funds."""
     undated = 0
     groups = {}                       # (symbol, date) -> dividend/pil bucket
     whts = []
@@ -110,11 +141,12 @@ def dividends_section(div_rows, today=None):
             continue
         if r.get("type") not in ("dividend", "pil"):
             continue
-        key = (r.get("symbol"), r["date"])
-        p = groups.setdefault(key, {"symbol": r.get("symbol"), "date": r["date"],
+        sym, fund = _div_fund(r)
+        key = (sym, r["date"])
+        p = groups.setdefault(key, {"symbol": sym, "date": r["date"],
                                     "ccy": r.get("ccy"), "gross": 0.0, "wht": 0.0,
                                     "rate": None, "est": False, "types": set(),
-                                    "desc": ""})
+                                    "desc": "", "fund": fund})
         p["gross"] += r.get("amount") or 0
         p["types"].add(r.get("type"))
         p["desc"] = p["desc"] or r.get("description", "")
@@ -126,18 +158,19 @@ def dividends_section(div_rows, today=None):
     # attach each withholding row to the nearest same-symbol payment
     for w in whts:
         wd = date.fromisoformat(w["date"])
+        wsym, wfund = _div_fund(w)
         cands = [(abs((date.fromisoformat(p["date"]) - wd).days), p)
-                 for (s, _), p in groups.items() if s == w.get("symbol")]
+                 for (s, _), p in groups.items() if s == wsym]
         cands = [(gap, p) for gap, p in cands if gap <= WHT_MATCH_DAYS]
         if cands:
             p = min(cands, key=lambda c: c[0])[1]
         else:                          # orphan true-up: keep it visible
-            p = groups.setdefault((w.get("symbol"), w["date"]),
-                                  {"symbol": w.get("symbol"), "date": w["date"],
+            p = groups.setdefault((wsym, w["date"]),
+                                  {"symbol": wsym, "date": w["date"],
                                    "ccy": w.get("ccy"), "gross": 0.0, "wht": 0.0,
                                    "rate": None, "est": False,
                                    "types": {"wht_adjustment"},
-                                   "desc": w.get("description", "")})
+                                   "desc": w.get("description", ""), "fund": wfund})
         p["wht"] += -(w.get("amount") or 0)      # IB books WHT negative
         if not w.get("gbp_rate"):
             p["est"] = True
@@ -169,9 +202,35 @@ def dividends_section(div_rows, today=None):
             "wht_pct": round(100 * p["wht"] / p["gross"], 1) if p["gross"] else 0,
             "estimated": est, "description": p["desc"],
         })
+        f = p.get("fund")
+        interest = bool(f) and f.get("payout") == "interest"
+        if f:
+            payments[-1]["fund_isin"] = f["isin"]
+            payments[-1]["income_type"] = "interest" if interest else "dividend"
+            if f.get("unknown"):
+                payments[-1]["income_note"] = ("a fund not in the fund table (uk_funds.py): "
+                                               "interest if it held over 60% in interest-bearing "
+                                               "assets - add it to the table")
+            elif f.get("payout") == "unclear":
+                payments[-1]["income_note"] = ("check with the fund's holdings: interest if it "
+                                               "held over 60% in interest-bearing assets")
         y = years.setdefault(ty, {"payments": 0, "gross_gbp": 0.0, "wht_gbp": 0.0,
                                   "net_gbp": 0.0, "excluded_estimated": 0,
                                   "has_pil": False})
+        if interest:
+            # savings income, not a dividend: outside the dividend figures and allowance
+            for k in ("interest_payments", "interest_excluded_estimated"):
+                y.setdefault(k, 0)
+            for k in ("interest_gross_gbp", "interest_wht_gbp", "interest_net_gbp"):
+                y.setdefault(k, 0.0)
+            y["interest_payments"] += 1
+            if est:
+                y["interest_excluded_estimated"] += 1
+            else:
+                y["interest_gross_gbp"] += gross_gbp
+                y["interest_wht_gbp"] += wht_gbp or 0
+                y["interest_net_gbp"] += gross_gbp - (wht_gbp or 0)
+            continue
         y["payments"] += 1
         y["has_pil"] = y["has_pil"] or ptype in ("pil", "mixed")
         if est:
@@ -181,8 +240,10 @@ def dividends_section(div_rows, today=None):
             y["wht_gbp"] += wht_gbp or 0
             y["net_gbp"] += gross_gbp - (wht_gbp or 0)
     for y in years.values():
-        for k in ("gross_gbp", "wht_gbp", "net_gbp"):
-            y[k] = round(y[k], 2)
+        for k in ("gross_gbp", "wht_gbp", "net_gbp", "interest_gross_gbp",
+                  "interest_wht_gbp", "interest_net_gbp"):
+            if k in y:
+                y[k] = round(y[k], 2)
         y["allowance_gbp"] = DIVIDEND_ALLOWANCE_GBP
         y["above_allowance_gbp"] = round(
             max(0.0, y["gross_gbp"] - DIVIDEND_ALLOWANCE_GBP), 2)
@@ -339,6 +400,12 @@ def _merge_same_day(disps):
         m["proceeds_estimated"] = m["proceeds_estimated"] or d["proceeds_estimated"]
         m["proceeds_unvalued"] = m["proceeds_unvalued"] or d["proceeds_unvalued"]
         m["cost_unknown"] = m["cost_unknown"] or d["cost_unknown"]
+        for k_ in ("_mixed", "_fund"):
+            if d.get(k_) and not m.get(k_):
+                m[k_] = d[k_]
+        pend = sorted(set(m.get("_eri_pending") or []) | set(d.get("_eri_pending") or []))
+        if pend:
+            m["_eri_pending"] = pend
         if d.get("gbp_rate") != m.get("gbp_rate"):
             m["_rate_mixed"] = True
     out = []
@@ -360,10 +427,233 @@ def _merge_same_day(disps):
     return out
 
 
-def compute(rows=None, today=None, div_rows=None):
+def _bare(sym):
+    """A ticker as the ledger and the fund table write it: no exchange suffix."""
+    return uk_funds.norm_symbol(re.sub(r"\.(T|HK|DE|PA|AS|MC|MI|SW|L|CO|ST|HE|OL|BR|LS|VI)$", "",
+                                       str(sym or "").upper()))
+
+
+def _known_symbols():
+    out = set()
+    for name, key in KNOWN_FILES:
+        try:
+            x = json.loads((REPO / "data" / name).read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for t in ((x.get(key) if key else x) or []):
+            out.add(_bare(t))
+    return out
+
+
+def _num(x):
+    """A hand-typed number from uk_fund_eri.json, or None when it is not one."""
+    if x is None or isinstance(x, bool):
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and v >= 0 else None
+
+
+def _load_eri(warnings=None):
+    if not ERI_FILE.exists():
+        return []
+    try:
+        return json.loads(ERI_FILE.read_text(encoding="utf-8-sig")).get("entries") or []
+    except Exception as e:
+        if warnings is not None:
+            warnings.append("uk_fund_eri.json could not be read (%s): every excess reportable "
+                            "income entry is treated as not entered" % str(e)[:120])
+        return []
+
+
+def _fund_of(sym, rs, warnings):
+    """The fund entry (uk_funds) for one holding's fills, or None for a share."""
+    ccys = [_ccy_known(r) for r in rs if _ccy_known(r)]
+    ccy = max(set(ccys), key=ccys.count) if ccys else ""
+    name = next((r.get("name") for r in rs if r.get("name")), None)
+    f = uk_funds.lookup(sym, ccy, name=name)
+    if f and f.get("con_ids"):
+        odd = sorted({_cid(r) for r in rs if _cid(r) and _cid(r) not in f["con_ids"]})
+        if odd:
+            warnings.append("%s: IB contract id %s is not the one in uk_funds.py for %s - "
+                            "check it is the same fund" % (sym, ", ".join(map(str, odd)), f["isin"]))
+    return f
+
+
+# What a fund disposal's gain is for UK tax (see uk_funds.py for the law).
+NOTE_LOSS = ("a loss on a non-reporting fund is nil as income (reg 42) and stays an allowable "
+             "capital loss; it cannot reduce offshore income gains")
+NOTE_UNKNOWN = ("not in the fund table (uk_funds.py): treated as a non-reporting fund, the "
+                "law's default - check HMRC's reporting-fund list")
+NOTE_TRANSPARENT = ("treated as an offshore income gain to be safe: this trust holds only "
+                    "bullion or coins, and if HMRC accepts it as a transparent fund no offshore "
+                    "income gain arises and the gain is a capital gain (reg 29) - check with "
+                    "your accountant")
+NOTE_CEASED = ("the fund stopped being a reporting fund after %s: the whole gain on a later sale of "
+               "units held then is an offshore income gain%s; if a reg 100 election is "
+               "made in the return for the tax year containing that date, a sale and buy-back are "
+               "deemed on that date, so the gain up to it is a capital gain (taxed in that year) and "
+               "only the gain after it an offshore income gain; how those units are matched is not "
+               "settled - check with your accountant")
+
+
+def _net_words(g):
+    """A sale's net result in words: never '£-0.00'."""
+    if abs(g) < 0.005:
+        return "a net result of nil"
+    return ("a net gain of £%.2f" if g > 0 else "a net loss of £%.2f") % abs(g)
+
+
+def _whole_reading(g):
+    if abs(g) < 0.005:
+        return ("on another reading the sale is taken as a whole: a net result of nil, so no "
+                "offshore income gain")
+    if g > 0:
+        return ("on another reading the sale is taken as a whole: its net gain of £%.2f is the "
+                "offshore income gain" % g)
+    return ("on another reading the sale is taken as a whole: a net loss of £%.2f, so no offshore "
+            "income gain (reg 42) and a capital loss of £%.2f" % (-g, -g))
+
+
+def _slice_parts(d):
+    """Each matched lot's own gain (proceeds shared by quantity), or None if a cost is unknown."""
+    net = (d["proceeds_gbp"] or 0) - (d["sell_fee_gbp"] or 0)
+    tot = sum(_uq(sl) for sl in d["slices"])
+    if any(sl.get("cost_gbp") is None for sl in d["slices"]) or not tot:
+        return None
+    return [net * _uq(sl) / tot - sl["cost_gbp"] for sl in d["slices"]]
+
+
+def _uq(sl):
+    """A slice's unrounded quantity (the report rounds "qty" to 2 dp)."""
+    return sl.get("_q", sl["qty"])
+
+
+NOTE_MIXED = ("this holding also had units bought before the fund became a reporting fund; "
+              "how a sale is matched against such a mixed holding is not settled - check with "
+              "your accountant")
+
+
+def _note_early(f, bought, day):
+    """reg 17(3): units bought while the fund was not yet a reporting fund."""
+    start = uk_funds.reporting_start(f, day)
+    eve = date.fromordinal(start.toordinal() - 1).isoformat() if start else "the day before"
+    return ("units bought %s, before the fund became a reporting fund on %s: their gain is an "
+            "offshore income gain (reg 17(3)) unless they stood at a loss on %s - then no "
+            "election was possible and it is a capital gain (reg 17(3)(d), reg 48(5)) - or a "
+            "deemed-disposal election (reg 48) was made; check with your accountant"
+            % (bought, start.isoformat() if start else "its listing date", eve))
+
+
+def _fund_treatment(d):
+    """Mark one (merged) fund disposal: CGT or offshore income gain."""
+    f = d.pop("_fund")
+    mixed = d.pop("_mixed", False)
+    pending = d.pop("_eri_pending", None)
+    ref = None if f.get("unknown") else uk_funds.reporting_on(f, d["date"])
+    d["fund"] = {"isin": f.get("isin"), "name": f.get("name"),
+                 "hmrc": ("reporting" if ref else
+                          "not_in_table" if f.get("unknown") else "non_reporting"),
+                 "list_date": uk_funds.LIST_DATE}
+    notes = []
+    early = []
+    if ref:
+        d["fund"]["hmrc_ref"] = ref
+        # reg 17(3) Condition B: units bought while the fund was not yet a reporting
+        # fund - their part of the sale only (units bought later are reporting-fund
+        # units: capital gain or loss)
+        for sl in d["slices"]:
+            x = sl.get("acq_since") or sl.get("acq_date")
+            if str(x)[:1].isdigit() and not uk_funds.reporting_throughout(f, x, d["date"]):
+                early.append(sl)
+    oig_type = (not ref) or bool(early)
+    g = d["gain_gbp"]
+    if g is None or d.get("cost_unknown"):
+        d["tax_treatment"], cg, og = "unknown", None, None
+        if f.get("unknown"):
+            notes.append(NOTE_UNKNOWN)
+    elif not ref:
+        if f.get("unknown"):
+            notes.append(NOTE_UNKNOWN)
+        if g > 0:
+            d["tax_treatment"], cg, og = "offshore_income_gain", 0.0, g
+        else:
+            d["tax_treatment"], cg, og = "capital_loss", g, 0.0
+            notes.append(NOTE_LOSS)
+        parts = _slice_parts(d)
+        if parts and any(p > 0.005 for p in parts) and any(p < -0.005 for p in parts):
+            up = round(sum(p for p in parts if p > 0), 2)
+            down = round(-sum(p for p in parts if p < 0), 2)
+            notes.append("the lots sold were at a gain and at a loss: here the sale is taken as a whole "
+                         "(%s); on another reading each lot is a separate disposal: an offshore income "
+                         "gain of £%.2f on the lots at a gain and a capital loss of £%.2f on those at a "
+                         "loss - check with your accountant" %
+                         (_net_words(g) + (", the offshore income gain" if g >= 0.005 else
+                                           ", no offshore income gain" if abs(g) < 0.005 else
+                                           ", a capital loss"), up, down))
+            d["oig_other_reading_gbp"] = up
+    elif early:
+        # each lot bought before the listing taken on its own: a lot's gain is the offshore
+        # income gain, a lot's loss is nil as income (reg 42) and stays a capital loss
+        net = (d["proceeds_gbp"] or 0) - (d["sell_fee_gbp"] or 0)
+        tot = sum(_uq(sl) for sl in d["slices"]) or 1.0
+        ids = set(id(sl) for sl in early)
+        eparts = [net * _uq(sl) / tot - (sl["cost_gbp"] or 0) for sl in early]
+        later = any(id(sl) not in ids for sl in d["slices"])
+        signs = any(p > 0.005 for p in eparts) and any(p < -0.005 for p in eparts)
+        og = round(sum(p for p in eparts if p > 0), 2)
+        if not later and not signs:
+            og = round(max(0.0, g), 2)      # one kind of lot only: the whole gain, no penny left over
+        cg = round(g - og, 2)
+        d["tax_treatment"] = ("offshore_income_gain" if og > 0 else
+                              "capital_gain" if cg >= 0 else "capital_loss")
+        notes.append(_note_early(f, min(sl.get("acq_since") or sl.get("acq_date") for sl in early),
+                                 d["date"]))
+        if og > 0:
+            d["oig_conditional"] = True
+        if later or signs:
+            notes.append("here each lot is taken on its own: only the part of the sale matched with a "
+                         "lot bought before the listing can be an offshore income gain (a lot at a loss "
+                         "gives none), the rest is a capital gain or loss; " + _whole_reading(g))
+            if later:
+                notes.append(NOTE_MIXED)
+            if abs(max(g, 0.0) - og) >= 0.005:
+                d["oig_other_reading_gbp"] = round(max(g, 0.0), 2)
+    else:
+        d["tax_treatment"], cg, og = ("capital_gain" if g >= 0 else "capital_loss"), g, None
+        if mixed:
+            notes.append(NOTE_MIXED)
+    if not ref and f.get("transparent"):
+        notes.append(NOTE_TRANSPARENT)
+    gone = None if ref else uk_funds.ceased_before(f, d["date"])
+    if gone and any(str(sl.get("acq_since") or sl.get("acq_date"))[:10] <= gone.isoformat()
+                    for sl in d["slices"]):
+        notes.append(NOTE_CEASED % (gone.isoformat(), " (the figure here)"
+                                    if d["tax_treatment"] == "offshore_income_gain" else ""))
+    if pending:
+        d["eri_pending"] = pending
+        notes.append("its cost leaves out the excess reportable income for the period ended %s, "
+                     "not entered yet (uk_fund_eri.json): the gain will be lower once it is "
+                     "(reg 99)" % ", ".join(pending))
+    d["cgt_gain_gbp"] = round(cg, 2) if cg is not None else None
+    if oig_type:
+        d["oig_gbp"] = round(og, 2) if og is not None else None
+    if notes:
+        d["fund_note"] = "; ".join(notes)
+    for sl in d["slices"]:
+        sl.pop("_q", None)
+
+
+def compute(rows=None, today=None, div_rows=None, eri=None):
     """Pure computation: ledger rows -> report dict."""
     rows = _load_ledger() if rows is None else rows
     div_rows = _load_dividends() if div_rows is None else div_rows
+    load_warnings = []
+    eri = _load_eri(load_warnings) if eri is None else eri
+    eri_map = {(e.get("isin"), e.get("period_end")): e for e in eri if isinstance(e, dict)}
+    eri_items = []
     today = today or date.today()
     stocks = [r for r in rows if r.get("sec_type") != "CASH"]
     fx = [r for r in rows if r.get("sec_type") == "CASH"]
@@ -371,7 +661,8 @@ def compute(rows=None, today=None, div_rows=None):
     # Matched per SECURITY (security_keys), not per IB symbol: a symbol two
     # securities share is two holdings. Sorted by symbol first, so a ledger with
     # no such clash is processed in exactly the order it always was.
-    warnings = []
+    warnings = list(load_warnings)
+    known, check_syms = _known_symbols(), set()
     keys = security_keys(stocks, warnings)
     by_sec = {}
     for r in stocks:
@@ -395,6 +686,15 @@ def compute(rows=None, today=None, div_rows=None):
                        key=lambda r: (r["date"], r.get("ts", "")))
         matches = {id(d): [] for d in disps}
 
+        # A fund (uk_funds.py). Its units are pooled like shares only while it is
+        # an HMRC reporting fund for the whole holding; a non-reporting fund's
+        # units are "relevant securities" (TCGA s106A(10)(c)): no s104 pool,
+        # matched last in, first out after the 30-day rule (s104(3),
+        # s106A(5)-(6); HMRC CG51565). Decided per holding in step 3.
+        fund = _fund_of(sym, rs, warnings)
+        if not fund and known and _bare(sym) not in known:
+            check_syms.add("%s %s" % (sym, _ccy_known(rs[0]) or "?"))
+
         def take(d, a, rule):
             q = min(d["remaining"], a["remaining"])
             if q <= 0:
@@ -403,11 +703,16 @@ def compute(rows=None, today=None, div_rows=None):
             a["remaining"] -= q
             rate = a.get("gbp_rate") or 0
             fee = _fee_gbp(a)
-            cost = (q * a["price"] * rate + (fee or 0) * q / a["qty"]) if rate > 0 else None
+            # uplift_pu: excess reportable income added to the cost (reg 99), per unit
+            # (the uplift added on its own: a share's cost is exactly what it always was)
+            cost = ((q * a["price"] * rate + q * a.get("uplift_pu", 0.0) + (fee or 0) * q / a["qty"])
+                    if rate > 0 else None)
             est = a.get("source") == "estimate" or cost is None
             matches[id(d)].append({"rule": rule, "qty": q, "acq_date": a["date"],
                                    "cost_gbp": cost, "estimated": est, "cost_unknown": cost is None,
                                    "acq_price": a["price"], "acq_rate": rate or None})
+            if fund:        # the unrounded quantity, for the lot split (dropped before output)
+                matches[id(d)][-1]["_q"] = q
 
         # 1) same-day for EVERY disposal, then 2) 30-day after (earliest first).
         # Two passes, not one. s106A(9) makes the 30-day rule "subject to" the
@@ -428,13 +733,87 @@ def compute(rows=None, today=None, div_rows=None):
                 if dd < ad <= dd + timedelta(days=30):
                     take(d, a, "30_day")
 
-        # 3) chronological S104 pool over remaining quantities
-        events = ([("A", date.fromisoformat(a["date"]), a) for a in acqs] +
-                  [("D", date.fromisoformat(d["date"]), d) for d in disps])
-        events.sort(key=lambda e: (e[1], 0 if e[0] == "A" else 1))
+        # 3) what the same-day and 30-day rules left: a share's units join the s104
+        # pool; a NON-reporting fund's are matched with the latest earlier purchase
+        # first, no pool. Decided per HOLDING - from when units are held until none
+        # are - so a round trip closed long ago does not decide how a later holding
+        # is taxed (review 21 Dec 2026).
+        # (a fund drops a floating-point leftover; a share keeps exactly its old matching)
+        thr = 1e-9 if fund else 0.0
+        steps = ([("A", date.fromisoformat(a["date"]), a) for a in acqs if a["remaining"] > thr] +
+                 [("D", date.fromisoformat(d["date"]), d) for d in disps if d["remaining"] > thr])
+        steps.sort(key=lambda e: (e[1], 0 if e[0] == "A" else 2))
+        # pass 1, quantities only (the same whichever way units are matched): the
+        # holdings, and the units held at each reporting-period end - counted after
+        # the 30-day rule, so a sale before a period end matched with a purchase
+        # after it leaves those units held at the period end (reg 94(3A))
+        pes = []
+        if fund and not fund.get("unknown") and fund.get("reporting"):
+            pes = [pe for pe in uk_funds.period_ends(fund, date.fromisoformat(min(r["date"] for r in rs)),
+                                                     today)
+                   if uk_funds.reporting_on(fund, pe)]
+        holds, hold_of, held_at = [], {}, {}
+        held, k = 0.0, 0
+        for kind, dt_, r in steps:
+            while k < len(pes) and pes[k] < dt_:
+                held_at[pes[k]] = (held, len(holds) - 1 if held > 1e-9 else None)
+                k += 1
+            if kind == "A":
+                if held < 1e-9:
+                    holds.append([dt_, None])
+                held += r["remaining"]
+                hold_of[id(r)] = len(holds) - 1
+            elif held > 1e-9:
+                hold_of[id(r)] = len(holds) - 1
+                held -= min(r["remaining"], held)
+                if held < 1e-9:
+                    held = 0.0
+                    holds[-1][1] = dt_
+        while k < len(pes):
+            held_at[pes[k]] = (held, len(holds) - 1 if held > 1e-9 else None)
+            k += 1
+        # A holding begun while the fund was not a reporting fund is matched as
+        # relevant securities (units bought before a listing taint it: reg 17(3));
+        # one begun while it was reporting stays pooled, even if the fund later stops
+        # reporting - so a sale already made is never re-matched (that later case is
+        # marked for the accountant: reg 100)
+        rel = [bool(fund) and bool(fund.get("unknown") or not uk_funds.reporting_on(fund, h[0]))
+               for h in holds]
+        eri_events, eri_pending = (_eri_for(sym, fund, rs, held_at, eri_map, today, eri_items, warnings)
+                                   if pes else ([], []))
+        # pass 2: match; an excess-income cost uplift counts before a sale on the
+        # same day (reg 99(5))
+        events = sorted(steps + eri_events, key=lambda e: (e[1], {"A": 0, "E": 1, "D": 2}[e[0]]))
         pool_qty, pool_cost, pool_est, pool_unknown = 0.0, 0.0, False, False
+        pool_since = None
+        lots = []                   # a non-reporting holding's purchases
         for kind, dt_, r in events:
+            if kind == "E":
+                if r["hold"] is not None and rel[r["hold"]]:
+                    for a in lots:              # the units held at the period end
+                        if a["remaining"] > 1e-9 and a["date"] <= r["pe"]:
+                            a["uplift_pu"] = a.get("uplift_pu", 0.0) + r["cost_gbp"] / r["units"]
+                elif pool_qty > 1e-9:
+                    pool_cost += r["cost_gbp"]
+                continue
+            h = hold_of.get(id(r))
+            if kind == "A" and rel[h]:
+                lots.append(r)
+                continue
+            if kind == "D" and h is not None and rel[h]:
+                for a in sorted((a for a in lots if a["remaining"] > 1e-9),
+                                key=lambda a: (a["date"], a.get("ts", "")), reverse=True):
+                    take(r, a, "lifo")
+                if r["remaining"] > thr:
+                    matches[id(r)].append({"rule": "unmatched", "qty": r["remaining"],
+                                           "acq_date": "unknown", "cost_gbp": None,
+                                           "cost_unknown": True, "estimated": True,
+                                           "acq_price": None, "acq_rate": None})
+                    r["remaining"] = 0
+                continue
             if kind == "A" and r["remaining"] > 0:
+                if pool_qty < 1e-9:
+                    pool_since = r["date"]
                 rate = r.get("gbp_rate") or 0
                 fee = _fee_gbp(r)
                 if rate > 0 and fee is not None:
@@ -457,6 +836,10 @@ def compute(rows=None, today=None, div_rows=None):
                                            "cost_gbp": q * avg,
                                            "estimated": pool_est, "cost_unknown": pool_unknown,
                                            "acq_price": None, "acq_rate": None})
+                    if fund:
+                        matches[id(r)][-1]["_q"] = q
+                    if fund:                    # when the pooled units were first held
+                        matches[id(r)][-1]["acq_since"] = pool_since
                     pool_qty -= q
                     pool_cost -= q * avg
                     if pool_qty < 1e-9:
@@ -465,8 +848,9 @@ def compute(rows=None, today=None, div_rows=None):
                         # marks every future sale of the symbol, and fully valued gains fall
                         # out of the SA108 test. (pool_est never reset either - pre-existing.)
                         pool_qty, pool_cost, pool_est, pool_unknown = 0.0, 0.0, False, False
+                        pool_since = None
                     r["remaining"] -= q
-                if r["remaining"] > 0:          # nothing left to match against
+                if r["remaining"] > thr:        # nothing left to match against
                     matches[id(r)].append({"rule": "unmatched", "qty": r["remaining"],
                                            "acq_date": "unknown", "cost_gbp": None, "cost_unknown": True,
                                            "estimated": True,
@@ -498,7 +882,7 @@ def compute(rows=None, today=None, div_rows=None):
                 "cost_gbp": round(cost, 2),
                 "gain_gbp": round(gain, 2) if gain is not None else None,
                 "rules": sorted({s["rule"] for s in slices}),
-                "slices": [{k: (round(v, 2) if isinstance(v, float) else v)
+                "slices": [{k: (round(v, 2) if isinstance(v, float) and k != "_q" else v)
                             for k, v in s.items()} for s in slices],
                 "basis_quality": "ESTIMATED" if est else "captured",
                 # Distinct from basis_quality: most estimated disposals are real sales
@@ -519,15 +903,65 @@ def compute(rows=None, today=None, div_rows=None):
             })
             if label:
                 disposals_out[-1]["security"] = label
+            if fund:
+                disposals_out[-1]["_fund"] = fund
+                h = hold_of.get(id(d))
+                if h is not None and rel[h] and uk_funds.reporting_on(fund, dd):
+                    disposals_out[-1]["_mixed"] = True
+                pend = [pe for pe, ph in eri_pending if ph is not None and ph == h and d["date"] > pe
+                        and (not rel[h] or any(sl["rule"] == "lifo" and sl["acq_date"] <= pe
+                                               for sl in matches[id(d)]))]
+                if pend:
+                    disposals_out[-1]["_eri_pending"] = pend
 
-        if pool_qty > 0.0001:
-            open_out.append({"symbol": sym, "qty": round(pool_qty, 4),
-                             "cost_gbp": round(pool_cost, 2),
-                             "estimated": pool_est})
+        left = [a for a in lots if a["remaining"] > 1e-9]
+        open_qty, open_cost, open_est = pool_qty, pool_cost, pool_est
+        for a in left:
+            rate, fee = a.get("gbp_rate") or 0, _fee_gbp(a)
+            if rate > 0 and fee is not None:
+                open_cost += (a["remaining"] * a["price"] * rate + a["remaining"] * a.get("uplift_pu", 0.0) +
+                              fee * a["remaining"] / a["qty"])
+            else:
+                open_est = True
+            open_est = open_est or a.get("source") == "estimate"
+            open_qty += a["remaining"]
+        if open_qty > 0.0001:
+            open_out.append({"symbol": sym, "qty": round(open_qty, 4),
+                             "cost_gbp": round(open_cost, 2),
+                             "estimated": open_est})
             if label:
                 open_out[-1]["security"] = label
+            if fund:
+                st = (None if fund.get("unknown")
+                      else uk_funds.reporting_on(fund, today))
+                open_out[-1]["fund"] = {"isin": fund.get("isin"), "name": fund.get("name"),
+                                        "hmrc": ("reporting" if st else "not_in_table"
+                                                 if fund.get("unknown") else "non_reporting"),
+                                        "list_date": uk_funds.LIST_DATE}
+                open_out[-1]["held_since"] = min([x for x in [pool_since] + [a["date"] for a in left]
+                                                  if x], default=None)
+                notes = []
+                early = sorted(a["date"] for a in left
+                               if not uk_funds.reporting_throughout(fund, a["date"], today))
+                if st and early:
+                    notes.append(_note_early(fund, early[0], today))
+                elif st and holds and rel[-1]:
+                    notes.append(NOTE_MIXED)
+                if not st and fund.get("unknown"):
+                    notes.append(NOTE_UNKNOWN)
+                if not st and fund.get("transparent"):
+                    notes.append(NOTE_TRANSPARENT)
+                gone = None if (st or fund.get("unknown")) else uk_funds.ceased_before(fund, today)
+                hs = open_out[-1]["held_since"]
+                if gone and hs and str(hs)[:10] <= gone.isoformat():
+                    notes.append(NOTE_CEASED % (gone.isoformat(), ""))
+                if notes:
+                    open_out[-1]["fund_note"] = "; ".join(notes)
 
     disposals_out = _merge_same_day(disposals_out)
+    for d in disposals_out:
+        if "_fund" in d:
+            _fund_treatment(d)
 
     # ---- per-tax-year summaries ----
     # Two sets of totals. The original fields stay captured-basis only,
@@ -539,6 +973,10 @@ def compute(rows=None, today=None, div_rows=None):
     # £1,048 - the seed-basis disposals carry the year's largest losses.
     years = {}
     for d in disposals_out:
+        # A fund disposal's CGT figure: an offshore income gain is income, so its
+        # CGT gain is nil (reg 45 takes it off the proceeds); its loss stays a
+        # capital loss. A share's is its gain, as before.
+        cg = d["cgt_gain_gbp"] if "tax_treatment" in d else d["gain_gbp"]
         y = years.setdefault(d["tax_year"], {"disposals": 0, "proceeds_gbp": 0.0,
                                              "gains_gbp": 0.0, "losses_gbp": 0.0,
                                              "excluded_estimated": 0,
@@ -567,30 +1005,58 @@ def compute(rows=None, today=None, div_rows=None):
         # the page must never derive these by subtraction: an unvalued or
         # unknown-cost sale is in NO gains figure, and saying so needs the
         # exact set that IS in them
-        if d["gain_gbp"] is not None and not d.get("cost_unknown"):
+        if cg is not None and not d.get("cost_unknown"):
             y["in_gains"] += 1
             if d["basis_quality"] == "ESTIMATED":
                 y["est_in_gains"] += 1
-                y["est_in_gains_net_gbp"] += d["gain_gbp"]
-            if d["gain_gbp"] >= 0:
-                y["all_gains_gbp"] += d["gain_gbp"]
+                y["est_in_gains_net_gbp"] += cg
+            if cg >= 0:
+                y["all_gains_gbp"] += cg
             else:
-                y["all_losses_gbp"] += -d["gain_gbp"]
-        if d["basis_quality"] == "captured" and d["gain_gbp"] is not None:
+                y["all_losses_gbp"] += -cg
+        if d["basis_quality"] == "captured" and cg is not None:
             y["proceeds_gbp"] += d["proceeds_gbp"]
-            if d["gain_gbp"] >= 0:
-                y["gains_gbp"] += d["gain_gbp"]
+            if cg >= 0:
+                y["gains_gbp"] += cg
             else:
-                y["losses_gbp"] += -d["gain_gbp"]
+                y["losses_gbp"] += -cg
         else:
             y["excluded_estimated"] += 1
-            if d["gain_gbp"] is not None:
-                y["excluded_est_net_gbp"] += d["gain_gbp"]
+            if cg is not None:
+                y["excluded_est_net_gbp"] += cg
+        if "tax_treatment" in d:
+            # Offshore income gains: income tax, not CGT (SA106, not SA108).
+            # Fields only in a year with a fund disposal: other years keep their shape.
+            for k in ("fund_disposals", "oig_disposals", "oig_estimated", "oig_unvalued",
+                      "oig_conditional", "eri_pending", "oig_other_reading"):
+                y.setdefault(k, 0)
+            for k in ("oig_gbp", "all_oig_gbp", "oig_other_reading_gbp", "oig_other_reading_this_gbp"):
+                y.setdefault(k, 0.0)
+            y["fund_disposals"] += 1
+            if d.get("oig_other_reading_gbp") is not None:
+                # a sale that can be read two ways (see its note): both figures
+                y["oig_other_reading"] += 1
+                y["oig_other_reading_gbp"] += d["oig_other_reading_gbp"]
+                y["oig_other_reading_this_gbp"] += d.get("oig_gbp") or 0.0
+            if d.get("oig_conditional"):
+                y["oig_conditional"] += 1
+            if d.get("eri_pending"):
+                y["eri_pending"] += 1
+            if d["tax_treatment"] == "offshore_income_gain":
+                y["oig_disposals"] += 1
+                y["all_oig_gbp"] += d["oig_gbp"]
+                if d["basis_quality"] == "captured":
+                    y["oig_gbp"] += d["oig_gbp"]
+                else:
+                    y["oig_estimated"] += 1
+            elif d["tax_treatment"] == "unknown" and "oig_gbp" in d:
+                y["oig_unvalued"] += 1
     for y in years.values():
         for k in ("proceeds_gbp", "gains_gbp", "losses_gbp", "excluded_est_net_gbp",
                   "all_proceeds_gbp", "all_gains_gbp", "all_losses_gbp",
-                  "est_in_gains_net_gbp"):
-            y[k] = round(y[k], 2)
+                  "est_in_gains_net_gbp", "oig_gbp", "all_oig_gbp"):
+            if k in y:
+                y[k] = round(y[k], 2)
         y["net_gain_gbp"] = round(y["gains_gbp"] - y["losses_gbp"], 2)
         y["all_net_gain_gbp"] = round(y["all_gains_gbp"] - y["all_losses_gbp"], 2)
 
@@ -604,11 +1070,88 @@ def compute(rows=None, today=None, div_rows=None):
            "coverage_start": cov, "years": years, "disposals": disposals_out,
            "open_positions": open_out, "fx_conversions": fx_out,
            "dividends": dividends_section(div_rows, today)}
+    if check_syms:
+        rep["check_symbols"] = sorted(check_syms)
     # Only when there is something to check (security_keys): a report with
     # none keeps exactly its old shape.
     if warnings:
         rep["warnings"] = warnings
+    if eri_items:
+        rep["eri"] = _eri_section(eri_items)
+        # excess reportable income is income of its kind: a dividend uses the £500
+        # dividend allowance too; a bond fund's is interest (savings income)
+        for ty, ey in rep["eri"]["years"].items():
+            y = rep["dividends"]["years"].get(ty)
+            if y is not None and (ey["dividend_gbp"] or ey["interest_gbp"]):
+                y["eri_dividend_gbp"], y["eri_interest_gbp"] = ey["dividend_gbp"], ey["interest_gbp"]
+                y["above_allowance_gbp"] = round(max(0.0, y["gross_gbp"] + ey["dividend_gbp"]
+                                                     - DIVIDEND_ALLOWANCE_GBP), 2)
     return rep
+
+
+def _eri_for(sym, fund, rs, held_at, eri_map, today, items, warnings):
+    """Excess reportable income of a reporting fund (regs 94, 99): one item per
+    reporting-period end at which the account held units (held_at: units and
+    holding, counted after the 30-day rule - reg 94(3A)), valued from
+    uk_fund_eri.json, or marked missing. Returns the cost-uplift events - each on
+    the fund distribution date, or just before an earlier sale after the period
+    end (reg 99(4)-(5)) - and the (period end, holding) pairs still to be valued."""
+    events, pending = [], []
+    for pe in sorted(held_at):
+        units, hold = held_at[pe]
+        if units <= 1e-9:
+            continue
+        dd = uk_funds.distribution_date(pe)
+        it = {"symbol": sym, "isin": fund["isin"], "period_end": pe.isoformat(),
+              "distribution_date": dd.isoformat(), "tax_year": tax_year_of(dd),
+              "units": round(units, 4),
+              "income_type": "interest" if fund.get("payout") == "interest" else "dividend"}
+        e = eri_map.get((fund["isin"], pe.isoformat()))
+        if e is not None:
+            per = _num(e.get("per_unit"))
+            rate = _num(e.get("gbp_rate"))
+            if per is None or (e.get("gbp_rate") is not None and rate is None):
+                warnings.append("uk_fund_eri.json: %s period ended %s - per_unit or gbp_rate is "
+                                "not a number; treated as not entered" % (sym, pe.isoformat()))
+                e = None
+                it["entry_rejected"] = True
+        if e is None:
+            it["missing"] = True
+            if today < dd:              # the fund has 6 months to publish its report
+                it["awaiting_report"] = True
+            pending.append((pe.isoformat(), hold))
+        else:
+            it.update({"per_unit": per, "ccy": e.get("ccy"), "gbp_rate": rate,
+                       "income_local": round(units * per, 2), "source": e.get("source")})
+            gbp = 0.0 if per == 0 else (units * per * rate if rate else None)
+            it["income_gbp"] = round(gbp, 2) if gbp is not None else None
+            if gbp is None:
+                pending.append((pe.isoformat(), hold))
+            elif gbp:
+                later = [date.fromisoformat(r["date"]) for r in rs
+                         if r["side"] == "SLD" and r["date"] > pe.isoformat()]
+                at = min([dd] + later)
+                events.append(("E", at, {"cost_gbp": gbp, "units": units, "pe": pe.isoformat(),
+                                         "hold": hold}))
+        items.append(it)
+    return events, pending
+
+
+def _eri_section(items):
+    years = {}
+    for it in items:
+        y = years.setdefault(it["tax_year"], {"items": 0, "missing": 0, "unvalued": 0,
+                                              "dividend_gbp": 0.0, "interest_gbp": 0.0})
+        y["items"] += 1
+        if it.get("missing"):
+            y["missing"] += 1
+        elif it.get("income_gbp") is None:
+            y["unvalued"] += 1
+        else:
+            y[it["income_type"] + "_gbp"] += it["income_gbp"]
+    for y in years.values():
+        y["dividend_gbp"], y["interest_gbp"] = round(y["dividend_gbp"], 2), round(y["interest_gbp"], 2)
+    return {"items": items, "years": years}
 
 
 def build_report():

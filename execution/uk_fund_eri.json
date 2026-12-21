@@ -1,0 +1,11 @@
+{
+ "_about": "Excess reportable income of HMRC reporting funds, typed in by hand from each fund's yearly UK reporting-fund report (published within 6 months of its period end). One entry per fund and period: isin, symbol, period_end, per_unit (the report's 'excess of reported income per unit/share over distributions'), ccy, gbp_rate (GBP per 1 unit of ccy on the fund distribution date, 6 months after period_end; leave null until known) and source. uk_cgt.py uses an entry only if the account held the fund at period_end, and lists every such period with no entry as missing on the Tax tab.",
+ "entries": [
+  {"isin": "US78463V1070", "symbol": "GLD", "period_end": "2025-09-30", "per_unit": 0.0, "ccy": "USD",
+   "gbp_rate": null, "source": "SPDR Gold Trust UK reporting fund report, period ended 30 Sept. 2025"},
+  {"isin": "US92189F6768", "symbol": "SMH", "period_end": "2025-09-30", "per_unit": 0.0405, "ccy": "USD",
+   "gbp_rate": null, "source": "VanEck ETF Trust UK reporting fund report 2025: Semiconductor ETF, excess USD 0.0405, fund distribution date 31 March 2026"},
+  {"isin": "US92189F1066", "symbol": "GDX", "period_end": "2025-12-31", "per_unit": 0.0, "ccy": "USD",
+   "gbp_rate": null, "source": "VanEck ETF Trust UK reporting fund report 2025: Gold Miners ETF, excess USD 0.0000, fund distribution date 30 June 2026"}
+ ]
+}

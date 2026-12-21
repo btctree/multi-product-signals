@@ -73,3 +73,8 @@ enters the repo or leaves the VM (`/root/flex.conf`, mode 600).
   UK tax, so their withholding earns no credit. Payments-in-lieu from stock
   lending are typed `pil` and are NOT treaty dividends. Foreign dividends over
   £2,000/yr usually need the SA106 foreign pages — accountant confirms.
+- Funds (ETFs, since 21 Dec 2026): a payout from a fund holding over 60% in
+  interest-bearing investments (the bond funds in `execution/uk_funds.py`) is
+  INTEREST for UK tax (ITTOIA 2005 s378A) — savings income, outside the £500
+  dividend allowance — and is totalled apart on the page and in the CSV
+  (`income_type`). See WIKI.md, "Funds (ETFs)".

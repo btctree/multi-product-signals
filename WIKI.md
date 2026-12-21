@@ -2682,9 +2682,9 @@ Below the bot orders come "My recorded trades (this device)" and "Backtest trade
 
 Two bars measure the year. One compares proceeds with £50,000, the trigger for the SA108 capital-gains pages of a tax return. The other compares the net gain with the £3,000 annual exempt amount.
 
-Each disposal names its UK matching rule: same day, 30 day, or S104 pool (the running average cost of the shares). Red pills flag estimated cost or proceeds, a missing GBP rate, or an unknown cost. An amber "PROVISIONAL until" pill covers the 31 days in which a buy-back can still change the match.
+Each disposal names its UK matching rule: same day, 30 day, S104 pool (the running average cost of the shares), or LIFO (latest earlier buy first, for a fund that is not an HMRC reporting fund). A fund sale also shows its HMRC status and how its gain is taxed; amber notes mark points for the accountant. Red pills flag estimated cost or proceeds, a missing GBP rate, or an unknown cost. An amber "PROVISIONAL until" pill covers the 31 days in which a buy-back can still change the match.
 
-Further cards list open positions at cost, dividends against the £500 allowance, and currency conversions. A button exports three CSV files for an accountant.
+Further cards list open positions at cost, offshore income gains, reporting funds' excess reportable income, dividends against the £500 allowance, interest from bond funds, and currency conversions. A button exports three CSV files for an accountant.
 
 #### Tap a disposal for the whole trade
 
@@ -3549,6 +3549,7 @@ Each suite holds golden tests: functions named `t1_...`, `t2_...` that lock in e
 | `test_stop_history.py` | the cut-loss history never invents a step: a repeated value is not a change, two changes on one day are one row, and a torn write costs neither the publish nor the file |
 | `test_symbol_collision.py` | two listings sharing one IB symbol never share a position |
 | `test_uk_cgt.py` | same-day, 30-day and Section 104 matching |
+| `test_uk_funds.py` | funds: reporting vs non-reporting, offshore income gains, latest-buy-first matching, excess reportable income, interest payouts |
 | `engine/test_data_fetch.py` | batches never invent a price bar; Tokyo's missing close still gets filled |
 | `engine/test_model_d3e1.py` | D3 and E1 match the research bar for bar; a vetoed US dip is a WATCH; exits read the same fields whatever the model; `scan_actions` and the top-20 cut follow tier, score, then momentum |
 | `engine/test_market_trend.py` | `market_trend` uses finished index bars only (the bot's settle rule), below = close under its 100-day average, and a market with bad or missing data is left out without failing the build |
@@ -3711,6 +3712,26 @@ The 120 shares sold match in three slices. Same day: 20 shares costing £231.80.
 
 The last 70 come from the pool of 150 shares costing £1,347.58, so 70 × £8.9839 = £628.87. Gain = £1,368.00 − £0.76 − £231.80 − £301.07 − £628.87 = **£205.50**. The pool keeps 80 shares at £718.71, and running these rows through `uk_cgt.compute()` gives exactly these figures.
 
+### Funds (ETFs): HMRC reporting and non-reporting funds
+
+Since 21 Dec 2026 `uk_cgt.py` taxes a fund sale by the fund's UK status. Every ETF the account can hold is an "offshore fund" for UK tax. An offshore fund is a **non-reporting fund** unless it is on HMRC's list of approved reporting funds (Offshore Funds (Tax) Regulations 2009, reg 4(2)). `execution/uk_funds.py` holds one entry per fund: its ISIN, its IB symbol and currency, its dates on HMRC's list, how its payouts are taxed, and its financial year end.
+
+| Fund status | How a sale is matched | Gain | Loss |
+| --- | --- | --- | --- |
+| On HMRC's list (GLD, QQQ, SMH, SHY, GDX, IEF, KWEB, PPLT, PALL) when the holding began | same day, 30 days, Section 104 pool (as a share) | capital gain (CGT, SA108) | capital loss |
+| Not on the list (TBF, USDU, BIL, SLV, PDBC, TLT, XLK, SGOV, 3042, 3046 and every other ETF) | same day, 30 days, then the **latest earlier buy first**; no pool (TCGA s104(3), s106A(6)); label `lifo` | **offshore income gain**: income tax at the holder's rate, no £3,000 allowance, capital losses cannot reduce it (SA106, "Gains on disposal of holdings in offshore funds") | stays an allowable capital loss (reg 42) |
+| On the list now, but the holding has units bought before its listing date (e.g. QQQ before 1 Oct 2024) | `lifo` | the pre-listing units' part of the gain is an offshore income gain, unless they stood at a loss on the day before the listing (reg 17(3)(d), reg 48(5)) or a reg 48 election was made: marked `oig_conditional`, for the accountant; later units' part is a capital gain or loss | capital loss |
+
+The status is judged per **holding**: from when units are held until none are, counted after the same-day and 30-day rules. A holding begun before the fund's listing is matched latest-first; one begun while the fund was listed stays pooled. A round trip closed before a listing does not change how a later holding is taxed. How a holding that spans a listing is matched is not settled, so its sales carry a note: one that takes only later units is a capital gain; one that takes both, or pre-listing lots at a gain and at a loss, is taken lot by lot (a pre-listing lot's gain is the offshore income gain; a lot at a loss gives none and stays a capital loss), and the note gives the other reading, under which the sale is taken as a whole (a net gain is the offshore income gain; a net loss gives none, reg 42). A non-reporting fund's sale is taken as a whole. If its lots were at a gain and at a loss, the note gives the lot-by-lot reading too. Either way the sale carries `oig_other_reading_gbp`, the income gain on the other reading. The year counts such sales (`oig_other_reading`, with `oig_other_reading_gbp` against `oig_other_reading_this_gbp`), and the Offshore income gains card shows both figures. `oig_conditional` counts only sales with an offshore income gain that depends on the units' value on the eve of listing. If a fund leaves HMRC's list, a sale made while it was listed keeps its match. The whole gain on a later sale is an offshore income gain. A reg 100 election (deemed sale and buy-back on that date) makes only the gain up to it a capital gain; the gain after it is still an offshore income gain. The sale is marked for the accountant. So is a holding still open after the date, as the election goes in the return for the tax year that contains it.
+
+- A fund disposal carries `fund` (ISIN, `hmrc` status, list date), `tax_treatment` (`capital_gain`, `capital_loss`, `offshore_income_gain` or `unknown`), `cgt_gain_gbp` (its CGT figure: nil for an offshore income gain) and, where an offshore income gain can arise, `oig_gbp`. `gain_gbp` keeps the computed gain. `fund_note` holds the open points, shown in amber on the Tax tab and in the CSV `note` column.
+- The year totals use `cgt_gain_gbp`, so an offshore income gain is in none of the CGT gains. A year with a fund sale adds `fund_disposals`, `oig_disposals`, `oig_gbp` (captured basis), `all_oig_gbp`, `oig_estimated`, `oig_unvalued`, `oig_conditional` and `eri_pending`. Fund sales still count in the disposal count and the SA108 proceeds: HMRC's SA108 notes do not say otherwise, so the accountant should confirm.
+- Live fills carry no security name, so funds are known by symbol. An ETF named in the repo's lists but missing from the table (`uk_funds.OTHER_ETFS`, which includes every ETF in the engines' lists, or a seed row whose name says ETF) is treated as non-reporting (the law's default) and flagged `not_in_table`. A traded symbol that is in neither the fund table nor the share lists (`data/universe.json`, `data/company_names.json`) is listed in `check_symbols`, and the Tax tab asks for it to be checked: if it is an ETF it must be added, as until then it is taxed as a share. Its rows in the CSV files say so in the `note` column, payouts included: if it is a bond ETF its payout may be interest. A fund the bot can buy must have an entry: `test_uk_funds.py` t8 checks V19's funds, the SGOV park and the page's fund list, and t16 checks every fund-like name in `company_names.json` and every ETF in `engine/universe.py` and `engine/v19_runtime/engine/universe.py`.
+- **Excess reportable income.** A reporting fund's holders at the end of its reporting period are taxed on the income it reports but does not pay out, on the "fund distribution date" six months later, and that amount is added to the units' cost (regs 94, 99). The per-unit figure comes from the fund's yearly UK report and is typed into `execution/uk_fund_eri.json`. `tax_report.json` then carries `eri`: one item per period end at which the account held units, valued, or marked `missing` until it is typed in (`awaiting_report` while the fund's six months to publish have not run out). Units held are counted after the 30-day rule, so a sale just before a period end that is bought back within 30 days still counts (reg 94(3A)). A sale after a period end whose amount is not entered yet carries `eri_pending`: its cost will rise. A dividend-type amount is added to the year's dividend figures (`eri_dividend_gbp`, inside the £500 allowance test), an interest-type one shown with the bond-fund interest; the dividends CSV carries them as `excess_reportable_income` rows. A dividend-type item not yet valued is named under the allowance verdict, which may then be understated. A value in `uk_fund_eri.json` that is not a number is treated as not entered, and the item shows "entry not usable". A file that is not valid JSON is treated as empty; a byte-order mark (which some Windows tools add) is fine. Both are listed in the report's `warnings`, which the Tax tab shows in a "To check" box at the top.
+- **Fund payouts.** A fund with more than 60% of its assets in interest-bearing investments pays interest for UK tax, not a dividend (ITTOIA 2005 s378A). Such a payment has `income_type: "interest"` and is totalled apart (`interest_gross_gbp` and friends), outside the £500 dividend allowance. A fund's cash rows group under its table symbol, so IB's `SQQQ.OLD` adjustments meet SQQQ's payments.
+- **Refreshing the list.** HMRC updates its list monthly. Download it from gov.uk ("Offshore funds: list of reporting funds"), search each ISIN in `uk_funds.py`, and update `reporting` and `LIST_DATE`. The 4 Dec 2026 list was checked on 21 Dec 2026.
+- **Points for the accountant**, marked on the Tax tab: whether a non-reporting fund sale counts in the SA108 disposals and proceeds; whether same-day matching applies to such units; each fund's interest or dividend label (from its published holdings); whether HMRC treats a US trust-form fund's payouts and excess reportable income as dividends or as miscellaneous income (reg 96, HS265: shown on the payout list and in the excess income card); whether SLV, 3042 and 3046 (trusts holding bullion or coins, `transparent: "unclear"`; PPLT and PALL are marked the same but are reporting funds) are transparent funds, on which no offshore income gain arises (reg 29); the conditional, mixed-holding and leaving-the-list cases above. The rates printed are England, Wales and Northern Ireland's; an offshore income gain is non-savings income, so a Scottish taxpayer pays Scottish rates.
+
 **Tax years.** `tax_year_of()` starts each year on 6 April, using the fill's UTC date. A sale on 2027-04-05 is in `2026/27`; one on 2027-04-06 is in `2027/28`.
 
 ### What tax\_report.json holds
@@ -3725,6 +3746,7 @@ The last 70 come from the pool of 150 shares costing £1,347.58, so 70 × £8.98
 | `open_positions` | what is left in each pool: `qty`, `cost_gbp`, `estimated` |
 | `fx_conversions` | CASH rows with a `gbp_value`, for reference only |
 | `dividends` | `payments`, `years`, `allowance_gbp`, `undated_rows` |
+| `eri` | only when a reporting fund was held at a period end: `items` and `years` (see Funds) |
 
 Flags decide which totals a disposal joins. `basis_quality: "ESTIMATED"` means a seed row or a missing rate touched it. `proceeds_unvalued` sales are in no GBP total, and `cost_unknown` sales count their proceeds but have a `null` gain.
 
@@ -3760,7 +3782,8 @@ The dashboard's History view has two chips, Activity and Tax. Tax mode fetches `
 - a summary with a bar against the £50,000 SA108 proceeds trigger and a bar against the £3,000 annual exempt amount;
 - a status line, "Likely SA108 filing required" when proceeds pass £50,000 or gains before losses pass £3,000;
 - one card per disposal, with rule pills, warning pills and a tap-to-open cost breakdown;
-- open positions at pool cost, the dividend summary and list, and currency conversions.
+- for a year with a fund sale, an "Offshore income gains" card, and on each fund sale a pill with its HMRC status and treatment;
+- open positions at pool cost (a fund with its status and the date first held), any excess reportable income due, the dividend summary, an "Interest from bond funds" summary, the payment list, and currency conversions.
 
 SA108 is the capital gains section of the UK tax return. The annual exempt amount is the gain a person may make each year tax-free.
 
@@ -3768,15 +3791,16 @@ The "Export for accountant (3 CSV files)" button downloads spreadsheet-ready tex
 
 | File | Contents |
 | --- | --- |
-| `uk_cgt_disposals_<year>_<yyyymmdd>.csv` | chosen year's disposals: rules, proceeds, rate, fees, cost, gain, basis quality, provisional date |
-| `raw_trades_<year>_<yyyymmdd>.csv` | every disposal in the report (all years) as SELL rows, plus open pools as HOLD rows; no buys |
-| `uk_dividends_<year>_<yyyymmdd>.csv` | chosen year's payments in local currency and GBP, status `captured` or `AWAITING_FX_RATE` |
+| `uk_cgt_disposals_<year>_<yyyymmdd>.csv` | chosen year's disposals: rules, proceeds, rate, fees, cost, gain, basis quality, provisional date; schema 3 adds at the end `tax_treatment`, `cgt_gain_loss_gbp`, `offshore_income_gain_gbp`, `fund_isin`, `hmrc_status` |
+| `raw_trades_<year>_<yyyymmdd>.csv` | every disposal in the report (all years) as SELL rows, plus open pools as HOLD rows; no buys; ends with `fund_isin`, `hmrc_status` |
+| `uk_dividends_<year>_<yyyymmdd>.csv` | chosen year's payments in local currency and GBP, status `captured` or `AWAITING_FX_RATE`; ends with `income_type` (`interest` for a bond fund) and `fund_isin` |
 
 ### Known limitations
 
 - **Corrected fills.** `uk_cgt.py` reads "later lines win (corrections)", but `_append()` drops any row whose `execId` is already stored. A corrected copy under the same id is lost; one under a new id would count beside the original.
 - **Unrated fills stay unrated.** Unlike dividends, nothing re-prices a fill flagged `rate_missing`. It stays out of GBP totals until someone fixes the ledger by hand. The one exception, since 2026-11-09: a row whose currency was guessed and is later repaired takes the rate the same day's sweep stamped on that currency, when there is one, or a live rate if the repair runs on the fill's own day.
-- **Same-ticker pooling.** Matching groups rows by the bare `symbol` text and ignores `con_id` and `exchange`. "SAN" is both Santander (Madrid) and Sanofi (Paris), so their trades would share one pool and one 30-day window.
+- **Same-ticker pooling.** Since the V19 records work, `security_keys()` keeps one ticker apart only where the ledger proves two securities (two currencies, or two contract ids held at once); otherwise matching is by symbol.
+- **Fund status is a snapshot.** `uk_funds.py` records HMRC's list as checked on its `LIST_DATE`; HMRC can add a fund later with an earlier start date. Seeded buys (dated 2024-01-01 as placeholders) make any holding-period test on them meaningless.
 - **Venue currency map.** Fills carry no currency, so `execution/venue_ccy.py` infers it from the venue (since 2026-11-09; it was `broker._EXCH_CCY`, which is now another name for the same table), and an earlier row of the same stock can answer too. A venue that is in neither still gets a USD guess and no rate until it is added; `bot.log` names it. LSE maps to GBP, but London quotes are in pence and the bot skips GBP entries. The code does not say whether London fill prices would also be in pence.
 - **Unpushed rows.** The hourly `git reset --hard` can wipe ledger rows not yet pushed. A later sweep restores them only while the fill is inside IB's 7-day window.
 - **No corporate actions.** No code handles share splits, mergers or ticker changes.
@@ -3791,9 +3815,10 @@ The "Export for accountant (3 CSV files)" button downloads spreadsheet-ready tex
 | `execution/broker.py` | `reqExecutions()` shim, which reads that table (`_EXCH_CCY` is another name for it) |
 | `execution/ib_bot.py` | `publish_state()` runs the stages; `fx_rate_live()` |
 | `execution/uk_cgt.py` | share matching, dividend totals, `data/tax_report.json` |
+| `execution/uk_funds.py`, `execution/uk_fund_eri.json` | each fund's UK status and payout type; excess reportable income typed in from the funds' reports |
 | `execution/flex_dividends.py` | Flex pull, ECB rates, `data/dividends_ledger.jsonl` |
 | `execution/repair_fx_ccy.py` | one-off FX currency repair |
-| `execution/test_uk_cgt.py`, `execution/test_dividends.py`, `execution/test_fills_ccy.py` | golden tests |
+| `execution/test_uk_cgt.py`, `execution/test_dividends.py`, `execution/test_fills_ccy.py`, `execution/test_uk_funds.py` | golden tests |
 | `docs/index.html` | `renderTaxMode()`, `exportTaxCSV()` |
 | `DIVIDENDS_SETUP.md` | one-time Flex setup |
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="41d20005aebf">
+  <meta name="app-build" content="625dad8eea44">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -1456,6 +1456,23 @@ function isFund(sym, ccy, name){
   const s=String(sym||'').toUpperCase().replace(/\.HK$/,'').replace(/^0+(?=\d)/,'');
   return (F[String(ccy||'').toUpperCase()]||[]).includes(s)||/\bETF\b/i.test(String(name||''));
 }
+// A fund's UK tax treatment, as uk_cgt now works it out (21 Dec 2026, execution/uk_funds.py).
+// An ETF is an offshore fund. On HMRC's reporting-fund list, a sale is a capital gain or loss.
+// Not on it, a GAIN is an "offshore income gain" - income tax, not CGT, no £3,000 allowance,
+// capital losses cannot reduce it - while a LOSS stays an allowable capital loss. A report built
+// before this carries no "fund" field: its funds keep the old "check" mark (isFund).
+function fundPill(x){
+  const f=x&&x.fund, t=x&&x.tax_treatment;
+  const st='background:rgba(126,163,242,.15);color:#7ea3f2';
+  if(!f) return isFund(x&&x.symbol,x&&x.ccy,x&&x.name)?`<span class="pill" style="${st}">fund - check UK reporting-fund status</span>`:'';
+  const who=f.hmrc==='reporting'?'HMRC REPORTING FUND'+(f.hmrc_ref?' '+escH(f.hmrc_ref):''):
+            f.hmrc==='not_in_table'?'FUND NOT IN TABLE - treated as non-reporting':'NON-REPORTING FUND';
+  const what=t==='offshore_income_gain'?' · gain taxed as INCOME (offshore income gain)':
+             t==='capital_loss'?' · loss stays a capital loss':t==='capital_gain'?' · capital gain':
+             t==='unknown'?' · gain not known yet':'';
+  const hot=t==='offshore_income_gain'?';font-weight:700;background:rgba(255,193,77,.14);color:var(--amber)':'';
+  return `<span class="pill" style="${st}${hot}" title="${escH(x.fund_note||f.name||'')}">${who}${what}</span>`;
+}
 // Where one ticker is two securities (1928 is Sands China in HKD and Sekisui House in JPY),
 // uk_cgt labels each disposal and open lot ("1928 JPY conid 1234"); the Tax tab then shows the
 // currency and market beside the ticker so the two never read as two identical rows. No label
@@ -1466,12 +1483,23 @@ function secTag(x){
   const m=c?(CCY_MARKET[c]||''):'';
   return ' <span class="pill" title="'+escH(s)+'">'+escH(c||'?')+(m?' · '+m:'')+'</span>';
 }
+// The UK tax year a day falls in ("2026/27": 6 Apr 2026 - 5 Apr 2027), as uk_cgt names them.
+function ukTaxYear(d){ const y=d.getUTCFullYear(), m=d.getUTCMonth(), s=(m>3||(m===3&&d.getUTCDate()>=6))?y:y-1;
+  return s+'/'+String((s+1)%100).padStart(2,'0'); }
+// Savings income rates (interest from a bond fund) by tax year.
+function savingsRates(ty){ return ty<='2026/27'?`20% / 40% / 45% for ${ty}`:ty==='2027/28'
+  ?'22% / 42% / 47% for 2027/28 in Finance Act 2026 - Budget 2026 announced 24% / 44% / 49% from 6 April 2027 (not yet law)'
+  :`the savings rates for ${ty} (check: 24% / 44% / 49% were announced from 2027/28)`; }
 function fmtGBP(v){ return v==null?'—':(v<0?'−£':'£')+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function renderTaxMode(modeChips){
   const el=$('#v-history');
   if(!TAX){ el.innerHTML=modeChips+`<div class="muted">Loading tax records…</div>`; loadTax().then(()=>{if(TAX&&HISTMODE==='tax')renderHistory();}); return; }
-  const years=[...new Set([...Object.keys(TAX.years||{}),...Object.keys((TAX.dividends||{}).years||{})])].sort();
-  if(!TAXYEAR||!years.includes(TAXYEAR)) TAXYEAR=years[years.length-1]||null;
+  const years=[...new Set([...Object.keys(TAX.years||{}),...Object.keys((TAX.dividends||{}).years||{}),
+    ...Object.keys((TAX.eri||{}).years||{})])].sort();
+  // Default: the tax year we are in, or the latest before it. Excess reportable income is
+  // taxed up to six months after a fund's year end, so a later year can appear early.
+  if(!TAXYEAR||!years.includes(TAXYEAR)){ const now=ukTaxYear(new Date()), past=years.filter(v=>v<=now);
+    TAXYEAR=(past.length?past[past.length-1]:years[0])||null; }
   const y=TAXYEAR?TAX.years[TAXYEAR]:null;
   const yearChips=`<div class="chips" style="margin:0 0 10px">`+years.map(v=>
     `<div class="chip ${v===TAXYEAR?'on':''}" data-y="${v}" onclick="setTaxYear(this.dataset.y)">${v}</div>`).join('')+`</div>`;
@@ -1521,10 +1549,33 @@ function renderTaxMode(modeChips){
       <div style="height:5px;background:rgba(255,255,255,.08);border-radius:4px;margin:6px 0 2px"><div style="height:100%;width:${gPct}%;background:var(--green);border-radius:4px"></div></div>
       <div class="nm">${gPct.toFixed(1)}% of the £3,000 annual exempt amount</div>
       <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px">${status}</div>
-      ${fundY?`<div class="nm" style="margin-top:6px;color:#7ea3f2">These totals include ${fundY} fund disposal${fundY===1?'':'s'}
+      ${y.fund_disposals!=null?`<div class="nm" style="margin-top:6px;color:#7ea3f2">${y.fund_disposals} of these disposal${y.disposals===1?' is a':'s are'}
+        fund${y.fund_disposals===1?'':'s'} (ETFs). A gain on a fund that was NOT an HMRC reporting fund for the whole time
+        held is income, not a capital gain: it is left out of the gains above and shown under <i>Offshore income gains</i> below. Losses on
+        such funds stay in the losses above. Fund sales are still counted in the disposals and proceeds above.</div>`
+      :fundY?`<div class="nm" style="margin-top:6px;color:#7ea3f2">These totals include ${fundY} fund disposal${fundY===1?'':'s'}
         (ETFs, marked below): check each fund's UK reporting-fund status before filing.</div>`:''}
       <button class="btn-sm" style="width:100%;margin-top:10px;padding:11px;background:var(--green);color:#08110c;font-weight:700"
         onclick="exportTaxCSV()">⬇︎ Export for accountant (3 CSV files)</button></div>`;
+  }
+  if(y&&y.fund_disposals!=null){
+    const og=y.all_oig_gbp||0;
+    sum+=`<div class="card">
+      <div class="nm">Offshore income gains · ${TAXYEAR} <span class="nm">(funds that were not HMRC reporting funds for the whole time held)</span></div>
+      <div class="row"><span>Gains taxed as income</span><b style="font-size:20px" class="${og>0?'pnl-pos':''}">${fmtGBP(og)}</b></div>
+      <div class="row"><span class="nm">Fund sales with such a gain</span><span class="nm">${y.oig_disposals||0} of ${y.fund_disposals}</span></div>
+      ${y.oig_estimated?`<div class="nm" style="margin-top:4px">${y.oig_estimated} of these use an estimated cost; on captured basis only: ${fmtGBP(y.oig_gbp)}.</div>`:''}
+      ${y.oig_unvalued?`<div class="nm" style="margin-top:4px;color:#ff9b8b">${y.oig_unvalued} fund sale${y.oig_unvalued===1?' has':'s have'} no known gain yet (no GBP rate or unknown cost) and ${y.oig_unvalued===1?'is':'are'} not in this figure.</div>`:''}
+      ${y.oig_conditional?`<div class="nm" style="margin-top:4px;color:var(--amber)">${y.oig_conditional} of these depend${y.oig_conditional===1?'s':''} on the units' value on the day before the fund became a reporting fund (see the sale): check with your accountant.</div>`:''}
+      ${y.oig_other_reading?`<div class="nm" style="margin-top:4px;color:var(--amber)">${y.oig_other_reading} fund sale${y.oig_other_reading===1?'':'s'} can be read two ways
+        (units bought before and after the fund's listing, or lots at a gain and at a loss: see ${y.oig_other_reading===1?'its':'each'} note): on the other
+        reading the gains taxed as income from ${y.oig_other_reading===1?'it':'them'} would be ${fmtGBP(y.oig_other_reading_gbp)} instead of ${fmtGBP(y.oig_other_reading_this_gbp)} - check with your accountant.</div>`:''}
+      ${y.eri_pending?`<div class="nm" style="margin-top:4px;color:var(--amber)">${y.eri_pending} fund sale${y.eri_pending===1?' is':'s are'} waiting for excess reportable income to be entered: ${y.eri_pending===1?'its':'their'} gain${y.eri_pending===1?'':'s'} will be lower once it is.</div>`:''}
+      <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px">${og>0
+        ?`Income, not a capital gain: taxed at your non-savings income tax rates (20% / 40% / 45% for ${TAXYEAR} in England, Wales and Northern Ireland; Scottish rates for a Scottish taxpayer), with no £3,000 allowance, and capital losses cannot reduce it. It goes on the SA106 Foreign pages, "Gains on disposal of holdings in offshore funds" (box 56 on the 2025-26 form).`
+        :y.oig_unvalued?`No known offshore income gain yet: ${y.oig_unvalued} fund sale${y.oig_unvalued===1?' is':'s are'} still to be valued${(y.oig_other_reading_gbp||0)>0?`; on the other reading above, ${fmtGBP(y.oig_other_reading_gbp)} would be taxed as income`:''}.`
+        :(y.oig_other_reading_gbp||0)>0?`None on the reading used here; on the other reading above, ${fmtGBP(y.oig_other_reading_gbp)} would be taxed as income (non-savings rates, SA106).`
+        :`None this year: no fund sale made a gain taxed as income. A loss on a non-reporting fund stays a capital loss (in the summary above); it can never reduce a later offshore income gain.`}</div></div>`;
   }
   const disp=(TAX.disposals||[]).filter(d=>d.tax_year===TAXYEAR).sort((a,b)=>b.date.localeCompare(a.date));
   const pill=(t,style)=>`<span class="pill" style="${style}">${t}</span>`;
@@ -1535,7 +1586,8 @@ function renderTaxMode(modeChips){
     // Where those flags exist, ask the slices whether any cost really is estimated.
     const estCost=(d.cost_unknown||d.proceeds_unvalued)?(d.slices||[]).some(sl=>sl.estimated&&!sl.cost_unknown):est;
     const rules=d.rules.map(r=>pill(r.replace('_',' ').replace('s104 pool','S104 POOL').toUpperCase(),'background:rgba(61,111,224,.15);color:#7ea3f2')).join(' ');
-    const flags=(isFund(d.symbol,d.ccy,d.name)?pill('fund - check UK reporting-fund status','background:rgba(126,163,242,.15);color:#7ea3f2')+' ':'')+
+    const fp=fundPill(d);
+    const flags=(fp?fp+' ':'')+
       (estCost?pill('ESTIMATED BASIS','background:rgba(255,107,107,.12);color:#ff9b8b'):'')+(d.proceeds_estimated?' '+pill('ESTIMATED PROCEEDS','background:rgba(255,107,107,.12);color:#ff9b8b'):'')+(d.proceeds_unvalued?' '+pill('NO GBP RATE — NOT IN TOTALS','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700'):'')+(d.cost_unknown?' '+pill('UNKNOWN COST — NOT IN GAINS','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700'):'')+
       (d.provisional_until?' '+pill('PROVISIONAL until '+d.provisional_until,'background:rgba(255,193,77,.12);color:var(--amber)'):'');
     const details=`<div style="border-top:1px solid rgba(255,255,255,.08);margin-top:8px;padding-top:8px;font-size:13px">
@@ -1543,7 +1595,9 @@ function renderTaxMode(modeChips){
       <div class="row"><span class="nm">→ GBP @ ${d.gbp_rate??'?'} </span><span>${fmtGBP(d.proceeds_gbp)}</span></div>
       <div class="row"><span class="nm">Sell fees</span><span>${fmtGBP(d.sell_fee_gbp!=null?-d.sell_fee_gbp:null)}</span></div>
       <div class="row"><span class="nm">Allowable cost (${d.rules.join(', ')})</span><span>${d.cost_unknown?'unknown':fmtGBP(d.cost_gbp!=null?-d.cost_gbp:null)}</span></div>
-      <div class="row"><b>${d.gain_gbp==null?'Net gain/loss':d.gain_gbp>=0?'Net gain':'Net loss'}</b><b class="${d.gain_gbp==null?'nm':d.gain_gbp>=0?'pnl-pos':'pnl-neg'}">${fmtGBP(d.gain_gbp)}</b></div></div>`;
+      <div class="row"><b>${d.gain_gbp==null?'Net gain/loss':d.gain_gbp>=0?'Net gain':'Net loss'}</b><b class="${d.gain_gbp==null?'nm':d.gain_gbp>=0?'pnl-pos':'pnl-neg'}">${fmtGBP(d.gain_gbp)}</b></div>
+      ${d.tax_treatment==='offshore_income_gain'?`<div class="row"><span class="nm">of which taxed as income (offshore income gain)</span><span>${fmtGBP(d.oig_gbp)}</span></div>
+      <div class="row"><span class="nm">capital gain for CGT</span><span>${fmtGBP(d.cgt_gain_gbp)}</span></div>`:''}</div>`;
     // Tapping the row still opens the tax arithmetic; the chart is its own
     // button, so neither can be hit by accident (owner's request 2026-09-25).
     return `<div class="card"><div class="row" onclick="const x=document.getElementById('txd${i}');x.style.display=x.style.display==='none'?'block':'none'">
@@ -1553,6 +1607,7 @@ function renderTaxMode(modeChips){
           data-g="${d.gain_gbp==null?'':d.gain_gbp}"
           data-ccy="${d.ccy||''}"
           onclick="event.stopPropagation();tradeSheet(this.dataset.sym,this.dataset.d,this.dataset.g===''?null:+this.dataset.g,this.dataset.ccy)">📈 Chart</button></div>
+      ${d.fund_note?`<div class="nm" style="margin-top:4px;font-size:12px;color:var(--amber)">${escH(d.fund_note)}</div>`:''}
       <div id="txd${i}" style="display:none">${details}</div></div>`;
   }).join(''):`<div class="muted">No disposals in ${TAXYEAR||'this year'} yet.</div>`;
   // With all_* present this card explains the estimated-COST share of the totals
@@ -1563,8 +1618,8 @@ function renderTaxMode(modeChips){
   const excl=exN?`<div class="card"><div class="row"><span class="nm">${y.all_proceeds_gbp!=null?'Of which estimated cost basis':'Excluded — incomplete history'} (${exN} disposal${exN===1?'':'s'})</span>
     <span class="nm">est. ${fmtGBP(exAmt)}</span></div></div>`:'';
   const open=(TAX.open_positions||[]);
-  const oHtml=open.length?`<div class="card">`+open.map(o=>`<div class="row"><span>${o.symbol}${secTag(o)} · ${o.qty}</span>
-    <span>${fmtGBP(o.cost_gbp)}${o.estimated?' '+pill('est.','background:rgba(255,107,107,.10);color:#ff9b8b'):''}</span></div>`).join('')+
+  const oHtml=open.length?`<div class="card">`+open.map(o=>`<div class="row"><span>${o.symbol}${secTag(o)} · ${o.qty}${o.fund?' '+fundPill(o)+(o.held_since?` <span class="nm">since ${o.held_since}</span>`:''):''}</span>
+    <span>${fmtGBP(o.cost_gbp)}${o.estimated?' '+pill('est.','background:rgba(255,107,107,.10);color:#ff9b8b'):''}</span></div>${o.fund_note?`<div class="nm" style="margin:-2px 0 6px;font-size:12px;color:var(--amber)">${escH(o.fund_note)}</div>`:''}`).join('')+
     `<div class="nm" style="margin-top:6px">Cost basis only — no taxable event until disposal. GBP cost at acquisition-date rates.</div></div>`:'';
   // ---- Dividends: UK dividend income (income tax, separate from CGT) ----
   const DV=TAX.dividends||{}, dvy=(DV.years||{})[TAXYEAR], dvAll=DV.allowance_gbp||500;
@@ -1575,27 +1630,53 @@ function renderTaxMode(modeChips){
       Auto-capture needs a one-time IB Flex connection — 2-minute setup, see <b>DIVIDENDS_SETUP.md</b> in the repo.
       Once connected, every dividend lands here with payment date, foreign tax withheld and GBP value.</div></div>`;
   }else{
-    const aPct=Math.min(100,(dvy?dvy.gross_gbp:0)/dvAll*100);
+    const eriDv=dvy&&dvy.eri_dividend_gbp||0;      // excess reportable income: dividend income too
+    const aPct=Math.min(100,((dvy?dvy.gross_gbp:0)+eriDv)/dvAll*100);
     const above=dvy?dvy.above_allowance_gbp:0;
-    const dvStatus=above>0
+    const eriOpen=((TAX.eri||{}).items||[]).filter(it=>it.tax_year===TAXYEAR&&it.income_type==='dividend'&&(it.missing||it.income_gbp==null)).length;
+    const eriOpenNote=eriOpen?` <b>${eriOpen} excess reportable income item${eriOpen===1?' is':'s are'} not valued yet and not included: the allowance test may be understated.</b>`:'';
+    const dvStatus=(above>0
       ?`${fmtGBP(above)} above the £${dvAll} dividend allowance is UK-taxable at your band (10.75% / 35.75% / 39.35% for 2026/27) — foreign withholding can offset that UK tax via Foreign Tax Credit Relief, capped at the LOWER of the treaty rate (US 15%) and the UK tax due on the same dividend.`
-      :`Within the £${dvAll} dividend allowance — no UK dividend tax expected this year (note: dividends inside the allowance bear 0% UK tax, so their foreign withholding earns no credit back).`;
-    const dvSum=dvy?`<div class="card">
+      :`Within the £${dvAll} dividend allowance — no UK dividend tax expected this year (note: dividends inside the allowance bear 0% UK tax, so their foreign withholding earns no credit back).`)+eriOpenNote;
+    // A bond fund's payout is INTEREST for UK tax (ITTOIA 2005 s378A: over 60% in interest-bearing
+    // investments), savings income outside the dividend allowance. uk_cgt totals it apart.
+    const ip=dvy&&dvy.interest_payments;
+    const inSum=ip?`<div class="card">
+      <div class="nm">Interest from bond funds · ${TAXYEAR} <span class="nm">(savings income, not dividends)</span></div>
+      <div class="row"><span>Gross interest <span class="nm">(the UK-taxable amount)</span></span><b style="font-size:20px">${fmtGBP(dvy.interest_gross_gbp)}</b></div>
+      <div class="row" style="margin-top:6px"><span>Tax already withheld abroad</span><b>${fmtGBP(dvy.interest_wht_gbp)}</b></div>
+      <div class="row"><span>Net received</span><b>${fmtGBP(dvy.interest_net_gbp)}</b></div>
+      ${dvy.interest_excluded_estimated?`<div class="row"><span class="nm">Awaiting FX rate</span><span class="nm">${dvy.interest_excluded_estimated} payment(s) excluded</span></div>`:''}
+      ${dvy.eri_interest_gbp?`<div class="row"><span class="nm">+ excess reportable income (interest), see above</span><span class="nm">${fmtGBP(dvy.eri_interest_gbp)}</span></div>`:''}
+      <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px">A fund holding more than 60% in
+        interest-bearing investments pays interest for UK tax, not a dividend (the label comes from the fund's published holdings).
+        It is savings income: the starting rate for savings (0% on up to £5,000 when your other income is under £17,570) and the
+        personal savings allowance (£1,000 basic rate, £500 higher rate, none additional rate) come first; above them it is taxed
+        at ${savingsRates(TAXYEAR)}, not the dividend rates. SA106 Foreign pages, "Interest and other income from overseas savings".
+        Foreign tax withheld can be credited only up to the LOWER of the treaty rate (US 15%) and the UK tax on the same income, so
+        interest inside the allowances earns no credit; whether the US dividend article applies to a payment the UK taxes as
+        interest is a point for your accountant.</div></div>`:'';
+    const dvSum=(dvy&&!(ip&&!dvy.payments&&!dvy.eri_dividend_gbp))?`<div class="card">
       <div class="nm">UK dividend income · ${TAXYEAR}</div>
       <div class="row"><span>Gross dividends <span class="nm">(the UK-taxable amount)</span></span><b style="font-size:20px">${fmtGBP(dvy.gross_gbp)}</b></div>
       <div style="height:5px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0 2px"><div style="height:100%;width:${aPct}%;background:${above>0?'var(--amber)':'var(--green)'};border-radius:4px"></div></div>
-      <div class="nm">${aPct.toFixed(0)}% of the £${dvAll} dividend allowance used</div>
+      ${eriDv?`<div class="row"><span class="nm">+ excess reportable income (dividend), see above</span><span class="nm">${fmtGBP(eriDv)}</span></div>`:''}
+      <div class="nm">${aPct.toFixed(0)}% of the £${dvAll} dividend allowance used${eriDv?' (payments and excess reportable income)':''}</div>
       <div class="row" style="margin-top:6px"><span>Tax already withheld abroad</span><b>${fmtGBP(dvy.wht_gbp)}</b></div>
       <div class="row"><span>Net received</span><b>${fmtGBP(dvy.net_gbp)}</b></div>
       ${dvy.excluded_estimated?`<div class="row"><span class="nm">Awaiting FX rate</span><span class="nm">${dvy.excluded_estimated} payment(s) excluded</span></div>`:''}
       <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px">${dvStatus}</div></div>`:'';
     // A fund's payout carries the same mark as a fund's sale (M2): a bond fund's distribution
     // can be interest for UK tax rather than a dividend. Marked only; no figure changes.
-    const dvFund=dvp.filter(p=>isFund(p.symbol,p.ccy,p.name)).length;
-    const dvRows=dvp.map(p=>`<div class="list-row"><div><b>${p.symbol}</b>${isFund(p.symbol,p.ccy,p.name)
+    const dvFund=dvp.filter(p=>!p.income_type&&isFund(p.symbol,p.ccy,p.name)).length;
+    const chkS=new Set((TAX.check_symbols||[]).map(s=>String(s).split(' ')[0]));
+    const dvChk=dvp.filter(p=>!p.income_type&&chkS.has(p.symbol)).length;
+    const dvRows=dvp.map(p=>`<div class="list-row"><div><b>${p.symbol}</b>${p.income_type
+      ?` <span class="pill" style="background:rgba(126,163,242,.15);color:#7ea3f2">fund · ${p.income_type==='interest'?'INTEREST for UK tax':'dividend'}</span>`
+      :isFund(p.symbol,p.ccy,p.name)
       ?` <span class="pill" style="background:rgba(126,163,242,.15);color:#7ea3f2">fund - check UK reporting-fund status</span>`:''}
       <span class="pill">gross ${p.gross_local} ${p.ccy}</span>${p.wht_local?` <span class="pill" style="background:rgba(255,193,77,.12);color:var(--amber)">withheld ${p.wht_pct}%</span>`:''}${(p.type==='pil'||p.type==='mixed')?` <span class="pill" style="background:rgba(126,163,242,.15);color:#7ea3f2">PIL — substitute payment</span>`:''}${p.type==='wht_adjustment'?` <span class="pill" style="background:rgba(255,193,77,.12);color:var(--amber)">withholding adjustment</span>`:''}${p.estimated?` <span class="pill" style="background:rgba(255,107,107,.12);color:#ff9b8b">no FX rate yet</span>`:''}
-      <div class="nm">${p.date} · gross ${fmtGBP(p.gross_gbp)} − withheld ${fmtGBP(p.wht_gbp)} → net ${fmtGBP(p.net_gbp)}</div></div>
+      <div class="nm">${p.date} · gross ${fmtGBP(p.gross_gbp)} − withheld ${fmtGBP(p.wht_gbp)} → net ${fmtGBP(p.net_gbp)}</div>${p.income_note?`<div class="nm" style="color:var(--amber)">${escH(p.income_note)}</div>`:''}</div>
       <div style="font-weight:700">${fmtGBP(p.net_gbp)}</div></div>`).join('');
     // What IB actually withheld, not what the treaty says it should. Every
     // 2026/27 US dividend came through at exactly 30% - MS 2.76 of 9.20, JBHT
@@ -1611,10 +1692,16 @@ function renderTaxMode(modeChips){
       country of residence on your IB W-8BEN, and ask your accountant whether a US refund claim is worth making.</div>`:'';
     const pilNote=(dvy&&dvy.has_pil)?` One or more rows are payments-in-lieu (PIL) from stock lending — these are NOT treaty
       dividends (US may withhold 30%, not 15%) and follow the manufactured-payment rules; ask your accountant about those rows specifically.`:'';
-    dvHtml=dvSum+usWarn+`<div class="list-wrap">`+dvRows+`</div>`+(dvFund?`<div class="nm" style="margin:8px 2px 0;font-size:12px">
+    dvHtml=dvSum+inSum+usWarn+`<div class="list-wrap">`+dvRows+`</div>`+(dvFund?`<div class="nm" style="margin:8px 2px 0;font-size:12px">
       ${dvFund} payment${dvFund===1?' is':'s are'} from a fund (an ETF), marked <i>fund - check UK reporting-fund
       status</i>: a bond fund's distribution can be taxed in the UK as interest rather than as a dividend. The
-      figures are shown as received and are not changed here; ask your accountant.</div>`:'')+`
+      figures are shown as received and are not changed here; ask your accountant.</div>`:'')+
+      (dvp.some(p=>p.income_type)?`<div class="nm" style="margin:8px 2px 0;font-size:12px;color:var(--amber)">
+      Fund payouts are labelled interest or dividend from each fund's published holdings (the 60% test). Two points for your
+      accountant: a US fund set up as a trust may be taxed as paying miscellaneous income - non-savings rates, no dividend
+      allowance - rather than a dividend (Offshore Funds (Tax) Regulations 2009 reg 96; HMRC HS265); and each fund's label.</div>`:'')+
+      (dvChk?`<div class="nm" style="margin:8px 2px 0;font-size:12px;color:var(--amber)">${dvChk} payment${dvChk===1?' is':'s are'} from a symbol in neither
+      the fund table nor the bot's share lists: if it is an ETF, its payout may be interest rather than a dividend - add it to execution/uk_funds.py.</div>`:'')+`
       <div class="nm" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px;font-size:12px">
       <b>UK taxes the GROSS dividend</b> (income tax — separate from capital gains, so none of this touches the £3,000 CGT allowance).
       Most foreign dividends were already taxed at source (the UK–US treaty rate is 15% where IB holds a W-8BEN claiming UK residence; without one the US takes 30%). That withholding does
@@ -1622,7 +1709,8 @@ function renderTaxMode(modeChips){
       LOWER of the treaty rate and the UK tax actually due, so allowance-covered dividends earn no credit and any excess foreign tax
       is unrecoverable. Foreign dividends over £2,000/year usually need the SA106 foreign pages — your accountant will confirm.${pilNote}</div>`;
   }
-  if(!sum&&dvp.length){ sum=`<div class="card"><button class="btn-sm" style="width:100%;padding:11px;background:var(--green);color:#08110c;font-weight:700"
+  const eri=((TAX.eri||{}).items||[]).filter(it=>it.tax_year===TAXYEAR);
+  if(!sum&&(dvp.length||eri.length)){ sum=`<div class="card"><button class="btn-sm" style="width:100%;padding:11px;background:var(--green);color:#08110c;font-weight:700"
       onclick="exportTaxCSV()">⬇︎ Export for accountant (3 CSV files)</button></div>`; }
   const fxr=(TAX.fx_conversions||[]);
   const fxHtml=`<div class="card">`+(fxr.length?fxr.map(f=>`<div class="row"><span class="nm">${f.date} · ${f.symbol}</span>
@@ -1632,21 +1720,53 @@ function renderTaxMode(modeChips){
      foreign-currency gains on cash held by individuals are neither chargeable nor allowable (TCGA 1992 s.252).
      Currency movement while you hold a share is captured in that share's GBP figures above. Does not cover
      leveraged FX or CFDs. Confirm with your accountant.</div></div>`;
-  // Funds are marked, never re-figured: every number above is the share-matching
-  // one, the same as for a share (V19 trades US-listed funds and HK ETFs).
-  const fundN=disp.filter(d=>isFund(d.symbol,d.ccy,d.name)).length;
-  const fundNote=fundN?`<div class="nm" style="margin:-4px 2px 12px;font-size:12px">${fundN} disposal${fundN===1?' is':'s are'}
+  // Funds (21 Dec 2026): uk_cgt works out each fund sale by its HMRC status. A report built
+  // before that has no "fund" field; its fund sales keep the old note.
+  const fundNew=disp.filter(d=>d.fund).length;
+  const fundN=disp.filter(d=>!d.fund&&isFund(d.symbol,d.ccy,d.name)).length;
+  const fundNote=(fundNew?`<div class="nm" style="margin:-4px 2px 12px;font-size:12px">${fundNew} disposal${fundNew===1?' is':'s are'}
+    of a fund (an ETF), taxed by its status on HMRC's reporting-fund list (${escH((disp.find(d=>d.fund)||{}).fund.list_date||'')}).
+    A fund NOT on the list is matched with same-day buys, buys in the next 30 days, then the latest earlier buy first
+    (no Section 104 pool), and a gain on it is an offshore income gain. Please confirm with your accountant: whether such a
+    sale counts in the SA108 disposals and proceeds (counted here), and that same-day matching applies to it (applied here).
+    Notes on a sale (in amber) mark other open points.</div>`:'')+
+    (fundN?`<div class="nm" style="margin:-4px 2px 12px;font-size:12px">${fundN} disposal${fundN===1?' is':'s are'}
     of a fund (an ETF), marked <i>fund - check UK reporting-fund status</i>. The figures are worked out like a
     share's and are not changed here; ask your accountant whether each fund had UK reporting-fund status for
-    the period you held it, because that decides how its gain is taxed.</div>`:'';
-  el.innerHTML=modeChips+yearChips+banner+sum+
-    `<div class="sec-h">Disposals — UK CGT basis</div>`+dHtml+fundNote+excl+
+    the period you held it, because that decides how its gain is taxed.</div>`:'');
+  // Excess reportable income: a reporting fund's holders at the end of its reporting period are
+  // taxed on income it reports but does not pay, six months later; typed in from its UK report.
+  const eriHtml=eri.length?`<div class="sec-h">Reporting funds — excess reportable income</div><div class="card">`+eri.map(it=>
+    `<div class="row"><span>${escH(it.symbol)} · ${it.units} held at ${it.period_end} <span class="nm">(${it.income_type}, taxed ${it.distribution_date})</span></span>
+     <span>${it.entry_rejected?pill('entry not usable - see the warning at the top','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700')
+       :it.awaiting_report?pill('fund report due by '+it.distribution_date,'background:rgba(255,193,77,.12);color:var(--amber)')
+       :it.missing?pill('MISSING - enter from the fund\'s UK report','background:rgba(255,107,107,.18);color:#ff9b8b;font-weight:700')
+       :it.income_gbp==null?pill('no GBP rate yet','background:rgba(255,107,107,.12);color:#ff9b8b'):fmtGBP(it.income_gbp)}</span></div>`).join('')+
+    `<div class="nm" style="margin-top:6px">An HMRC reporting fund reports income each year that its holders are taxed on even when
+    nothing is paid out, on the fund distribution date six months after its period end; it also adds to the cost of the units.
+    A dividend-type amount is treated here as dividend income and counts against the £500 dividend allowance (added to the
+    dividend figures below when the year has payments); an interest-type amount is savings income. These funds are US trusts:
+    if HMRC treats one as a unit trust, its amount may be miscellaneous income instead - non-savings rates, no dividend
+    allowance (Offshore Funds (Tax) Regulations 2009 reg 96; HMRC HS265) - check with your accountant. Each figure comes from the fund's UK reporting-fund report, typed
+    into <b>execution/uk_fund_eri.json</b>; it is in the "Export for accountant" dividends file.</div></div>`:'';
+  const wrn=(TAX.warnings||[]);
+  const wrnHtml=wrn.length?`<div class="nm" style="margin:0 0 10px;padding:8px 10px;border-radius:8px;font-size:12px;background:rgba(255,193,77,.08);color:var(--amber)">
+    <b>To check:</b><br>${wrn.map(escH).join('<br>')}</div>`:'';
+  const chk=(TAX.check_symbols||[]);
+  const chkHtml=chk.length?`<div class="nm" style="margin:-4px 2px 12px;font-size:12px;color:var(--amber)">Not in the fund table
+    or the bot's share lists: <b>${chk.map(escH).join(', ')}</b>. If any of these is an ETF, it must be added to
+    execution/uk_funds.py - until then it is taxed as a share.</div>`:'';
+  el.innerHTML=modeChips+yearChips+banner+wrnHtml+sum+
+    `<div class="sec-h">Disposals — UK CGT basis</div>`+chkHtml+dHtml+fundNote+excl+
     `<div class="sec-h">Open positions — no taxable event yet</div>`+oHtml+
-    `<div class="sec-h">Dividends — UK dividend income</div>`+dvHtml+
+    eriHtml+
+    `<div class="sec-h">Dividends and fund interest — income tax</div>`+dvHtml+
     `<div class="sec-h">Currency conversions — normally not taxable</div>`+fxHtml+
     `<div class="nm" style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);font-size:11.5px">
-     Prepared on the UK share-matching basis (same-day, 30-day, Section 104) with GBP conversion at transaction-date
-     rates. General information, not tax advice — figures should be reviewed by a qualified accountant before filing.</div>`;
+     Prepared on the UK share-matching basis (same-day, 30-day, Section 104; for a fund that is not an HMRC reporting
+     fund, same-day, 30-day, then the latest earlier purchase first) with GBP conversion at transaction-date rates.
+     Fund status from HMRC's reporting-fund list. General information, not tax advice — figures should be reviewed by a
+     qualified accountant before filing.</div>`;
 }
 function exportTaxCSV(){
   if(!TAX||!TAXYEAR){alert('Tax data not loaded yet.');return;}
@@ -1663,41 +1783,66 @@ function exportTaxCSV(){
 // ticker is two securities (else empty), and "fund_check" - and the same two at the end of the
 // raw trades file and "fund_check" at the end of the dividends file. Every earlier column
 // keeps its place and its figures.
+// schema_version 3 (21 Dec 2026) adds, at the END again: tax_treatment, cgt_gain_loss_gbp,
+// offshore_income_gain_gbp, fund_isin and hmrc_status to the disposals file; fund_isin and
+// hmrc_status to the raw trades file; income_type and fund_isin to the dividends file.
+// gain_loss_gbp keeps its meaning (the computed gain); for a fund that is not an HMRC
+// reporting fund, cgt_gain_loss_gbp is its capital gains figure and offshore_income_gain_gbp
+// the part taxed as income.
 function taxCSV(TAX, TAXYEAR, today){
   const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
   const FC='fund - check UK reporting-fund status';
-  const fc=x=>isFund(x.symbol,x.ccy,x.name)?q(FC):'';
+  const fc=x=>(x.fund||x.income_type||isFund(x.symbol,x.ccy,x.name))?q(FC):'';
+  // A report built before 21 Dec 2026 has no treatment: a fund's row says "unclassified" rather
+  // than guess (it is rebuilt by the next publish).
+  const tt=d=>d.tax_treatment||(fc(d)?'unclassified':d.gain_gbp==null?'':d.gain_gbp>=0?'capital_gain':'capital_loss');
+  // a symbol in neither the fund table nor the share lists (uk_cgt check_symbols): said in the file too
+  const chk=new Set((TAX.check_symbols||[]).map(s=>String(s).split(' ')[0]));
+  const nt=x=>x.fund_note?q(x.fund_note):chk.has(x.symbol)?q('not in the fund table or the share lists - if this is an ETF it is a fund, not yet classified'):'';
   const disp=(TAX.disposals||[]).filter(d=>d.tax_year===TAXYEAR);
   let rows=[["disposal_id","tax_year","ticker","security_name","ccy","disposal_date","qty","matching_rules",
     "proceeds_local","fx_rate_disposal","proceeds_gbp","sell_fees_gbp","allowable_cost_gbp","gain_loss_gbp","basis_quality","provisional_until",
-    "security","fund_check"]];
+    "security","fund_check","tax_treatment","cgt_gain_loss_gbp","offshore_income_gain_gbp","fund_isin","hmrc_status","note"]];
   disp.forEach((d,i)=>rows.push([`D${today}-${String(i+1).padStart(3,'0')}`,d.tax_year,q(d.symbol),q(d.name),d.ccy,d.date,
     d.qty,d.rules.join('+'),d.proceeds_local,d.gbp_rate??'',d.proceeds_gbp??'',d.sell_fee_gbp??'',d.cost_gbp??'',d.gain_gbp??'',d.basis_quality,d.provisional_until??'',
-    d.security?q(d.security):'',fc(d)]));
-  const f1='﻿# schema_version=2\n# coverage_start='+(TAX.coverage_start||'pending')+'\n'+
-    '# schema 2 adds security (set only where one ticker is two securities) and fund_check (an ETF: check its UK reporting-fund status; figures unchanged)\n'+
+    d.security?q(d.security):'',fc(d),tt(d),(d.tax_treatment?d.cgt_gain_gbp:fc(d)?'':d.gain_gbp)??'',d.oig_gbp??'',
+    d.fund?d.fund.isin||'':'',d.fund?d.fund.hmrc:'',nt(d)]));
+  const f1='﻿# schema_version=3\n# coverage_start='+(TAX.coverage_start||'pending')+'\n'+
+    '# schema 2 adds security (set only where one ticker is two securities) and fund_check (an ETF)\n'+
+    '# schema 3 adds tax_treatment, cgt_gain_loss_gbp (the CGT figure), offshore_income_gain_gbp (a gain on a fund that is not an HMRC reporting fund: income tax, SA106), fund_isin, hmrc_status, note (open points for the accountant); gain_loss_gbp is the computed gain before that split\n'+
     rows.map(r=>r.join(',')).join('\n');
-  let raw=[["date","symbol","side","qty","price","ccy","gbp_rate","cost_gbp","source","security","fund_check"]];
+  let raw=[["date","symbol","side","qty","price","ccy","gbp_rate","cost_gbp","source","security","fund_check","fund_isin","hmrc_status","note"]];
   (TAX.disposals||[]).forEach(d=>raw.push([d.date,q(d.symbol),"SELL",d.qty,d.price_local,d.ccy,d.gbp_rate??'','',d.basis_quality,
-    d.security?q(d.security):'',fc(d)]));
+    d.security?q(d.security):'',fc(d),d.fund?d.fund.isin||'':'',d.fund?d.fund.hmrc:'',nt(d)]));
   // An open lot carries no currency of its own; its label names one where it has a label.
   // Without either, a ticker on the fund list in USD or HKD is marked (no JP or EU listing in
   // either stock list uses one of those codes).
-  const openFund=o=>{ const c=o.ccy||String(o.security||'').split(' ')[1]||'';
+  const openFund=o=>{ if(o.fund) return true; const c=o.ccy||String(o.security||'').split(' ')[1]||'';
     return c?isFund(o.symbol,c,o.name):(isFund(o.symbol,'USD',o.name)||isFund(o.symbol,'HKD',o.name)); };
   (TAX.open_positions||[]).forEach(o=>raw.push(['(open)',q(o.symbol),'HOLD',o.qty,'','','',o.cost_gbp??'',o.estimated?'ESTIMATED':'captured',
-    o.security?q(o.security):'',openFund(o)?q(FC):'']));
+    o.security?q(o.security):'',openFund(o)?q(FC):'',o.fund?o.fund.isin||'':'',o.fund?o.fund.hmrc:'',nt(o)]));
   const f2='﻿'+raw.map(r=>r.join(',')).join('\n');
   const dvp=((TAX.dividends||{}).payments||[]).filter(p=>p.tax_year===TAXYEAR);
   let dv=[["date","tax_year","ticker","type","ccy","gross_local","wht_local","net_local",
-    "fx_rate_payment_date","gross_gbp_uk_taxable","foreign_tax_withheld_gbp","net_received_gbp","status","fund_check"]];
+    "fx_rate_payment_date","gross_gbp_uk_taxable","foreign_tax_withheld_gbp","net_received_gbp","status","fund_check",
+    "income_type","fund_isin","note"]];
   dvp.forEach(p=>dv.push([p.date,p.tax_year,q(p.symbol),p.type||'dividend',p.ccy,p.gross_local,p.wht_local,p.net_local,
-    p.gbp_rate??'',p.gross_gbp??'',p.wht_gbp??'',p.net_gbp??'',p.estimated?'AWAITING_FX_RATE':'captured',fc(p)]));
+    p.gbp_rate??'',p.gross_gbp??'',p.wht_gbp??'',p.net_gbp??'',p.estimated?'AWAITING_FX_RATE':'captured',fc(p),
+    p.income_type||(fc(p)?'unclassified':'dividend'),p.fund_isin||'',p.income_note?q(p.income_note)
+    :chk.has(p.symbol)?q('not in the fund table or the share lists - if this is an ETF its payout may be interest; not yet classified'):'']));
+  // Excess reportable income (a reporting fund's, taxed on the fund distribution date): income too.
+  ((TAX.eri||{}).items||[]).filter(it=>it.tax_year===TAXYEAR).forEach(it=>dv.push([it.distribution_date,it.tax_year,
+    q(it.symbol),'excess_reportable_income',it.ccy||'',it.income_local??'','','',it.gbp_rate??'',it.income_gbp??'','','',
+    it.awaiting_report?'AWAITING_FUND_REPORT':it.missing?'MISSING_FUND_REPORT':it.income_gbp==null?'AWAITING_FX_RATE':'captured',
+    q(FC),it.income_type,it.isin||'',q(`${it.units} units held at the fund's period end ${it.period_end}`)]));
   const f3='﻿# UK dividend income: the GROSS GBP figure is the taxable amount. Foreign withholding may be\n'+
     '# claimable as Foreign Tax Credit Relief, capped at the LOWER of the treaty rate (US 15%) and the UK\n'+
     '# tax due on the same dividend — allowance-covered dividends generate no credit. Rows typed "pil"\n'+
     '# are substitute payments (NOT treaty dividends; manufactured-payment rules). Allowance £500/yr.\n'+
-    '# fund_check marks a payout from a fund (an ETF): a bond fund\'s distribution can be interest for UK tax.\n'+
+    '# fund_check marks a payout from a fund (an ETF). income_type "interest": a fund over 60% in interest-bearing\n'+
+    '# investments (ITTOIA 2005 s378A) - savings income, NOT a dividend: outside the dividend allowance.\n'+
+    '# A US fund set up as a trust may pay miscellaneous income rather than a dividend (reg 96; HS265): check.\n'+
+    '# Rows typed "excess_reportable_income": a reporting fund\'s reported income, taxed on the fund distribution date.\n'+
     dv.map(r=>r.join(',')).join('\n');
   return {f1, f2, f3};
 }

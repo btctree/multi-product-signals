@@ -139,7 +139,10 @@ def t1_tax_figures():
     want = want_disposals(rows)
     got = {d["symbol"]: d for d in rep["disposals"]}
     assert sorted(got) == sorted(want), sorted(got)
-    rule = {"USDU": ["same_day"]}
+    # every fund here is a NON-reporting fund (uk_funds.py): no s104 pool, its sale is
+    # matched last in, first out (TCGA s104(3), s106A(6)); one buy each, so the same cost
+    rule = {"USDU": ["same_day"], "TBF": ["lifo"], "BIL": ["lifo"], "PDBC": ["lifo"],
+            "3042": ["lifo"], "3046": ["lifo"]}
     for sym, w in want.items():
         d = got[sym]
         assert d["ccy"] == w["ccy"] and d["qty"] == w["qty"] and d["tax_year"] == "2026/27", (sym, d)
@@ -157,11 +160,23 @@ def t1_tax_figures():
     assert list(op) == ["BIL"] and op["BIL"]["qty"] == 30 and \
         abs(op["BIL"]["cost_gbp"] - want["BIL"]["open_cost"]) < 0.006, op
     y = rep["years"]["2026/27"]
-    gains = sum(w["gain"] for w in want.values() if w["gain"] >= 0)
+    # a non-reporting fund's GAIN is an offshore income gain (income, not CGT); its LOSS stays
+    # a capital loss; the share (7832) is CGT as always
+    funds = {"TBF", "USDU", "BIL", "PDBC", "3042", "3046"}
+    gains = sum(w["gain"] for s_, w in want.items() if w["gain"] >= 0 and s_ not in funds)
+    oig = sum(w["gain"] for s_, w in want.items() if w["gain"] > 0 and s_ in funds)
     losses = -sum(w["gain"] for w in want.values() if w["gain"] < 0)
     assert y["disposals"] == 7 and y["excluded_estimated"] == 0 and y["in_gains"] == 7
     assert abs(y["all_proceeds_gbp"] - sum(w["proceeds"] for w in want.values())) < 0.05
     assert abs(y["all_gains_gbp"] - gains) < 0.05 and abs(y["all_losses_gbp"] - losses) < 0.05
+    assert y["fund_disposals"] == 6 and y["oig_disposals"] == 4 and abs(y["all_oig_gbp"] - oig) < 0.05
+    assert y["oig_gbp"] == y["all_oig_gbp"] and oig > 0
+    for s_ in funds:
+        d, w = got[s_], want[s_]
+        assert d["fund"]["hmrc"] == "non_reporting" and d["tax_treatment"] == (
+            "offshore_income_gain" if w["gain"] > 0 else "capital_loss"), (s_, d)
+        assert d["cgt_gain_gbp"] == (0.0 if w["gain"] > 0 else d["gain_gbp"]), (s_, d)
+    assert "fund" not in got["7832"] and "tax_treatment" not in got["7832"]
     assert y["proceeds_gbp"] == y["all_proceeds_gbp"] and y["net_gain_gbp"] == y["all_net_gain_gbp"]
     print("t1 tax: TBF/USDU/BIL/PDBC in USD, 3042/3046 in HKD, 7832 in JPY - proceeds and cost per leg at "
           "each fill's own rate, fees in, same day and S104, two fills one disposal, BIL's open cost, "
@@ -269,6 +284,16 @@ const test=String.raw`(async()=>{
   // one ticker, two securities (1928 in JPY and in HKD): labelled on the tab and in the file
   TAX=C.tax1928; TAXYEAR=null; renderHistory(); R.tax1928=document.querySelector('#v-history').innerHTML;
   R.csv1928=taxCSV(C.tax1928, '2026/27', '20270401');
+  // reporting funds' excess reportable income; the year the tab opens on (fixed "today")
+  ukTaxYear=()=>'2026/27'; TAX=C.taxeri; TAXYEAR=null; renderHistory();
+  R.eriYear=TAXYEAR; R.eriTab=document.querySelector('#v-history').innerHTML;
+  R.eriCsv=taxCSV(C.taxeri, '2026/27', '20270401');
+  TAXYEAR='2027/28'; renderHistory(); R.eriTab2=document.querySelector('#v-history').innerHTML;
+  // a report built before the fund rules: its fund rows are not guessed
+  R.oldCsv=taxCSV(C.taxold, '2026/27', '20270401');
+  // open points: an excess-income entry not usable, a symbol in no list, unvalued excess income
+  ukTaxYear=()=>'2025/26'; TAX=C.taxchk; TAXYEAR=null; renderHistory();
+  R.chkTab=document.querySelector('#v-history').innerHTML; R.chkCsv=taxCSV(C.taxchk, '2025/26', '20260601');
   R.fund=[['TBF','USD'],['USDU','USD'],['BIL','USD'],['PDBC','USD'],['3042','HKD'],['3046','HKD'],
           ['3042.HK','HKD'],['03042','HKD'],['3042','JPY'],['7832','JPY'],['NTRS','USD','Northern Trust'],
           ['XYZ','USD','Some Index ETF'],['ZROZ','USD'],['TBF','EUR']].map(a=>isFund(a[0],a[1],a[2]));
@@ -289,7 +314,7 @@ def _node():
     return shutil.which("node") or shutil.which(os.environ.get("MPS_NODE") or "")
 
 
-def _run(tax, day, tax1928):
+def _run(tax, day, tax1928, taxeri=None, taxold=None):
     node = _node()
     if not node:
         return None
@@ -297,7 +322,10 @@ def _run(tax, day, tax1928):
     try:
         js, cases = os.path.join(tmp, "h.js"), os.path.join(tmp, "cases.json")
         io.open(js, "w", encoding="utf-8").write(_HARNESS)
-        io.open(cases, "w", encoding="utf-8").write(json.dumps({"tax": tax, "day": day, "tax1928": tax1928}))
+        io.open(cases, "w", encoding="utf-8").write(json.dumps({"tax": tax, "day": day, "tax1928": tax1928,
+                                                                   "taxeri": taxeri or eri_case(),
+                                                                   "taxold": taxold or old_case(tax),
+                                                                   "taxchk": chk_case()}))
         p = subprocess.run([node, js, PAGE, cases], capture_output=True, timeout=180)
         out = p.stdout.decode("utf-8", "replace")
         assert p.returncode == 0 and "@@" in out, \
@@ -324,16 +352,23 @@ def t3_tax_tab(R, rep):
         js = lambda v: str(int(v)) if float(v).is_integer() else repr(float(v))   # as JS prints it
         assert "%s %s</span><span>%s %s</span>" % (js(d["price_local"]), d["ccy"], js(d["proceeds_local"]),
                                                    d["ccy"]) in card, (d["symbol"], d["ccy"])
-        assert ("fund - check UK reporting-fund status" in card) == (d["symbol"] in funds), d["symbol"]
+        # each fund sale shows its UK treatment (21 Dec 2026), a share's shows none
+        assert ("NON-REPORTING FUND" in card) == (d["symbol"] in funds), d["symbol"]
+        if d.get("tax_treatment") == "offshore_income_gain":
+            assert "gain taxed as INCOME" in card and gbp(d["oig_gbp"]) in card, d["symbol"]
+        elif d["symbol"] in funds:
+            assert "loss stays a capital loss" in card, d["symbol"]
+        assert "fund - check UK reporting-fund status" not in card, d["symbol"]
     y = rep["years"]["2026/27"]
-    for k in ("all_proceeds_gbp", "all_gains_gbp", "all_net_gain_gbp"):
+    for k in ("all_proceeds_gbp", "all_gains_gbp", "all_net_gain_gbp", "all_oig_gbp"):
         assert gbp(y[k]) in h, k
-    assert "6 disposals are\n    of a fund (an ETF)" in h or "6 disposals are" in h
-    assert "are not changed here" in h
+    i = h.index("Offshore income gains · 2026/27")
+    assert gbp(y["all_oig_gbp"]) in h[i:i + 600] and "4 of 6" in h[i:i + 900], h[i:i + 900]
+    assert "6 disposals are\n    of a fund (an ETF), taxed by its status on HMRC" in h
     assert R["fund"] == [True, True, True, True, True, True, True, True, False, False, False, True, True, False], \
         R["fund"]
     print("t3 Tax tab: every disposal's proceeds, fee, cost and gain printed as uk_cgt made them, in its "
-          "currency; only the six fund sales marked 'fund - check UK reporting-fund status' (by symbol "
+          "currency; only the six fund sales marked NON-REPORTING FUND with their UK treatment (by symbol "
           "AND currency: a JP '3042' is not a fund) OK")
 
 
@@ -352,19 +387,25 @@ def t3b_fund_marks_csv_and_labels(R, rep):
     h = R["tax"]
     # M1: one line by the year's totals - the SA108 figures include the funds
     i = h.index("UK Capital Gains summary")
-    assert "These totals include 6 fund disposals" in h[i:h.index("Export for accountant", i)]
-    # M2: a fund's payout carries the mark; a share's does not; nothing else changes
-    dv = h[h.index("Dividends — UK dividend income"):]
+    assert "6 of these disposals are\n        funds (ETFs)" in h[i:h.index("Export for accountant", i)]
+    # a bond fund's payout is interest for UK tax (BIL), totalled apart; a share's is a dividend
+    dv = h[h.index("Dividends and fund interest — income tax"):]
     bil = dv[dv.index("<b>BIL</b>"):dv.index("</div></div>", dv.index("<b>BIL</b>"))]
     cop = dv[dv.index("<b>COP</b>"):dv.index("</div></div>", dv.index("<b>COP</b>"))]
-    assert FC in bil and FC not in cop, (bil[:300], cop[:300])
-    assert "1 payment is from a fund (an ETF)" in dv and "taxed in the UK as interest" in dv
+    assert "fund · INTEREST for UK tax" in bil and "fund ·" not in cop and FC not in bil, (bil[:300], cop[:300])
     pays = {p["symbol"]: p for p in rep["dividends"]["payments"]}
+    dy = rep["dividends"]["years"]["2026/27"]
+    assert pays["BIL"]["income_type"] == "interest" and "income_type" not in pays["COP"]
+    assert dy["interest_payments"] == 1 and dy["interest_gross_gbp"] == pays["BIL"]["gross_gbp"]
+    assert dy["payments"] == 1 and dy["gross_gbp"] == pays["COP"]["gross_gbp"], dy
+    j = dv.index("Interest from bond funds · 2026/27")
+    assert gbp(dy["interest_gross_gbp"]) in dv[j:j + 500], dv[j:j + 500]
     assert ("−£" if pays["BIL"]["net_gbp"] < 0 else "£") + "{:,.2f}".format(abs(pays["BIL"]["net_gbp"])) in bil
-    # M1: the files - schema 2, two new columns at the end, every earlier column as before
+    # the files - schema 3: five more columns at the end, every earlier column as before
     c1, r1 = _csv(R["csv"]["f1"])
-    assert c1[0] == "# schema_version=2" and any("fund_check" in c for c in c1), c1
-    assert r1[0][-2:] == ["security", "fund_check"] and r1[0][:16] == [
+    assert c1[0] == "# schema_version=3" and any("fund_check" in c for c in c1), c1
+    assert r1[0][16:] == ["security", "fund_check", "tax_treatment", "cgt_gain_loss_gbp",
+                          "offshore_income_gain_gbp", "fund_isin", "hmrc_status", "note"] and r1[0][:16] == [
         "disposal_id", "tax_year", "ticker", "security_name", "ccy", "disposal_date", "qty", "matching_rules",
         "proceeds_local", "fx_rate_disposal", "proceeds_gbp", "sell_fees_gbp", "allowable_cost_gbp",
         "gain_loss_gbp", "basis_quality", "provisional_until"], r1[0]
@@ -375,15 +416,26 @@ def t3b_fund_marks_csv_and_labels(R, rep):
         assert row[4] == d["ccy"] and abs(float(row[10]) - d["proceeds_gbp"]) < 1e-9 \
             and abs(float(row[13]) - d["gain_gbp"]) < 1e-9, row
         assert row[16] == "" and row[17] == (FC if row[2] in FUNDS else ""), row
+        assert row[18] == d.get("tax_treatment", "capital_gain" if d["gain_gbp"] >= 0 else "capital_loss"), row
+        assert abs(float(row[19]) - d.get("cgt_gain_gbp", d["gain_gbp"])) < 1e-9, row
+        assert row[20] == ("" if d.get("oig_gbp") is None else str(d["oig_gbp"]).rstrip("0").rstrip(".")
+                           if "." in str(d["oig_gbp"]) else str(d["oig_gbp"])) or \
+            abs(float(row[20] or 0) - (d.get("oig_gbp") or 0)) < 1e-9, row
+        assert (row[21], row[22]) == ((d["fund"]["isin"], "non_reporting") if row[2] in FUNDS else ("", "")), row
     _, r2 = _csv(R["csv"]["f2"])
-    assert r2[0][-2:] == ["security", "fund_check"]
+    assert r2[0][9:] == ["security", "fund_check", "fund_isin", "hmrc_status", "note"], r2[0]
     sells = [r for r in r2[1:] if r[2] == "SELL"]
-    assert all(r[-1] == (FC if r[1] in FUNDS else "") for r in sells), sells
-    assert [r for r in r2[1:] if r[2] == "HOLD"] == [["(open)", "BIL", "HOLD", "30", "", "", "", "2141.57",
-                                                     "captured", "", FC]] or \
-        [r[-1] for r in r2[1:] if r[2] == "HOLD"] == [FC], [r for r in r2[1:] if r[2] == "HOLD"]
+    assert all(r[10] == (FC if r[1] in FUNDS else "") for r in sells), sells
+    assert all(r[12] == ("non_reporting" if r[1] in FUNDS else "") for r in sells), sells
+    # BIL's open 30: 30 x 91.50 x 0.781 + its share of the buy fee (the old expected 2141.57 was
+    # wrong; the old check passed through its "or" branch)
+    assert [r for r in r2[1:] if r[2] == "HOLD"] == [["(open)", "BIL", "HOLD", "30", "", "", "", "2144.31",
+                                                     "captured", "", FC, "US78468R6633", "non_reporting", ""]], \
+        [r for r in r2[1:] if r[2] == "HOLD"]
     c3, r3 = _csv(R["csv"]["f3"])
-    assert r3[0][-1] == "fund_check" and {r[2]: r[-1] for r in r3[1:]} == {"BIL": FC, "COP": ""}, r3
+    assert r3[0][-4:] == ["fund_check", "income_type", "fund_isin", "note"] and \
+        {r[2]: r[-4:] for r in r3[1:]} == {"BIL": [FC, "interest", "US78468R6633", ""],
+                                           "COP": ["", "dividend", "", ""]}, r3
     # L1: one ticker, two securities - never two identical "1928" rows
     t = R["tax1928"]
     assert "1928 <span class=\"pill\" title=\"1928 JPY" in t and "JPY · JP</span> · sold 100" in t, \
@@ -391,11 +443,102 @@ def t3b_fund_marks_csv_and_labels(R, rep):
     assert "HKD · HK</span> · 400" in t, "the open HK lot is not told apart"
     _, s1 = _csv(R["csv1928"]["f1"])
     assert s1[1][2] == "1928" and s1[1][16].startswith("1928 JPY"), s1[1]
-    _, s2 = _csv(R["csv1928"]["f2"])
+    _, s2 = _csv(R["csv1928"]["f2"])  # noqa
     assert {r[2]: r[9].split(" conid")[0] for r in s2[1:]} == {"SELL": "1928 JPY", "HOLD": "1928 HKD"}, s2
-    print("t3b funds: a line by the year's totals, the mark on fund payouts (not on a share's), the CSV at "
-          "schema 2 with security and fund_check at the end and every earlier column unchanged; one ticker "
+    print("t3b funds: a line by the year's totals, BIL's payout as interest (COP's a dividend), the CSV at "
+          "schema 3 with the tax columns at the end and every earlier column unchanged; one ticker "
           "two securities shown as 1928 JPY · JP and 1928 HKD · HK on the tab and in the files OK")
+
+
+def eri_case():
+    """MSFT sold; SMH (a reporting fund, year end 30 Sep) held at 30 Sep 2026, its excess
+    income entered; GDX (year end 31 Dec) held at 31 Dec 2026, its report not due until 30 Jun
+    2027 (taxed 2027/28); COP's dividend. Built on 15 Jan 2027."""
+    rows = [fill("MSFT", "BOT", 10, 400.0, "USD", "2026-12-16", 1.0), fill("MSFT", "SLD", 10, 420.0, "USD", "2027-01-20", 1.0),
+            fill("SMH", "BOT", 100, 300.0, "USD", "2026-12-17", 1.0), fill("GDX", "BOT", 50, 40.0, "USD", "2026-12-18", 1.0)]
+    for r in rows[2:]:                    # bought before the period ends
+        r["date"] = {"SMH": "2026-06-01", "GDX": "2026-06-01"}[r["symbol"]]
+    eri = [{"isin": "US92189F6768", "period_end": "2026-09-30", "per_unit": 0.5, "ccy": "USD",
+            "gbp_rate": 0.75, "source": "test"}]
+    return uk_cgt.compute(rows, today=date(2027, 1, 25), div_rows=DIVS[2:], eri=eri)
+
+
+def chk_case():
+    """SMH held at 30 Sep 2025, its excess-income entry typed as '0,04' (not usable); ZQZZ, in
+    neither the fund table nor the share lists, bought and sold; an MSFT dividend. 1 Jun 2026."""
+    def r(sym, side, qty, px, day):
+        _n[0] += 1
+        return {"execId": "v19chk.%04d" % _n[0], "date": day, "ts": day + " 14:30", "symbol": sym,
+                "con_id": 0, "sec_type": "STK", "side": side, "qty": float(qty), "price": px, "ccy": "USD",
+                "commission": 1.0, "commission_ccy": "USD", "gbp_rate": 0.8, "gbp_rate_commission": 0.8,
+                "source": "api", "name": "", "flags": []}
+    rows = [r("SMH", "BOT", 100, 300.0, "2025-06-02"), r("ZQZZ", "BOT", 10, 50.0, "2025-07-01"),
+            r("ZQZZ", "SLD", 10, 55.0, "2025-08-01"),
+            # QQQ: a pre-listing lot at a loss and a later lot at a gain, sold together
+            r("QQQ", "BOT", 10, 700.0, "2024-06-03"), r("QQQ", "BOT", 10, 300.0, "2025-01-06"),
+            r("QQQ", "SLD", 20, 550.0, "2025-06-02"),
+            # TLT: a sale with no GBP rate yet
+            r("TLT", "BOT", 10, 90.0, "2025-05-01"), dict(r("TLT", "SLD", 10, 92.0, "2025-08-01"), gbp_rate=None)]
+    divs = [{"id": "chk1", "date": "2025-12-01", "symbol": "MSFT", "ccy": "USD", "amount": 600.0,
+             "type": "dividend", "gbp_rate": 0.8, "description": "MSFT CASH DIVIDEND"},
+            {"id": "chk2", "date": "2025-07-15", "symbol": "ZQZZ", "ccy": "USD", "amount": 5.0,
+             "type": "dividend", "gbp_rate": 0.8, "description": "ZQZZ CASH DIVIDEND"}]
+    eri = [{"isin": "US92189F6768", "period_end": "2025-09-30", "per_unit": "0,04", "ccy": "USD",
+            "gbp_rate": 0.79, "source": "test"}]
+    return uk_cgt.compute(rows, today=date(2026, 6, 1), div_rows=divs, eri=eri)
+
+
+def old_case(rep):
+    """The same report as uk_cgt built it before the fund rules (21 Dec 2026)."""
+    old = json.loads(json.dumps(rep))
+    for d in old["disposals"] + old["open_positions"]:
+        for k in ("fund", "tax_treatment", "cgt_gain_gbp", "oig_gbp", "fund_note", "held_since"):
+            d.pop(k, None)
+    for p in old["dividends"]["payments"]:
+        for k in ("income_type", "fund_isin", "income_note"):
+            p.pop(k, None)
+    return old
+
+
+def t3c_excess_income_and_old_reports(R):
+    assert R["eriYear"] == "2026/27", "the tab opened on %s, not the year we are in" % R["eriYear"]
+    t = R["eriTab"]
+    i = t.index("Reporting funds — excess reportable income")
+    assert "SMH · 100 held at 2026-09-30" in t[i:] and "£37.50" in t[i:i + 2000], t[i:i + 800]
+    assert "+ excess reportable income (dividend), see above" in t, "not added to the dividend allowance figures"
+    assert i < t.index("UK dividend income") and "dividend figures below" in t[i:i + 3000], "cross-references"
+    assert "reg 96" in t[i:i + 3000], "the trust-form point is not in the excess income card"
+    _, r3 = _csv(R["eriCsv"]["f3"])
+    e = [r for r in r3[1:] if r[3] == "excess_reportable_income"]
+    assert len(e) == 1 and e[0][2] == "SMH" and e[0][9] == "37.5" and e[0][12] == "captured" and \
+        e[0][14] == "dividend", e
+    t2 = R["eriTab2"]
+    assert "GDX · 50 held at 2026-12-31" in t2 and "fund report due by 2027-06-30" in t2, t2[-2500:]
+    assert "MISSING" not in t2 and "Export for accountant" in t2
+    _, o1 = _csv(R["oldCsv"]["f1"])
+    funds = [r for r in o1[1:] if r[2] in FUNDS]
+    assert funds and all(r[18] == "unclassified" and r[19] == "" for r in funds), funds
+    assert all(r[18] in ("capital_gain", "capital_loss") for r in o1[1:] if r[2] not in FUNDS)
+    _, o3 = _csv(R["oldCsv"]["f3"])
+    assert {r[2]: r[14] for r in o3[1:]} == {"BIL": "unclassified", "COP": "dividend"}, o3
+    c = R["chkTab"]
+    assert "To check:" in c and "not a number" in c, "the report's warnings are not shown"
+    assert "entry not usable" in c and "MISSING" not in c, "a rejected entry reads as missing"
+    assert "not valued yet and not included" in c, "the allowance verdict ignores unvalued excess income"
+    assert "ZQZZ USD" in c
+    h1, c1 = _csv(R["chkCsv"]["f1"])
+    z = [x for x in c1[1:] if x[2] == "ZQZZ"]
+    assert len(z) == 1 and "not yet classified" in z[0][-1], z
+    assert "can be read two ways" in c and "still to be valued; on the other reading above" in c, \
+        "the other reading is not shown"
+    assert "from a symbol in neither" in c, "a payout from an unknown symbol is not marked"
+    _, c3 = _csv(R["chkCsv"]["f3"])
+    zd = [x for x in c3[1:] if x[2] == "ZQZZ"]
+    assert len(zd) == 1 and "payout may be interest" in zd[0][-1], zd
+    print("t3c excess reportable income: the tab opens on the year we are in, the income is listed, "
+          "added to the allowance figures and exported; a report not yet due says so; an old report's "
+          "fund rows export as unclassified; warnings, a rejected entry, unvalued income and an "
+          "unknown symbol are shown and exported OK")
 
 
 def t4_calendar(R, day):
@@ -443,6 +586,7 @@ if __name__ == "__main__":
     else:
         t3_tax_tab(R, rep)
         t3b_fund_marks_csv_and_labels(R, rep)
+        t3c_excess_income_and_old_reports(R)
         t4_calendar(R, day)
         t5_history(R)
     print("ALL V19 RECORDS TESTS PASS" if R is not None else
