@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-22 09:25 UTC",
- "netliq": 200929,
+ "updated": "2026-12-22 10:00 UTC",
+ "netliq": 200936,
  "base_ccy": "HKD",
  "cash": {
   "JPY": 345889,
@@ -1178,9 +1178,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-21 23:35 UTC",
+  "at": "2026-12-22 10:00 UTC",
   "dry": false,
-  "commit": "d101ef609f82",
+  "commit": "968f13ffb3dc",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1216,7 +1216,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-21 23:35 UTC",
+  "at": "2026-12-22 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1386,19 +1386,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-21 23:35 UTC",
+  "at": "2026-12-22 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-21",
   "first_day": "2026-07-20",
-  "netliq": 200818,
+  "netliq": 200936,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.11,
+  "fall_pct": 5.05,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1418,47 +1418,25 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-21 23:35 UTC",
+  "at": "2026-12-22 10:00 UTC",
   "book_as_of": "2026-12-21",
   "book_generated_utc": "2026-12-21T22:43:23Z",
   "book_source": "file",
   "settled_close": "2026-12-21",
   "stale": false,
   "trading_nav_hkd": 200701.84,
-  "orders": [
-   {
-    "symbol": "BIL",
-    "action": "BUY",
-    "qty": 88,
-    "ccy": "USD",
-    "px_local": 91.5800018311,
-    "est_hkd": 63099.87,
-    "kind": "rebalance",
-    "reason": "ETF sleeve rebalance: V19's first evening on this account",
-    "lot": 1,
-    "book": "fund",
-    "stk": 0,
-    "etf": 88,
-    "kinds": [
-     "fund"
-    ],
-    "min_qty": 1
-   }
-  ],
+  "orders": [],
   "skips": [],
   "refused": null,
   "whatif": [],
-  "working": [],
+  "working": [
+   {
+    "symbol": "BIL",
+    "action": "BUY",
+    "qty": 79
+   }
+  ],
   "method": "own account",
-  "nav_parts": {
-   "free_cash": 74462,
-   "free_cash_parts": [
-    "EUR 28,099",
-    "JPY 16,752",
-    "USD 29,611"
-   ],
-   "working_buys": 0
-  },
   "own": {
    "since": "2026-12-21",
    "close": "2026-12-21",
@@ -1492,27 +1470,28 @@
     "bar": 3029
    }
   },
-  "preflight": [
+  "repeat": true,
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
+   {
+    "symbol": "TBF",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
    {
     "symbol": "BIL",
-    "qty": 88,
-    "limit": 92.04,
-    "ok": true,
-    "amount": "8,059.92 USD (88 Shares)",
-    "commission": "1.00 USD",
-    "total": "8,060.92 USD",
-    "warn": "If your order is not immediately executable, our systems may, depending on market conditions, reject your order if its limit price is more than the allowed amount away from the reference price at that",
-    "verdict": "ok"
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "USDU",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
    }
   ],
-  "results": [
-   {
-    "symbol": "BIL",
-    "action": "BUY",
-    "qty": 79,
-    "status": "sent",
-    "note": ""
-   }
-  ]
+  "results": []
  }
 }

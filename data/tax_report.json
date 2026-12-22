@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-21 23:35 UTC",
+ "generated": "2026-12-22 10:00 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -3474,6 +3474,24 @@
    "price": 1.07025,
    "ccy": "USD",
    "gbp_value": 2757.33,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "USD",
+   "qty": 1.99,
+   "price": 7.82643,
+   "ccy": "HKD",
+   "gbp_value": 1.56,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "USD",
+   "qty": 0.01,
+   "price": 7.82648,
+   "ccy": "HKD",
+   "gbp_value": 0.01,
    "side": "SLD"
   }
  ],
