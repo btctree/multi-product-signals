@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-22 10:00 UTC",
+ "generated": "2026-12-22 18:20 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -2636,8 +2636,8 @@
  "open_positions": [
   {
    "symbol": "BIL",
-   "qty": 19.0,
-   "cost_gbp": 1363.04,
+   "qty": 98.0,
+   "cost_gbp": 6999.8,
    "estimated": false,
    "fund": {
     "isin": "US78468R6633",
@@ -3492,6 +3492,51 @@
    "price": 7.82648,
    "ccy": "HKD",
    "gbp_value": 0.01,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "EUR",
+   "qty": 1149.77,
+   "price": 1.07093,
+   "ccy": "USD",
+   "gbp_value": 962.36,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "EUR",
+   "qty": 0.02,
+   "price": 1.06993,
+   "ccy": "USD",
+   "gbp_value": 0.02,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "EUR",
+   "qty": 60.32,
+   "price": 1.06953,
+   "ccy": "USD",
+   "gbp_value": 50.42,
+   "side": "SLD"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "USD",
+   "qty": 2138.0,
+   "price": 161.757,
+   "ccy": "JPY",
+   "gbp_value": 1671.8,
+   "side": "BOT"
+  },
+  {
+   "date": "2026-12-22",
+   "symbol": "EUR",
+   "qty": 1149.75,
+   "price": 1.06998,
+   "ccy": "USD",
+   "gbp_value": 961.49,
    "side": "SLD"
   }
  ],
