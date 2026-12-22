@@ -1,11 +1,10 @@
 {
- "updated": "2026-12-22 14:25 UTC",
- "netliq": 200959,
+ "updated": "2026-12-22 15:25 UTC",
+ "netliq": 200868,
  "base_ccy": "HKD",
  "cash": {
-  "JPY": 345889,
-  "EUR": 60,
-  "USD": 7303
+  "JPY": 53,
+  "USD": 2292
  },
  "excluded_cash": 0,
  "earmark_marker": 0,
@@ -24,8 +23,8 @@
   {
    "symbol": "BIL",
    "ib_symbol": "BIL",
-   "qty": 19.0,
-   "avg_cost": 91.6326,
+   "qty": 98.0,
+   "avg_cost": 91.3586,
    "ccy": "USD",
    "entry": 91.57,
    "stop": 0,
