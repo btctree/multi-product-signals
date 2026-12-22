@@ -67,7 +67,8 @@ date gives a `WARNING stale` line, never a failure.
 
 ## The nightly job (`.github/workflows/growth-sims.yml`)
 
-- Runs after each run of the `V19 target book` and `D3+E1 shadow curve (original model)` jobs on main, on a release of this
+- Runs after each run of the `V19 target book` and `D3+E1 shadow curve (original model)` jobs on main (GitHub reads those
+  names as patterns, so the workflow writes the second with its `+` escaped: `'D3\+E1 ...'`), on a release of this
   folder or the workflow, by hand, and at 04:15 UTC Tue-Sat as a backstop.
 - Two build jobs (read-only token) RESTORE the two jobs' newest caches and never save or build one. No cache yet: the line
   is skipped with a notice. The runners read the caches offline (no price download).

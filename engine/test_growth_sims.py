@@ -573,7 +573,20 @@ def t13_the_workflow_text():
         assert first.startswith("name: "), first
         names.append(first[len("name: "):].strip())
     assert names == ["V19 target book", "D3+E1 shadow curve (original model)"], names
-    assert '    workflows: ["V19 target book", "D3+E1 shadow curve (original model)"]' in text
+    # GitHub reads these as patterns (+ * ? ! [ ] special; a backslash makes the next character literal): each must be
+    # its job's name with every special character escaped, or it never matches (the D3+E1 job's "+", 21 Dec 2026)
+    line = next(l for l in text.splitlines() if l.startswith("    workflows: "))
+    assert line == "    workflows: [\"V19 target book\", 'D3\\+E1 shadow curve (original model)']", line
+    items = re.findall(r'"([^"]*)"|\'([^\']*)\'', line[len("    workflows: "):])
+    pats = [a or b for a, b in items]
+
+    def gh_literal(name):
+        return "".join("\\" + ch if ch in "\\*?+![]" else ch for ch in name)
+
+    assert pats == [gh_literal(n) for n in names], (pats, [gh_literal(n) for n in names])
+    for pat, name in zip(pats, names):
+        unescaped = re.sub(r"\\(.)", r"\1", pat)
+        assert unescaped == name and not re.search(r"(?<!\\)[*?+!\[\]]", pat), pat
     assert "    types: [completed]\n    branches: [main]" in text
     assert '    paths: ["engine/growth_sims/**", ".github/workflows/growth-sims.yml"]' in text
     assert "  workflow_dispatch:\n" in text and '    - cron: "15 4 * * 2-6"' in text

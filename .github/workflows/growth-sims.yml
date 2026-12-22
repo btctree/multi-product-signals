@@ -13,6 +13,9 @@ name: Growth sims (models from 20 Jul)
 #
 # WHEN: after each run of the two nightly model jobs on main (they refresh the caches this job reads), on a release of this job,
 # by hand, and at 04:15 UTC Tue-Sat as a backstop. A night with nothing new writes nothing and commits nothing.
+# GitHub reads the workflow_run names below as PATTERNS, where + * ? ! [ ] are special: the D3+E1 job's name must be written
+# with its "+" escaped ('D3\+E1 ...', single-quoted so the backslash stays). Unescaped, it never matched (21-22 Dec 2026: only
+# the V19 job's runs started this one).
 #
 # READ-ONLY CACHES: this job only RESTORES the two jobs' newest caches; it never saves one and never builds one from nothing. No
 # cache yet -> that line is skipped with a notice (green). Both runners read their cache offline: no price download here.
@@ -23,7 +26,7 @@ name: Growth sims (models from 20 Jul)
 
 on:
   workflow_run:
-    workflows: ["V19 target book", "D3+E1 shadow curve (original model)"]
+    workflows: ["V19 target book", 'D3\+E1 shadow curve (original model)']
     types: [completed]
     branches: [main]
   push:
