@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "tickers": [
     "TXN",
     "WMT",
@@ -265,7 +265,6 @@
     "ZS=F",
     "KC=F",
     "SB=F",
-    "CC=F",
     "CT=F",
     "GLD",
     "SLV",
@@ -2042,6 +2041,13 @@
         "TECH"
       ],
       "via": "no Yahoo data 5 days running (delisted/renamed?)"
+    },
+    {
+      "date": "2026-12-23",
+      "tickers": [
+        "CC=F"
+      ],
+      "via": "no Yahoo data 5 days running (delisted/renamed?)"
     }
   ],
   "add_reasons": {
@@ -2859,12 +2865,9 @@
     "6594.T": "analyst: near 52w high",
     "MSTR": "analyst: +41% momentum"
   },
-  "lowvol_strikes": {
-    "0868.HK": 2
-  },
+  "lowvol_strikes": {},
   "nodata_strikes": {
     "EA": 4,
-    "WBD": 4,
-    "CC=F": 4
+    "WBD": 4
   }
 }
