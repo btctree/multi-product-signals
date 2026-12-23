@@ -1,12 +1,189 @@
 {
  "flex": {
-  "checked": "2026-12-23 21:22 UTC",
-  "error": "Flex SendRequest: Token has expired.",
-  "status": "token_expired"
+  "broker_interest_paid": [
+   {
+    "amount": 0.61,
+    "amount_gbp": 0.52,
+    "ccy": "EUR",
+    "date": "2026-08-05",
+    "description": "EUR CREDIT INT FOR JUL-2026",
+    "gbp_rate": 0.8572,
+    "id": "4865686404",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.89,
+    "amount_gbp": 0.76,
+    "ccy": "EUR",
+    "date": "2026-07-06",
+    "description": "EUR CREDIT INT FOR JUN-2026",
+    "gbp_rate": 0.85538,
+    "id": "4783688566",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.79,
+    "amount_gbp": 0.68,
+    "ccy": "EUR",
+    "date": "2026-06-03",
+    "description": "EUR CREDIT INT FOR MAY-2026",
+    "gbp_rate": 0.8637,
+    "id": "4692758307",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.89,
+    "amount_gbp": 0.77,
+    "ccy": "EUR",
+    "date": "2026-05-05",
+    "description": "EUR CREDIT INT FOR APR-2026",
+    "gbp_rate": 0.86343,
+    "id": "4606193347",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.86,
+    "amount_gbp": 0.75,
+    "ccy": "EUR",
+    "date": "2026-04-06",
+    "description": "EUR CREDIT INT FOR MAR-2026",
+    "gbp_rate": 0.87253,
+    "id": "4537523789",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.83,
+    "amount_gbp": 0.72,
+    "ccy": "EUR",
+    "date": "2026-03-04",
+    "description": "EUR CREDIT INT FOR FEB-2026",
+    "gbp_rate": 0.8705,
+    "id": "4458701205",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.89,
+    "amount_gbp": 0.77,
+    "ccy": "EUR",
+    "date": "2026-02-04",
+    "description": "EUR CREDIT INT FOR JAN-2026",
+    "gbp_rate": 0.8616,
+    "id": "4395992840",
+    "source": "flex",
+    "type": "broker_interest"
+   },
+   {
+    "amount": 0.9,
+    "amount_gbp": 0.78,
+    "ccy": "EUR",
+    "date": "2026-01-06",
+    "description": "EUR CREDIT INT FOR DEC-2025",
+    "gbp_rate": 0.8663,
+    "id": "4324299631",
+    "source": "flex",
+    "type": "broker_interest"
+   }
+  ],
+  "checked": "2026-12-23 22:21 UTC",
+  "error": "",
+  "has_interest_section": true,
+  "has_open_div_section": true,
+  "interest_accruals": [
+   {
+    "accrued_local": 6.66,
+    "ccy": "EUR",
+    "ending_base": null,
+    "ending_local": 0.0,
+    "from_date": "2025-12-23",
+    "fx_to_base": null,
+    "reversal_local": -6.66,
+    "starting_local": 0.0,
+    "to_date": "2026-12-22"
+   }
+  ],
+  "open_dividends": [
+   {
+    "ccy": "USD",
+    "code": "",
+    "con_id": 296457239,
+    "description": "SS SPDR BB 1-3M T-BILL ETF",
+    "ex_date": "2026-12-22",
+    "fx_to_base": 7.8341,
+    "gbp_rate": 0.78357,
+    "gross_base": 47.47,
+    "gross_gbp": 4.75,
+    "gross_local": 6.06,
+    "gross_rate": 0.318763,
+    "net_base": 33.22,
+    "net_gbp": 3.32,
+    "net_local": 4.24,
+    "pay_date": "2026-12-28",
+    "qty": 19.0,
+    "symbol": "BIL",
+    "tax_base": 14.26,
+    "tax_gbp": 1.43,
+    "tax_local": 1.82,
+    "wht_pct": 30.0
+   },
+   {
+    "ccy": "USD",
+    "code": "",
+    "con_id": 4661,
+    "description": "AUTOMATIC DATA PROCESSING",
+    "ex_date": "2026-12-11",
+    "fx_to_base": 7.8341,
+    "gbp_rate": 0.78357,
+    "gross_base": 133.96,
+    "gross_gbp": 13.4,
+    "gross_local": 17.1,
+    "gross_rate": 1.9,
+    "net_base": 93.77,
+    "net_gbp": 9.38,
+    "net_local": 11.97,
+    "pay_date": "2027-01-01",
+    "qty": 9.0,
+    "symbol": "ADP",
+    "tax_base": 40.19,
+    "tax_gbp": 4.02,
+    "tax_local": 5.13,
+    "wht_pct": 30.0
+   },
+   {
+    "ccy": "USD",
+    "code": "",
+    "con_id": 12869,
+    "description": "THERMO FISHER SCIENTIFIC INC",
+    "ex_date": "2026-12-15",
+    "fx_to_base": 7.8341,
+    "gbp_rate": 0.78357,
+    "gross_base": 7.36,
+    "gross_gbp": 0.74,
+    "gross_local": 0.94,
+    "gross_rate": 0.47,
+    "net_base": 5.17,
+    "net_gbp": 0.52,
+    "net_local": 0.66,
+    "pay_date": "2027-01-15",
+    "qty": 2.0,
+    "symbol": "TMO",
+    "tax_base": 2.19,
+    "tax_gbp": 0.22,
+    "tax_local": 0.28,
+    "wht_pct": 29.8
+   }
+  ],
+  "status": "ok",
+  "updated": "2026-12-23 22:21 UTC"
  },
  "live_ledger": {
   "base_ccy": "HKD",
-  "div_base": 608.8,
+  "div_base": 608.9,
   "div_ccy": {
    "USD": 77.7
   },
@@ -14,11 +191,11 @@
    "EUR": 8.370571,
    "HKD": 1.0,
    "JPY": 0.04847655,
-   "USD": 7.8350453
+   "USD": 7.835205
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-23 21:25 UTC"
+  "updated": "2026-12-23 22:21 UTC"
  },
  "schema": "accruals/1"
 }
