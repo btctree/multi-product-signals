@@ -250,9 +250,12 @@ def main():
     # day down instead of just restating it. Best-effort by design - a breakdown
     # is a nice-to-have and must never cost a publish. The rates come from the
     # ledger IB returns anyway; mkt_value is in the position's own currency.
+    extra_files = []
     try:
         led = ib_web.ledger()
-        rates = day_parts.rates_from_ledger(led, base_ccy=str(snap.get("base_ccy") or "HKD"))
+        base_ccy = str(snap.get("base_ccy") or "HKD")
+        rates = day_parts.rates_from_ledger(led, base_ccy=base_ccy)
+        accr = day_parts.accruals_from_ledger(led, base_ccy=base_ccy)
         # snap's rows carry IB's ticker and mkt_value; poss carries the mapped
         # symbol the whole site uses. Join them so the row has both.
         mv = {str(p.get("ib_symbol")): p for p in snap["positions"]}
@@ -262,15 +265,34 @@ def main():
             merged.append(dict(p, mkt_value=q.get("mkt_value"),
                                sec_type=q.get("sec_type")))
         row = day_parts.build_row(merged, cash, rates, nl, exc=exc,
-                                  base_ccy=str(snap.get("base_ccy") or "HKD"))
+                                  base_ccy=base_ccy, accruals=accr or None)
         n = day_parts.upsert(str(DATA / "day_parts.json"), row)
         log("  day parts: %d positions priced, %d days on file"
             % (len(row["pos"]), n))
+        try:
+            import flex_dividends
+            if accr:
+                flex_dividends.update_live_ledger_accruals(
+                    led, base_ccy=base_ccy, path=DATA / "accruals.json")
+            # Daily Flex sweep (1x/day on success, 1x/hr backoff on error): keeps
+            # itemized open dividend/interest receivables and dividends_ledger fresh.
+            try:
+                got = flex_dividends.capture_if_configured()
+                if got:
+                    import uk_cgt
+                    uk_cgt.build_report()
+            except Exception as fe:
+                log("  note: flex accruals sweep skipped (%s)" % ib_web.redact(str(fe))[:120])
+            for rel in ("data/accruals.json", "data/dividends_ledger.jsonl", "data/tax_report.json"):
+                if (REPO / rel).exists():
+                    extra_files.append(rel)
+        except Exception as ae:
+            log("  note: accruals snapshot skipped (%s)" % ae)
     except Exception as e:
         log("  !! day parts NOT updated (%s) - the calendar falls back to totals" % e)
 
     for cmd in (["add", "data/bot_state.json", "data/netliq_history.json",
-                 "data/day_parts.json", "data/stop_history.json"] + mirrored,
+                 "data/day_parts.json", "data/stop_history.json"] + extra_files + mirrored,
                 ["-c", "user.email=bot@vm", "-c", "user.name=ib-bot",
                  "commit", "-m", "bot: state update (web api) [skip ci]"]):
         r = subprocess.run(["git", "-C", str(REPO)] + cmd,

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="8ac81f27711b">
+  <meta name="app-build" content="9cb940d26782">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -1206,6 +1206,15 @@ function renderPositions(){
           ?`<b class="${clsOf(dh)}">${posSigned(dh)} HKD</b>${w!=null?` · with them <b class="${clsOf(w)}">${posSigned(w)} HKD</b>`:''}`
           :`<b class="pnl-pos">+${Number(dv.net).toFixed(2)} ${C}</b>`}</span></div>`;
     }
+    const pAccr=pendingDivsFor(x.sym, bp.ib_symbol);
+    let accrCardHtml='';
+    if(pAccr.length){
+      accrCardHtml=pAccr.map(a=>{
+        const nh=a.net_base!=null?a.net_base:(t.r?a.net_local*t.r:null);
+        return `<div class="row" style="padding:2px 0 4px"><span class="nm">⏳ Receivable${a.pay_date?' (pay '+escH(a.pay_date)+')':''}:</span>
+          <span class="nm" style="text-align:right">Gross ${Number(a.gross_local).toFixed(2)} − Tax ${Number(a.tax_local).toFixed(2)} → <b class="pnl-pos">+${Number(a.net_local).toFixed(2)} ${escH(a.ccy)}</b>${nh!=null?` (<b class="pnl-pos">+${Math.round(nh).toLocaleString()} HKD</b>)`:''}</span></div>`;
+      }).join('');
+    }
     const last=x._last;
     return `<div class="card tap-card" data-sym="${S}" onclick="if(!event.target.closest('button'))posSheet(this.dataset.sym)"
       ><div class="row" style="align-items:flex-start"><div style="min-width:0;flex:1 1 auto">
@@ -1225,7 +1234,7 @@ function renderPositions(){
       </div>
       ${hitHtml}
       ${meta.length?`<div class="nm" style="font-size:12px">${meta.join(' · ')}</div>`:''}
-      ${dvHtml}
+      ${dvHtml}${accrCardHtml}
       <div class="pos-alert" data-src="bot" data-sym="${S}" data-last="${last==null?'':Number(last)}" data-entry="${x.entry?Number(x.entry):''}" data-sig-entry="${x.sig_entry==null?'':Number(x.sig_entry)}" data-stop="${x.stop==null?'':Number(x.stop)}" data-pending="${x.stopPending?1:''}"${x._v19run?' data-v19="1"':''}></div>
       <div class="btn-row">
         <button class="btn-sm btn-sell" data-sym="${S}" data-qty="${Number(x.qty)||0}"
@@ -1255,6 +1264,7 @@ function renderPositions(){
     // a holding the bot still holds is never "sold", even if the newest snapshot left it out
     const sold=(R&&!R.why?(R.rows||[]):[]).filter(r=>(r.closed&&!botSyms.has(r.sym))||r.roundTrip).map(r=>escH(r.sym));
     const soldTxt=sold.length?(D===today?'Sold today: ':'Sold '+escH(dayLab)+': ')+sold.join(', ')+' (on the calendar)':'';
+    const accrSumHtml=accrLiveSummaryLine();
     sumHtml=`<div class="card" style="padding:10px 14px">
       <div class="row" style="align-items:baseline"><span class="nm">${nTxt} · worth</span>
         <b style="white-space:nowrap">${est?approx:''}${Math.round(sV).toLocaleString()} HKD</b></div>
@@ -1265,6 +1275,7 @@ function renderPositions(){
           <i class="${clsOf(sT)}">${sD>0?posPc(100*sT/sD):''}</i>${tds.length<botRows.length
             ?`<em>${tds.length} of ${botRows.length} holdings</em>`:''}</div>`:''}
       </div>
+      ${accrSumHtml}
       ${(tsTxt||soldTxt)?`<div class="nm" style="font-size:11px">${[tsTxt,soldTxt].filter(Boolean).join(' · ')}</div>`:''}
     </div>`;
     footHtml=`<div class="nm" style="font-size:11px;opacity:.75;margin:-4px 2px 10px">Amounts in HKD at
@@ -1493,7 +1504,8 @@ function savingsRates(ty){ return ty<='2026/27'?`20% / 40% / 45% for ${ty}`:ty==
 function fmtGBP(v){ return v==null?'—':(v<0?'−£':'£')+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function renderTaxMode(modeChips){
   const el=$('#v-history');
-  if(!TAX){ el.innerHTML=modeChips+`<div class="muted">Loading tax records…</div>`; loadTax().then(()=>{if(TAX&&HISTMODE==='tax')renderHistory();}); return; }
+  if(!TAX){ el.innerHTML=modeChips+`<div class="muted">Loading tax records…</div>`; Promise.all([loadTax(), loadAccruals()]).then(()=>{if(TAX&&HISTMODE==='tax')renderHistory();}); return; }
+  if(!ACCR_OK) loadAccruals().then(()=>{ if(ACCR_OK&&HISTMODE==='tax') renderHistory(); });
   const years=[...new Set([...Object.keys(TAX.years||{}),...Object.keys((TAX.dividends||{}).years||{}),
     ...Object.keys((TAX.eri||{}).years||{})])].sort();
   // Default: the tax year we are in, or the latest before it. Excess reportable income is
@@ -1760,6 +1772,7 @@ function renderTaxMode(modeChips){
     `<div class="sec-h">Disposals — UK CGT basis</div>`+chkHtml+dHtml+fundNote+excl+
     `<div class="sec-h">Open positions — no taxable event yet</div>`+oHtml+
     eriHtml+
+    renderAccrualsTaxSection()+
     `<div class="sec-h">Dividends and fund interest — income tax</div>`+dvHtml+
     `<div class="sec-h">Currency conversions — normally not taxable</div>`+fxHtml+
     `<div class="nm" style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);font-size:11.5px">
@@ -3374,13 +3387,14 @@ function ensurePosLedgers(){
   // hand never renders for them, so a dividend ledger that keeps failing
   // (re-armed below) cannot turn into a render/fetch loop.
   const hadFills=!!(FILLS&&FILLS.length);
-  Promise.all([loadDivs(), FILLS===null?loadFills():null])
+  const hadAccr=!!(ACCR&&(ACCR.live_ledger||ACCR.flex));
+  Promise.all([loadDivs(), loadAccruals(), FILLS===null?loadFills():null])
     .then(()=>{
       // A failed load re-arms, so the next natural render (loadBot every five
       // minutes, a refresh) tries again. It cannot loop: after a failure DIVS
       // is still [], so nothing here renders.
       if(!DIVS_OK) _divsRequested=false;
-      if((DIVS&&DIVS.length)||(!hadFills&&FILLS&&FILLS.length)) renderPositions();
+      if((DIVS&&DIVS.length)||(!hadFills&&FILLS&&FILLS.length)||(!hadAccr&&ACCR_OK)) renderPositions();
     });
 }
 // ---------- tap a holding: its price since you bought it, against the 200-day ----------
@@ -4509,9 +4523,113 @@ async function checkAppVersion(){
 // DIVS_OK, not "DIVS is non-null", says the ledger really loaded: one failed
 // fetch used to leave DIVS=[] for the rest of the session, hiding every card's
 // dividends and booking each day's in "Unexplained" (board review 2026-09-21).
-let PARTS=null, PARTS_BUSY=false, SHEET_D=null, DIVS=null, DIVS_OK=false;
+let PARTS=null, PARTS_BUSY=false, SHEET_D=null, DIVS=null, DIVS_OK=false, ACCR=null, ACCR_OK=false;
 const DIVS_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/dividends_ledger.jsonl';
 const PARTS_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/day_parts.json';
+const ACCR_URL='https://raw.githubusercontent.com/btctree/multi-product-signals/main/data/accruals.json';
+async function loadAccruals(){
+  if(ACCR_OK) return ACCR;
+  try{
+    let r=await fetch(ACCR_URL+'?t='+Date.now());
+    if(!r.ok) r=await fetch('accruals.json');
+    if(r.ok){
+      const j=await r.json();
+      if(j&&typeof j==='object'){ ACCR=j; ACCR_OK=true; }
+    }
+  }catch(e){}
+  return ACCR;
+}
+function pendingDivsFor(sym, ibSym){
+  const list=((((ACCR||{}).flex)||{}).open_dividends)||[];
+  if(!list.length) return [];
+  const names=new Set([sym, ibSym].filter(Boolean).map(s=>String(s).toUpperCase()));
+  return list.filter(a=>names.has(String(a.symbol||'').toUpperCase()));
+}
+function fmtCcyMap(m){
+  const ks=Object.keys(m||{}).filter(c=>Math.abs(Number(m[c])||0)>=0.005);
+  return ks.map(c=>`${c} ${Number(m[c])>=0?'+':''}${Number(m[c]).toFixed(2)}`).join(', ');
+}
+function accrLiveSummaryLine(){
+  const lv=(ACCR&&ACCR.live_ledger)||{};
+  const dH=Number(lv.div_base||0), iH=Number(lv.int_base||0);
+  if(Math.abs(dH)<0.5&&Math.abs(iH)<0.5) return '';
+  const bits=[];
+  if(Math.abs(dH)>=0.5){
+    const dc=fmtCcyMap(lv.div_ccy);
+    bits.push(`dividends ${dH>=0?'+':''}${Math.round(dH).toLocaleString()} HKD${dc?' ('+escH(dc)+')':''}`);
+  }
+  if(Math.abs(iH)>=0.5){
+    const ic=fmtCcyMap(lv.int_ccy);
+    bits.push(`interest ${iH>=0?'+':''}${Math.round(iH).toLocaleString()} HKD${ic?' ('+escH(ic)+')':''}`);
+  }
+  const openN=((((ACCR||{}).flex)||{}).open_dividends||[]).length;
+  return `<div class="nm" style="font-size:11.5px;margin:2px 0 4px;color:var(--green)">⏳ Accrued, not yet paid: ${bits.join(' · ')}${openN?` · ${openN} scheduled`:''}</div>`;
+}
+function renderAccrualsBlock(compact){
+  const lv=(ACCR&&ACCR.live_ledger)||{};
+  const fx=(ACCR&&ACCR.flex)||{};
+  const openD=Array.isArray(fx.open_dividends)?fx.open_dividends:[];
+  const intA=Array.isArray(fx.interest_accruals)?fx.interest_accruals:[];
+  const intP=Array.isArray(fx.broker_interest_paid)?fx.broker_interest_paid:[];
+  const dH=Number(lv.div_base||0), iH=Number(lv.int_base||0);
+  const expired=(fx.status==='token_expired');
+  if(!openD.length&&!intA.length&&!intP.length&&Math.abs(dH)<0.5&&Math.abs(iH)<0.5&&!expired) return '';
+  const rates=lv.fx||{};
+  const toHkd=(amt,ccy,fb)=>fb!=null?Number(fb):(rates[ccy]?Number(amt)*Number(rates[ccy]):null);
+  let html='';
+  if(Math.abs(dH)>=0.5||Math.abs(iH)>=0.5){
+    const dc=fmtCcyMap(lv.div_ccy), ic=fmtCcyMap(lv.int_ccy);
+    html+=`<div class="row" style="padding:3px 0"><span class="nm">IBKR live accrued dividends (net)</span><b class="pnl-pos">${dH>=0?'+':''}${dH.toFixed(2)} HKD${dc?` <span class="nm">(${escH(dc)})</span>`:''}</b></div>`;
+    if(Math.abs(iH)>=0.5){
+      html+=`<div class="row" style="padding:3px 0"><span class="nm">IBKR live accrued cash interest</span><b class="${iH>=0?'pnl-pos':'pnl-neg'}">${iH>=0?'+':''}${iH.toFixed(2)} HKD${ic?` <span class="nm">(${escH(ic)})</span>`:''}</b></div>`;
+    }
+  }
+  if(openD.length){
+    let totG=0, totT=0, totN=0, hasH=true, totGg=0, totTg=0, totNg=0, hasG=true;
+    const rowsHtml=openD.map(a=>{
+      const gh=toHkd(a.gross_local, a.ccy, a.gross_base);
+      const th=toHkd(a.tax_local, a.ccy, a.tax_base);
+      const nh=toHkd(a.net_local, a.ccy, a.net_base);
+      if(gh!=null&&th!=null&&nh!=null){ totG+=gh; totT+=th; totN+=nh; } else hasH=false;
+      if(a.gross_gbp!=null&&a.tax_gbp!=null&&a.net_gbp!=null){ totGg+=a.gross_gbp; totTg+=a.tax_gbp; totNg+=a.net_gbp; } else hasG=false;
+      return `<div class="list-row" style="padding:7px 0;border-top:1px solid rgba(255,255,255,.06)"><div>
+        <b>${escH(a.symbol)}</b> <span class="pill">${Number(a.qty)} sh @ ${Number(a.gross_rate).toFixed(4)} ${escH(a.ccy)}</span>
+        ${a.wht_pct?` <span class="pill" style="background:rgba(255,193,77,.12);color:var(--amber)">tax ${a.wht_pct}%</span>`:''}
+        <div class="nm">Ex ${escH(a.ex_date||'—')} → <b>Pay ${escH(a.pay_date||'TBA')}</b></div>
+        <div class="nm">Before tax: <b>${Number(a.gross_local).toFixed(2)} ${escH(a.ccy)}</b>${gh!=null?` (${Math.round(gh).toLocaleString()} HKD)`:''} · Tax: −${Number(a.tax_local).toFixed(2)} · After tax: <b class="pnl-pos">+${Number(a.net_local).toFixed(2)} ${escH(a.ccy)}</b></div>
+      </div><div style="text-align:right;white-space:nowrap"><b class="pnl-pos">${nh!=null?'+'+Math.round(nh).toLocaleString()+' HKD':'+'+Number(a.net_local).toFixed(2)+' '+escH(a.ccy)}</b>${a.net_gbp!=null?`<div class="nm">${fmtGBP(a.net_gbp)}</div>`:''}</div></div>`;
+    }).join('');
+    const totLine=hasH?`<div class="row" style="padding:5px 0 2px;border-top:1px solid rgba(255,255,255,.10);font-size:12.5px">
+      <span class="nm">Pending total (before / tax / after)</span>
+      <span><b>${Math.round(totG).toLocaleString()}</b> − ${Math.round(totT).toLocaleString()} → <b class="pnl-pos">+${Math.round(totN).toLocaleString()} HKD</b>${hasG?` (${fmtGBP(totNg)})`:''}</span></div>`:'';
+    html+=rowsHtml+totLine;
+  }
+  if(intA.length){
+    html+=`<div class="nm" style="margin-top:6px;font-weight:700">Pending cash interest accruals</div>`+intA.map(x=>
+      `<div class="row" style="padding:2px 0"><span class="nm">${escH(x.ccy)} (${escH(x.from_date||'')} → ${escH(x.to_date||'')})</span>
+       <b class="${x.ending_local>=0?'pnl-pos':'pnl-neg'}">${x.ending_local>=0?'+':''}${Number(x.ending_local).toFixed(2)} ${escH(x.ccy)}${x.ending_base!=null?` (${Math.round(x.ending_base)} HKD)`:''}</b></div>`
+    ).join('');
+  }
+  if(!compact&&intP.length){
+    const totIntGbp=intP.reduce((s,x)=>s+(Number(x.amount_gbp)||0),0);
+    html+=`<div class="nm" style="margin-top:8px;font-weight:700">Settled broker cash interest (${intP.length}) · ${fmtGBP(totIntGbp)}</div>`+intP.slice(0,15).map(x=>
+      `<div class="row" style="padding:2px 0"><span class="nm">${escH(x.date||'—')} · ${escH(x.description||'Broker interest')}</span>
+       <b class="${x.amount>=0?'pnl-pos':'pnl-neg'}">${x.amount>=0?'+':''}${Number(x.amount).toFixed(2)} ${escH(x.ccy)}${x.amount_gbp!=null?` (${fmtGBP(x.amount_gbp)})`:''}</b></div>`
+    ).join('');
+  }
+  if(expired){
+    html+=`<div class="nm" style="margin-top:6px;padding:7px 9px;border-radius:8px;background:rgba(255,193,77,.10);color:var(--amber);border:1px solid rgba(255,193,77,.35);font-size:11.5px">
+      <b>IB Flex token expired</b> — live IBKR accrued totals still update hourly, but per-ticker pay dates &amp; before/after-tax breakdown need a fresh Flex token in IBKR Client Portal (Settings → Flex Web Service).</div>`;
+  }else if(!openD.length&&Math.abs(dH)>=0.5){
+    html+=`<div class="nm" style="margin-top:4px;font-size:11.5px">Itemized per-ticker ex-date, pay date, and before/after-tax figures arrive with the daily IB Flex statement.</div>`;
+  }
+  return html;
+}
+function renderAccrualsTaxSection(){
+  const body=renderAccrualsBlock(false);
+  if(!body) return '';
+  return `<div class="sec-h">Pending receivables — before &amp; after tax</div><div class="card">${body}</div>`;
+}
 const escH=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The build's SEC step status for E1 (data.json model.e1.sec_status.state).
 // "ok", "no_dips" and "model_e" mean the filter acted (or had nothing to act
@@ -4605,7 +4723,7 @@ function calDay(d){
   // reads SHEET_D fresh, and guarding on the day that opened the fetch left the
   // second sheet stuck on "Loading the day" forever when the owner closed the
   // first one and tapped another while the ledgers were still in flight.
-  Promise.all([loadParts(), loadDivs(), (FILLS===null?loadFills():null)])
+  Promise.all([loadParts(), loadDivs(), loadAccruals(), (FILLS===null?loadFills():null)])
     .then(()=>{ renderSheet(); });
 }
 function closeSheet(ev){
@@ -4918,6 +5036,20 @@ function dayBreakdown(day, hist, parts, fills, divsLedger){
   const fa=fitOf(a), fb=fitOf(b);
   const recon=(fa!==null&&fb!==null)?-(fb-fa):0;
   explained+=recon;
+  const hasAccrSplit=!!(a.accr&&b.accr&&typeof a.accr.div==='number'&&typeof b.accr.div==='number');
+  const accrDiv=hasAccrSplit?(b.accr.div-a.accr.div):0;
+  const accrInt=hasAccrSplit?((b.accr.int||0)-(a.accr.int||0)):0;
+  const accrOther=hasAccrSplit?(recon-accrDiv-accrInt):0;
+  const ccyDelta=(m0,m1)=>{
+    const out={};
+    for(const c of new Set([...Object.keys(m0||{}),...Object.keys(m1||{})])){
+      const d=(Number((m1||{})[c])||0)-(Number((m0||{})[c])||0);
+      if(Math.abs(d)>=0.005) out[c]=Math.round(d*100)/100;
+    }
+    return out;
+  };
+  const accrDivCcy=hasAccrSplit?ccyDelta(a.accr.div_ccy, b.accr.div_ccy):{};
+  const accrIntCcy=hasAccrSplit?ccyDelta(a.accr.int_ccy, b.accr.int_ccy):{};
   // The day's figure and its breakdown were not read at the same moment. The
   // breakdown is the hourly publisher's snapshot (23:25 UTC); the calendar's
   // closing NetLiq was overwritten ten minutes later by the 23:35 trading run.
@@ -4944,6 +5076,8 @@ function dayBreakdown(day, hist, parts, fills, divsLedger){
           // published-closes-vs-broker difference, which is not a dividend.
           accrual:(a.src!=='reconstructed'||typeof a.anchor==='number')
                 &&(b.src!=='reconstructed'||typeof b.anchor==='number'),
+          accrSplit:hasAccrSplit, accrDiv:accrDiv, accrInt:accrInt, accrOther:accrOther,
+          accrDivCcy:accrDivCcy, accrIntCcy:accrIntCcy,
           recon:recon, timing:timing, unpriced:unpriced, resid:total-explained,
           conv:conv, convBy:convBy, pend:pend, unvalued:unvalued, suspect:suspect,
           // The newest day is re-read every hour: until its 23:25 snapshot it is
@@ -5102,13 +5236,22 @@ function renderSheet(){
     +(r.fees?part('Commissions', -r.fees, ''):'')
     +(Math.abs(r.anchorAdj)>=1?part('Price source', r.anchorAdj,
         'published closes against the broker’s own valuation — measurement, not money'):'')
-    +(Math.abs(r.recon)>=1?part(r.accrual?'Accrued, not yet paid':'Price source', r.recon,
-        r.accrual?'dividends and interest inside the broker’s valuation'
-                 :'published closes against the broker’s valuation — measurement, not money'):'')
+    +(r.accrual&&r.accrSplit
+      ? ((Math.abs(r.accrDiv)>=1?part('Accrued dividends (not yet paid)', r.accrDiv,
+            (fmtCcyMap(r.accrDivCcy)?fmtCcyMap(r.accrDivCcy)+' · ':'')+'net dividend receivable inside the broker’s valuation'):'')
+        +(Math.abs(r.accrInt)>=1?part('Accrued interest (not yet paid)', r.accrInt,
+            (fmtCcyMap(r.accrIntCcy)?fmtCcyMap(r.accrIntCcy)+' · ':'')+'cash/margin interest inside the broker’s valuation'):'')
+        +(Math.abs(r.accrOther)>=1?part('Accrued, not yet paid', r.accrOther,
+            'other broker accrual / valuation adjustment'):''))
+      : (Math.abs(r.recon)>=1?part(r.accrual?'Accrued, not yet paid':'Price source', r.recon,
+          r.accrual?'dividends and interest inside the broker’s valuation'
+                   :'published closes against the broker’s valuation — measurement, not money'):''))
     +(Math.abs(r.timing||0)>=1?part('Moved after the breakdown', r.timing,
         'the closing figures were read by the trading run minutes after the breakdowns '
         +'were taken; this is what the account moved in those minutes'):'')
     +(function(){ const L=leftoverLabel(r); return L?part(L[0], r.resid, L[1]):''; })()
+    +(r.newest&&renderAccrualsBlock(true)?'<div class="sec-h" style="margin-top:12px">Pending receivables (before &amp; after tax)</div>'
+      +'<div style="background:rgba(255,255,255,.03);border-radius:10px;padding:8px 10px">'+renderAccrualsBlock(true)+'</div>':'')
     +(allTrades.length?'<div class="sec-h" style="margin-top:12px">Traded that day</div>'
       +allTrades.map(tradeRow).join(''):'')
     +(r.flow?'<div class="nm" style="padding-top:8px">A deposit or withdrawal of '

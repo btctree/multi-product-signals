@@ -2502,9 +2502,11 @@ def publish_state(ib, state, nl):
         stops_file = out.parent / "stop_history.json"
         if not stops_file.exists():
             stops_file.write_text('{"updated": null, "stops": {}}')   # same trap
+        accr_file = out.parent / "accruals.json"
+        add_accr = ["data/accruals.json"] if accr_file.exists() else []
         for cmd in (["add", "data/bot_state.json", "data/fills_ledger.jsonl",
                      "data/tax_report.json", "data/dividends_ledger.jsonl",
-                     "data/netliq_history.json", "data/stop_history.json"] + mirrored,
+                     "data/netliq_history.json", "data/stop_history.json"] + add_accr + mirrored,
                     ["-c", "user.email=bot@vm", "-c", "user.name=ib-bot",
                      "commit", "-m", "bot: state update [skip ci]"]):
             r = subprocess.run(["git", "-C", str(repo)] + cmd,

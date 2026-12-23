@@ -84,7 +84,57 @@ def rates_from_ledger(led, base_ccy="HKD"):
     return out
 
 
-def build_row(positions, cash, rates, netliq, exc=0, base_ccy="HKD", src="live"):
+def accruals_from_ledger(led, base_ccy="HKD"):
+    """Accrued (not yet paid) dividends and interest out of IB's ledger response.
+
+    IBKR's /portfolio/<acct>/ledger returns `dividends` (net accrued dividends
+    receivable) and `interest` (accrued cash/margin interest) on both BASE (in
+    base_ccy) and each currency row (in native units). Zero extra API calls.
+    Returns {} when the ledger carries no accrual fields at all.
+    """
+    if not isinstance(led, dict):
+        return {}
+    base_div = base_int = None
+    div_ccy, int_ccy = {}, {}
+    seen = False
+    for ccy, v in led.items():
+        if not isinstance(v, dict):
+            continue
+        k = str(ccy).upper()
+        dv = v.get("dividends")
+        iv = v.get("interest")
+        if dv is None and iv is None:
+            continue
+        seen = True
+        try:
+            d_num = float(dv) if dv is not None else 0.0
+        except (TypeError, ValueError):
+            d_num = 0.0
+        try:
+            i_num = float(iv) if iv is not None else 0.0
+        except (TypeError, ValueError):
+            i_num = 0.0
+        if k == "BASE":
+            base_div = round(d_num, 2)
+            base_int = round(i_num, 2)
+        else:
+            if abs(d_num) >= 0.005:
+                div_ccy[str(ccy)] = round(d_num, 2)
+            if abs(i_num) >= 0.005:
+                int_ccy[str(ccy)] = round(i_num, 2)
+    if not seen:
+        return {}
+    if base_div is None:
+        rates = rates_from_ledger(led, base_ccy=base_ccy)
+        base_div = round(sum(val * rates.get(c, 0.0) for c, val in div_ccy.items()), 2)
+    if base_int is None:
+        rates = rates_from_ledger(led, base_ccy=base_ccy)
+        base_int = round(sum(val * rates.get(c, 0.0) for c, val in int_ccy.items()), 2)
+    return {"div": base_div, "int": base_int, "div_ccy": div_ccy, "int_ccy": int_ccy}
+
+
+def build_row(positions, cash, rates, netliq, exc=0, base_ccy="HKD", src="live",
+              accruals=None):
     """One day's row from a publisher's snapshot.
 
     positions: ib_web.positions() rows - qty, ccy, mkt_value in THAT ccy.
@@ -125,11 +175,14 @@ def build_row(positions, cash, rates, netliq, exc=0, base_ccy="HKD", src="live")
         # and it could not bridge the day the rates switched from fitted to
         # IB's real ones at all - that day had no breakdown whatsoever.
         pos[sym] = [qty, val, str(p.get("ccy") or base_ccy)]
-    return {"ts": _stamp(), "nl": round(float(netliq)), "exc": round(float(exc or 0)),
-            "fx": rates, "pos": pos, "ib": ib,
-            "cash": {k: round(float(v)) for k, v in (cash or {}).items()
-                     if abs(float(v)) >= 1},
-            "src": src}
+    row = {"ts": _stamp(), "nl": round(float(netliq)), "exc": round(float(exc or 0)),
+           "fx": rates, "pos": pos, "ib": ib,
+           "cash": {k: round(float(v)) for k, v in (cash or {}).items()
+                    if abs(float(v)) >= 1},
+           "src": src}
+    if isinstance(accruals, dict) and ("div" in accruals or "int" in accruals):
+        row["accr"] = accruals
+    return row
 
 
 def upsert(path, row, day=None, keep_days=KEEP_DAYS):

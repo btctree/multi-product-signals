@@ -32,6 +32,7 @@ import ib_web          # redact() only; stdlib at import, opens no IB session
 
 REPO = Path(__file__).resolve().parent.parent
 LEDGER = REPO / "data" / "dividends_ledger.jsonl"
+ACCRUALS = REPO / "data" / "accruals.json"
 # Overridable so tests never touch /root (board review 2026-09-17, test
 # isolation). Same default.
 CONF = Path(os.environ.get("MPS_FLEX_CONF", "/root/flex.conf"))
@@ -40,6 +41,7 @@ FLEX_BASE = ("https://gdcdyn.interactivebrokers.com/Universal/servlet/"
 DIV_TYPES = {"Dividends": "dividend",
              "Payment In Lieu Of Dividends": "pil",
              "Withholding Tax": "wht"}
+INTEREST_TYPES = {"Broker Interest Received", "Broker Interest Paid", "BrokerInterest"}
 
 
 def _config():
@@ -162,6 +164,218 @@ def parse_cash_transactions(xml_text):
     return rows
 
 
+def _fnum(raw, default=0.0):
+    try:
+        v = float(raw)
+        return v if v == v else default
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_open_dividend_accruals(xml_text):
+    """Flex XML -> itemized pending dividend receivables (before & after tax).
+
+    Reads <OpenDividendAccrual> elements (skipping SUMMARY rollups). Each row
+    carries ex_date, pay_date, quantity, per-share gross_rate, gross_local
+    (before tax), tax_local (withholding tax, positive), net_local (after tax),
+    wht_pct, currency, and fx_to_base when supplied by IB.
+    """
+    rows = []
+    root = ET.fromstring(xml_text)
+    for el in root.iter("OpenDividendAccrual"):
+        if (el.get("levelOfDetail") or "").upper() == "SUMMARY":
+            continue
+        sym = (el.get("symbol") or "").strip()
+        if not sym:
+            continue
+        gross = _fnum(el.get("grossAmount"))
+        tax_raw = _fnum(el.get("tax"))
+        tax = abs(tax_raw)
+        net = _fnum(el.get("netAmount"), default=gross - tax)
+        if gross == 0 and net == 0:
+            continue
+        fx_base = _fnum(el.get("fxRateToBase"), default=0.0)
+        ex_dt = _iso_date(el.get("exDate"))
+        pay_dt = _iso_date(el.get("payDate"))
+        rows.append({
+            "symbol": sym,
+            "con_id": int(_fnum(el.get("conid"), 0)),
+            "ccy": (el.get("currency") or "USD").strip(),
+            "ex_date": ex_dt,
+            "pay_date": pay_dt,
+            "qty": round(_fnum(el.get("quantity")), 6),
+            "gross_rate": round(_fnum(el.get("grossRate")), 6),
+            "gross_local": round(gross, 2),
+            "tax_local": round(tax, 2),
+            "net_local": round(net, 2),
+            "wht_pct": round(100.0 * tax / gross, 1) if gross > 0 else 0.0,
+            "fx_to_base": round(fx_base, 8) if fx_base > 0 else None,
+            "gross_base": round(gross * fx_base, 2) if fx_base > 0 else None,
+            "tax_base": round(tax * fx_base, 2) if fx_base > 0 else None,
+            "net_base": round(net * fx_base, 2) if fx_base > 0 else None,
+            "code": (el.get("code") or "").strip(),
+            "description": ib_web.redact((el.get("description") or "").strip()[:120]),
+        })
+    rows.sort(key=lambda r: (r["pay_date"] or "9999-99-99", r["ex_date"] or "9999-99-99", r["symbol"]))
+    return rows
+
+
+def parse_interest_accruals(xml_text):
+    """Flex XML -> pending cash interest accruals by currency (<InterestAccrualsCurrency>)."""
+    rows = []
+    root = ET.fromstring(xml_text)
+    for el in root.iter("InterestAccrualsCurrency"):
+        ccy = (el.get("currency") or "").strip()
+        if not ccy or ccy.upper() == "BASE_SUMMARY":
+            continue
+        ending = _fnum(el.get("endingAccrualBalance"))
+        accrued = _fnum(el.get("interestAccrued"))
+        reversal = _fnum(el.get("accrualReversal"))
+        if abs(ending) < 0.005 and abs(accrued) < 0.005:
+            continue
+        fx_base = _fnum(el.get("fxRateToBase"), default=0.0)
+        rows.append({
+            "ccy": ccy,
+            "from_date": _iso_date(el.get("fromDate")),
+            "to_date": _iso_date(el.get("toDate")),
+            "starting_local": round(_fnum(el.get("startingAccrualBalance")), 2),
+            "accrued_local": round(accrued, 2),
+            "reversal_local": round(reversal, 2),
+            "ending_local": round(ending, 2),
+            "fx_to_base": round(fx_base, 8) if fx_base > 0 else None,
+            "ending_base": round(ending * fx_base, 2) if fx_base > 0 else None,
+        })
+    rows.sort(key=lambda r: r["ccy"])
+    return rows
+
+
+def parse_broker_interest(xml_text):
+    """Flex XML -> settled cash interest rows (<CashTransaction type=Broker Interest ...>)."""
+    rows, seen_ids = [], {}
+    root = ET.fromstring(xml_text)
+    for ct in root.iter("CashTransaction"):
+        ctype = (ct.get("type") or "").strip()
+        if ctype not in INTEREST_TYPES:
+            continue
+        if (ct.get("levelOfDetail") or "").upper() == "SUMMARY":
+            continue
+        day = (_iso_date(ct.get("settleDate")) or _iso_date(ct.get("reportDate"))
+               or _iso_date(ct.get("dateTime")))
+        amt = _fnum(ct.get("amount"))
+        if abs(amt) < 0.005:
+            continue
+        tid = (ct.get("transactionID") or "").strip()
+        if not tid:
+            base = "i" + hashlib.sha1(
+                f"{day}|{amt}|{ctype}|{ct.get('currency')}".encode()).hexdigest()[:16]
+            n = seen_ids.get(base, 0) + 1
+            seen_ids[base] = n
+            tid = base if n == 1 else f"{base}-{n}"
+        rows.append({
+            "id": tid,
+            "date": day,
+            "ccy": (ct.get("currency") or "USD").strip(),
+            "type": "broker_interest",
+            "amount": round(amt, 2),
+            "description": ib_web.redact((ct.get("description") or "").strip()[:120]),
+            "source": "flex",
+        })
+    rows.sort(key=lambda r: (r["date"] or "", r["id"]), reverse=True)
+    return rows
+
+
+def _read_accruals_doc(path=None):
+    p = Path(path) if path else ACCRUALS
+    if p.exists():
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(doc, dict):
+                return doc
+        except Exception:
+            pass
+    return {"schema": "accruals/1", "live_ledger": {}, "flex": {}}
+
+
+def _write_accruals_doc(doc, path=None):
+    p = Path(path) if path else ACCRUALS
+    p.parent.mkdir(parents=True, exist_ok=True)
+    clean = ib_web.scrub(doc)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(clean, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def update_live_ledger_accruals(led, base_ccy="HKD", path=None):
+    """Update the hourly live_ledger block of data/accruals.json from IB /ledger."""
+    import day_parts
+    accr = day_parts.accruals_from_ledger(led, base_ccy=base_ccy)
+    if not accr:
+        return None
+    rates = day_parts.rates_from_ledger(led, base_ccy=base_ccy)
+    doc = _read_accruals_doc(path)
+    doc["schema"] = "accruals/1"
+    doc["live_ledger"] = {
+        "updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "base_ccy": base_ccy,
+        "div_base": accr["div"],
+        "int_base": accr["int"],
+        "div_ccy": accr["div_ccy"],
+        "int_ccy": accr["int_ccy"],
+        "fx": rates,
+    }
+    _write_accruals_doc(doc, path)
+    return doc["live_ledger"]
+
+
+def _record_flex_accruals(xml_text=None, error=None, path=None):
+    """Persist Flex open dividend accruals, interest accruals, paid interest, and status."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    doc = _read_accruals_doc(path)
+    doc["schema"] = "accruals/1"
+    fx_block = dict(doc.get("flex") or {})
+    if error is not None:
+        msg = ib_web.redact(str(error))[:200]
+        fx_block["checked"] = now
+        fx_block["status"] = "token_expired" if "token has expired" in msg.lower() else "error"
+        fx_block["error"] = msg
+        doc["flex"] = fx_block
+        _write_accruals_doc(doc, path)
+        return fx_block
+    open_divs = parse_open_dividend_accruals(xml_text)
+    int_accr = parse_interest_accruals(xml_text)
+    int_paid = parse_broker_interest(xml_text)
+    today_iso = date.today().isoformat()
+    for r in open_divs:
+        rate = gbp_rate_on(today_iso, r["ccy"])
+        r["gbp_rate"] = rate
+        if rate:
+            r["gross_gbp"] = round(r["gross_local"] * rate, 2)
+            r["tax_gbp"] = round(r["tax_local"] * rate, 2)
+            r["net_gbp"] = round(r["net_local"] * rate, 2)
+    for r in int_paid:
+        rate = gbp_rate_on(r["date"], r["ccy"]) if r.get("date") else None
+        r["gbp_rate"] = rate
+        if rate:
+            r["amount_gbp"] = round(r["amount"] * rate, 2)
+    root = ET.fromstring(xml_text)
+    has_open_sec = next(root.iter("OpenDividendAccruals"), None) is not None
+    has_int_sec = next(root.iter("InterestAccruals"), None) is not None
+    fx_block = {
+        "updated": now,
+        "checked": now,
+        "status": "ok",
+        "error": "",
+        "has_open_div_section": has_open_sec,
+        "has_interest_section": has_int_sec,
+        "open_dividends": open_divs,
+        "interest_accruals": int_accr,
+        "broker_interest_paid": int_paid,
+    }
+    doc["flex"] = fx_block
+    _write_accruals_doc(doc, path)
+    return fx_block
+
+
 def _append(rows):
     if not rows:
         return 0
@@ -258,7 +472,14 @@ def capture_if_configured(force=False):
         ATTEMPT_MARK.write_text(str(time.time()))
     except OSError:
         pass                                     # never block the sweep on this
-    xml_text = fetch_statement(*cfg)
+    try:
+        xml_text = fetch_statement(*cfg)
+    except Exception as e:
+        try:
+            _record_flex_accruals(error=e)
+        except Exception:
+            pass
+        raise
     rows = parse_cash_transactions(xml_text)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     for r in rows:
@@ -269,6 +490,10 @@ def capture_if_configured(force=False):
             r["flags"] = ["rate_missing"]
     n = _append(rows)
     _backfill_missing_rates()
+    try:
+        _record_flex_accruals(xml_text=xml_text)
+    except Exception as e:
+        print(f"[dividends] accruals snapshot skipped ({ib_web.redact(str(e))[:120]})")
     SWEEP_MARK.write_text(today)
     if n:
         print(f"[dividends] captured {n} new cash transaction row(s)")
