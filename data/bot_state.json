@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-23 09:25 UTC",
- "netliq": 201311,
+ "updated": "2026-12-23 10:00 UTC",
+ "netliq": 201339,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 2,
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-22 23:35 UTC",
+  "at": "2026-12-23 10:00 UTC",
   "dry": false,
-  "commit": "84c0fb2f814d",
+  "commit": "40bd032b9ca5",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,7 +1215,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-22 23:35 UTC",
+  "at": "2026-12-23 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1229,20 +1229,20 @@
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22230.68,
-    "sma100": 24100.37,
-    "pct_vs_sma100": -7.76,
+    "close": 22214.8,
+    "sma100": 24136.91,
+    "pct_vs_sma100": -7.96,
     "below": true,
-    "bar": "2026-12-22"
+    "bar": "2026-12-21"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 61013.6,
-    "sma100": 63544.08,
-    "pct_vs_sma100": -3.98,
+    "close": 61438.76,
+    "sma100": 63580.06,
+    "pct_vs_sma100": -3.37,
     "below": true,
-    "bar": "2026-12-22"
+    "bar": "2026-12-21"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1385,19 +1385,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-22 23:35 UTC",
+  "at": "2026-12-23 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-22",
   "first_day": "2026-07-20",
-  "netliq": 200907,
+  "netliq": 201339,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.06,
+  "fall_pct": 4.86,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,7 +1417,7 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-22 23:35 UTC",
+  "at": "2026-12-23 10:00 UTC",
   "book_as_of": "2026-12-22",
   "book_generated_utc": "2026-12-22T22:43:48Z",
   "book_source": "file",
@@ -1463,15 +1463,28 @@
     "bar": 3030
    }
   },
-  "nav_parts": {
-   "free_cash": 17957,
-   "free_cash_parts": [
-    "HKD owed -0",
-    "JPY 3",
-    "USD 17,954"
-   ],
-   "working_buys": 0
-  },
+  "repeat": true,
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
+   {
+    "symbol": "TBF",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "BIL",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "USDU",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   }
+  ],
   "results": []
  }
 }
