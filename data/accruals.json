@@ -1,0 +1,24 @@
+{
+ "flex": {
+  "checked": "2026-12-23 21:22 UTC",
+  "error": "Flex SendRequest: Token has expired.",
+  "status": "token_expired"
+ },
+ "live_ledger": {
+  "base_ccy": "HKD",
+  "div_base": 608.79,
+  "div_ccy": {
+   "USD": 77.7
+  },
+  "fx": {
+   "EUR": 8.370571,
+   "HKD": 1.0,
+   "JPY": 0.04847655,
+   "USD": 7.8350453
+  },
+  "int_base": 0.0,
+  "int_ccy": {},
+  "updated": "2026-12-23 21:22 UTC"
+ },
+ "schema": "accruals/1"
+}
