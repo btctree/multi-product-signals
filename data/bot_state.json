@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-24 23:25 UTC",
- "netliq": 200796,
+ "updated": "2026-12-24 23:35 UTC",
+ "netliq": 200795,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 5,
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-24 10:00 UTC",
+  "at": "2026-12-24 23:35 UTC",
   "dry": false,
-  "commit": "e9ddaa9817b2",
+  "commit": "1ac06887f58b",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,25 +1215,25 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-24 10:00 UTC",
+  "at": "2026-12-24 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7378.44,
-    "sma100": 7559.41,
-    "pct_vs_sma100": -2.39,
+    "close": 7430.93,
+    "sma100": 7556.35,
+    "pct_vs_sma100": -1.66,
     "below": true,
-    "bar": "2026-12-23"
+    "bar": "2026-12-24"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22593.49,
-    "sma100": 24066.22,
-    "pct_vs_sma100": -6.12,
+    "close": 22697.41,
+    "sma100": 24034.66,
+    "pct_vs_sma100": -5.56,
     "below": true,
-    "bar": "2026-12-23"
+    "bar": "2026-12-24"
    },
    "JP": {
     "index": "^N225",
@@ -1247,11 +1247,11 @@
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6241.5,
-    "sma100": 6255.25,
-    "pct_vs_sma100": -0.22,
-    "below": true,
-    "bar": "2026-12-23"
+    "close": 6257.19,
+    "sma100": 6252.79,
+    "pct_vs_sma100": 0.07,
+    "below": false,
+    "bar": "2026-12-24"
    }
   },
   "would_have_skipped": [
@@ -1385,19 +1385,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-24 10:00 UTC",
+  "at": "2026-12-24 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-23",
+  "evening": true,
+  "close_through": "2026-12-24",
   "first_day": "2026-07-20",
-  "netliq": 200968,
+  "netliq": 200795,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.04,
+  "fall_pct": 5.12,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,13 +1417,13 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-24 10:00 UTC",
-  "book_as_of": "2026-12-23",
-  "book_generated_utc": "2026-12-23T22:43:28Z",
+  "at": "2026-12-24 23:35 UTC",
+  "book_as_of": "2026-12-24",
+  "book_generated_utc": "2026-12-24T22:43:36Z",
   "book_source": "file",
-  "settled_close": "2026-12-23",
+  "settled_close": "2026-12-24",
   "stale": false,
-  "trading_nav_hkd": 200269.15,
+  "trading_nav_hkd": 200190.5,
   "orders": [],
   "skips": [],
   "refused": null,
@@ -1432,57 +1432,42 @@
   "method": "own account",
   "own": {
    "since": "2026-12-21",
-   "close": "2026-12-23",
+   "close": "2026-12-24",
    "stocks": [],
    "funds": [
     {
      "symbol": "TBF",
      "qty": 259,
-     "last": 25.6800003052
+     "last": 25.7199993134
     },
     {
      "symbol": "BIL",
      "qty": 98,
-     "last": 91.2799987793
+     "last": 91.3199996948
     },
     {
      "symbol": "USDU",
      "qty": 271,
-     "last": 28.3099994659
+     "last": 28.2000007629
     }
    ],
    "market": {
-    "stock_limit_pct": 23.2,
+    "stock_limit_pct": 27.5,
     "stocks_pct": 0.0,
     "defensive": true,
     "rebalance": [],
     "signals": 0,
     "slots_used": 0,
-    "bar": 3031
+    "bar": 3032
    }
   },
-  "repeat": true,
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [
-   {
-    "symbol": "TBF",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "BIL",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "USDU",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   }
-  ],
+  "nav_parts": {
+   "free_cash": 17951,
+   "free_cash_parts": [
+    "USD 17,951"
+   ],
+   "working_buys": 0
+  },
   "results": []
  }
 }
