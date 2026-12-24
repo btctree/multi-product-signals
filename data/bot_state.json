@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-24 09:25 UTC",
- "netliq": 200953,
+ "updated": "2026-12-24 10:00 UTC",
+ "netliq": 200968,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 5,
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-23 23:35 UTC",
+  "at": "2026-12-24 10:00 UTC",
   "dry": false,
-  "commit": "63e31705ce0d",
+  "commit": "e9ddaa9817b2",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,14 +1215,14 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-23 23:35 UTC",
+  "at": "2026-12-24 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
     "close": 7378.44,
-    "sma100": 7562.23,
-    "pct_vs_sma100": -2.43,
+    "sma100": 7559.41,
+    "pct_vs_sma100": -2.39,
     "below": true,
     "bar": "2026-12-23"
    },
@@ -1230,26 +1230,26 @@
     "index": "^HSI",
     "name": "Hang Seng",
     "close": 22593.49,
-    "sma100": 24104.0,
-    "pct_vs_sma100": -6.27,
+    "sma100": 24066.22,
+    "pct_vs_sma100": -6.12,
     "below": true,
     "bar": "2026-12-23"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 60196.63,
-    "sma100": 63535.91,
-    "pct_vs_sma100": -5.26,
+    "close": 60615.39,
+    "sma100": 63479.24,
+    "pct_vs_sma100": -4.51,
     "below": true,
-    "bar": "2026-12-23"
+    "bar": "2026-12-24"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
     "close": 6241.5,
-    "sma100": 6258.29,
-    "pct_vs_sma100": -0.27,
+    "sma100": 6255.25,
+    "pct_vs_sma100": -0.22,
     "below": true,
     "bar": "2026-12-23"
    }
@@ -1385,19 +1385,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-23 23:35 UTC",
+  "at": "2026-12-24 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-23",
   "first_day": "2026-07-20",
-  "netliq": 200848,
+  "netliq": 200968,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.09,
+  "fall_pct": 5.04,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,7 +1417,7 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-23 23:35 UTC",
+  "at": "2026-12-24 10:00 UTC",
   "book_as_of": "2026-12-23",
   "book_generated_utc": "2026-12-23T22:43:28Z",
   "book_source": "file",
@@ -1461,13 +1461,28 @@
     "bar": 3031
    }
   },
-  "nav_parts": {
-   "free_cash": 17958,
-   "free_cash_parts": [
-    "USD 17,958"
-   ],
-   "working_buys": 0
-  },
+  "repeat": true,
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
+   {
+    "symbol": "TBF",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "BIL",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "USDU",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   }
+  ],
   "results": []
  }
 }
