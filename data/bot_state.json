@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-24 06:50 UTC",
+ "updated": "2026-12-24 07:25 UTC",
  "netliq": 200927,
  "base_ccy": "HKD",
  "cash": {
-  "HKD": 25505,
+  "HKD": 5,
   "USD": 2290
  },
- "excluded_cash": 25500,
+ "excluded_cash": 5,
  "earmark_marker": 25500,
  "earmark_bot_hkd": 0,
  "positions": [
