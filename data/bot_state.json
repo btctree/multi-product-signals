@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-25 23:25 UTC",
- "netliq": 200796,
+ "updated": "2026-12-25 23:35 UTC",
+ "netliq": 200795,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 5,
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-25 10:00 UTC",
+  "at": "2026-12-25 23:35 UTC",
   "dry": false,
-  "commit": "1a2d4ebd073d",
+  "commit": "3428f64ff1d1",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,7 +1215,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-25 10:00 UTC",
+  "at": "2026-12-25 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1238,11 +1238,11 @@
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 60615.39,
-    "sma100": 63479.24,
-    "pct_vs_sma100": -4.51,
+    "close": 60245.04,
+    "sma100": 63467.35,
+    "pct_vs_sma100": -5.08,
     "below": true,
-    "bar": "2026-12-24"
+    "bar": "2026-12-25"
    },
    "EU": {
     "index": "^STOXX50E",
@@ -1385,12 +1385,12 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-25 10:00 UTC",
+  "at": "2026-12-25 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-24",
+  "evening": true,
+  "close_through": "2026-12-25",
   "first_day": "2026-07-20",
   "netliq": 200795,
   "peak": 211626,
@@ -1417,13 +1417,13 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-25 10:00 UTC",
+  "at": "2026-12-25 23:35 UTC",
   "book_as_of": "2026-12-24",
   "book_generated_utc": "2026-12-24T22:43:36Z",
   "book_source": "file",
-  "settled_close": "2026-12-24",
-  "stale": false,
-  "trading_nav_hkd": 200190.5,
+  "settled_close": "2026-12-25",
+  "stale": true,
+  "trading_nav_hkd": null,
   "orders": [],
   "skips": [],
   "refused": null,
@@ -1450,19 +1450,9 @@
      "qty": 271,
      "last": 28.2000007629
     }
-   ],
-   "market": {
-    "stock_limit_pct": 27.5,
-    "stocks_pct": 0.0,
-    "defensive": true,
-    "rebalance": [],
-    "signals": 0,
-    "slots_used": 0,
-    "bar": 3032
-   }
+   ]
   },
-  "repeat": true,
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "exits_only": "book stale",
   "stop_checks": [
    {
     "symbol": "TBF",
