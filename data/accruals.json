@@ -90,8 +90,8 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-25 03:25 UTC",
-  "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
+  "checked": "2026-12-25 05:25 UTC",
+  "error": "",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
@@ -100,11 +100,11 @@
     "ccy": "EUR",
     "ending_base": null,
     "ending_local": 0.0,
-    "from_date": "2025-12-24",
+    "from_date": "2025-12-25",
     "fx_to_base": null,
     "reversal_local": -6.66,
     "starting_local": 0.0,
-    "to_date": "2026-12-23"
+    "to_date": "2026-12-24"
    }
   ],
   "open_dividends": [
@@ -114,20 +114,20 @@
     "con_id": 296457239,
     "description": "SS SPDR BB 1-3M T-BILL ETF",
     "ex_date": "2026-12-22",
-    "fx_to_base": 7.8352,
-    "gbp_rate": 0.78357,
-    "gross_base": 47.48,
-    "gross_gbp": 4.75,
+    "fx_to_base": 7.8381,
+    "gbp_rate": 0.78278,
+    "gross_base": 47.5,
+    "gross_gbp": 4.74,
     "gross_local": 6.06,
     "gross_rate": 0.318763,
-    "net_base": 33.22,
+    "net_base": 33.23,
     "net_gbp": 3.32,
     "net_local": 4.24,
     "pay_date": "2026-12-28",
     "qty": 19.0,
     "symbol": "BIL",
-    "tax_base": 14.26,
-    "tax_gbp": 1.43,
+    "tax_base": 14.27,
+    "tax_gbp": 1.42,
     "tax_local": 1.82,
     "wht_pct": 30.0
    },
@@ -137,20 +137,20 @@
     "con_id": 67531165,
     "description": "PROSHARES SHORT 20+ TREASURY",
     "ex_date": "2026-12-23",
-    "fx_to_base": 7.8352,
-    "gbp_rate": 0.78357,
-    "gross_base": 680.88,
-    "gross_gbp": 68.09,
+    "fx_to_base": 7.8381,
+    "gbp_rate": 0.78278,
+    "gross_base": 681.13,
+    "gross_gbp": 68.02,
     "gross_local": 86.9,
     "gross_rate": 0.335516,
-    "net_base": 476.62,
-    "net_gbp": 47.66,
+    "net_base": 476.79,
+    "net_gbp": 47.62,
     "net_local": 60.83,
     "pay_date": "2026-12-30",
     "qty": 259.0,
     "symbol": "TBF",
-    "tax_base": 204.26,
-    "tax_gbp": 20.43,
+    "tax_base": 204.34,
+    "tax_gbp": 20.41,
     "tax_local": 26.07,
     "wht_pct": 30.0
    },
@@ -160,19 +160,19 @@
     "con_id": 4661,
     "description": "AUTOMATIC DATA PROCESSING",
     "ex_date": "2026-12-11",
-    "fx_to_base": 7.8352,
-    "gbp_rate": 0.78357,
-    "gross_base": 133.98,
-    "gross_gbp": 13.4,
+    "fx_to_base": 7.8381,
+    "gbp_rate": 0.78278,
+    "gross_base": 134.03,
+    "gross_gbp": 13.39,
     "gross_local": 17.1,
     "gross_rate": 1.9,
-    "net_base": 93.79,
-    "net_gbp": 9.38,
+    "net_base": 93.82,
+    "net_gbp": 9.37,
     "net_local": 11.97,
     "pay_date": "2027-01-01",
     "qty": 9.0,
     "symbol": "ADP",
-    "tax_base": 40.19,
+    "tax_base": 40.21,
     "tax_gbp": 4.02,
     "tax_local": 5.13,
     "wht_pct": 30.0
@@ -183,8 +183,8 @@
     "con_id": 12869,
     "description": "THERMO FISHER SCIENTIFIC INC",
     "ex_date": "2026-12-15",
-    "fx_to_base": 7.8352,
-    "gbp_rate": 0.78357,
+    "fx_to_base": 7.8381,
+    "gbp_rate": 0.78278,
     "gross_base": 7.37,
     "gross_gbp": 0.74,
     "gross_local": 0.94,
@@ -201,8 +201,8 @@
     "wht_pct": 29.8
    }
   ],
-  "status": "error",
-  "updated": "2026-12-24 06:25 UTC"
+  "status": "ok",
+  "updated": "2026-12-25 05:25 UTC"
  },
  "live_ledger": {
   "base_ccy": "HKD",
@@ -214,11 +214,11 @@
    "EUR": 8.388671,
    "GBP": 10.024634,
    "HKD": 1.0,
-   "USD": 7.83695
+   "USD": 7.8369503
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-25 04:25 UTC"
+  "updated": "2026-12-25 05:25 UTC"
  },
  "schema": "accruals/1"
 }
