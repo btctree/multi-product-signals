@@ -318,7 +318,7 @@ def t1_the_card_and_its_three_model_rows(R):
     assert not errs, "renderBench threw:\n" + "\n".join(R[k] for k in errs)
     assert R["rej"] == [], R["rej"]
     h = R["all"]
-    assert "Growth vs S&P 500" in h, h[:300]
+    assert "Growth vs Indices &amp; Models" in h, h[:300]
     for row in ("This account", "S&P 500", "Dow Jones", "Nasdaq-100", "Worst dip<br>to 11 Sep"):
         assert row in h, "the table lost %r" % row
     for lab, n in (("All", 0), ("6M", 180), ("3M", 90), ("2M", 60), ("1M", 30)):

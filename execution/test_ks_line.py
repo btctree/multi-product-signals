@@ -110,7 +110,7 @@ def t1_no_kill_switch_on_the_card(R):
     errs = [k for k in R if k.endswith("Err")]
     assert not errs, "renderBench threw:\n" + "\n".join(R[k] for k in errs)
     for k, h in R["cards"].items():
-        assert "Growth vs S&P 500" in h and "This account" in h, (k, h[:200])
+        assert "Growth vs Indices &amp; Models" in h and "This account" in h, (k, h[:200])
         low = h.lower()
         for gone in ("kill switch", "sim_ks", "sim:", "#22d3ee", "would block", "log only", "replayed"):
             assert gone not in low, "the kill switch is back on the card (%s): %r" % (k, gone)

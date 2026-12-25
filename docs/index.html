@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <!-- Content stamp for the update check. Regenerate with
        python execution/stamp_app.py  (a test fails if it is stale). -->
-  <meta name="app-build" content="9cb940d26782">
+  <meta name="app-build" content="13d9c07268da">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Signals">
@@ -3071,12 +3071,12 @@ function renderBench(){
   const el=$('#bench-card'); if(!el) return;
   if(!BENCH){ el.innerHTML=''; return; }
   if(BENCH.err){ el.innerHTML=`<div class="card" style="padding:10px 14px;margin-bottom:10px">
-    <div class="nm">vs S&P 500 — could not load the history.</div></div>`; return; }
+    <div class="nm">Growth vs Indices &amp; Models — could not load the history.</div></div>`; return; }
   const r=benchCompute((BENCH.hist||{}).series, (BENCH.hist||{}).flows,
                        (BENCH.bench||{}).prices, BENCH_WIN, (BENCH.bench||{}).generated_at,
                        BENCH.others, BENCH.models);
   if(!r){ el.innerHTML=`<div class="card" style="padding:10px 14px;margin-bottom:10px">
-    <div class="nm">vs S&P 500 — not enough overlapping days yet.</div></div>`; return; }
+    <div class="nm">Growth vs Indices &amp; Models — not enough overlapping days yet.</div></div>`; return; }
   const gap=r.youEnd-r.benchEnd, sign=v=>(v>0?'+':'')+v.toFixed(1)+'%';
   // BOT is re-fetched every five minutes; the S&P side only moves once a day
   const live=(BOT&&typeof BOT.netliq==='number')
@@ -3117,7 +3117,7 @@ function renderBench(){
   // default; the text stays in the page, only hidden, and the choice is kept on
   // the phone (BENCH_NOTES). The models' one-line note is never folded.
   el.innerHTML=`<div class="card bench${BENCH_NOTES?'':' notes-off'}" style="padding:12px 14px;margin-bottom:10px">
-    <div class="nm">📈 Growth vs S&P 500</div>
+    <div class="nm">📈 Growth vs Indices &amp; Models</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${
       BENCH_WINS.map(w=>btn(w[0], w[0]===0&&clip?'Max':w[1])).join('')}</div>
     <!-- One row per line on the chart, all in the same shape (owner's request,
