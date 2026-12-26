@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-26 09:25 UTC",
+ "updated": "2026-12-26 10:00 UTC",
  "netliq": 200289,
  "base_ccy": "HKD",
  "cash": {
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-25 23:35 UTC",
+  "at": "2026-12-26 10:00 UTC",
   "dry": false,
-  "commit": "3428f64ff1d1",
+  "commit": "c679f5eb5c64",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,7 +1215,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-25 23:35 UTC",
+  "at": "2026-12-26 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1385,19 +1385,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-25 23:35 UTC",
+  "at": "2026-12-26 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-25",
   "first_day": "2026-07-20",
-  "netliq": 200795,
+  "netliq": 200289,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.12,
+  "fall_pct": 5.36,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,7 +1417,7 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-25 23:35 UTC",
+  "at": "2026-12-26 10:00 UTC",
   "book_as_of": "2026-12-24",
   "book_generated_utc": "2026-12-24T22:43:36Z",
   "book_source": "file",
@@ -1452,7 +1452,7 @@
     }
    ]
   },
-  "exits_only": "book stale",
+  "exits_only": "book stale; not the evening run - V19 orders go at 23:35 UTC only",
   "stop_checks": [
    {
     "symbol": "TBF",
