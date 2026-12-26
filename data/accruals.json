@@ -90,8 +90,8 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-26 04:25 UTC",
-  "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
+  "checked": "2026-12-26 06:25 UTC",
+  "error": "",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
@@ -100,11 +100,11 @@
     "ccy": "EUR",
     "ending_base": null,
     "ending_local": 0.0,
-    "from_date": "2025-12-25",
+    "from_date": "2025-12-26",
     "fx_to_base": null,
     "reversal_local": -6.66,
     "starting_local": 0.0,
-    "to_date": "2026-12-24"
+    "to_date": "2026-12-25"
    }
   ],
   "open_dividends": [
@@ -114,7 +114,7 @@
     "con_id": 296457239,
     "description": "SS SPDR BB 1-3M T-BILL ETF",
     "ex_date": "2026-12-22",
-    "fx_to_base": 7.8381,
+    "fx_to_base": 7.8382,
     "gbp_rate": 0.78278,
     "gross_base": 47.5,
     "gross_gbp": 4.74,
@@ -137,13 +137,13 @@
     "con_id": 67531165,
     "description": "PROSHARES SHORT 20+ TREASURY",
     "ex_date": "2026-12-23",
-    "fx_to_base": 7.8381,
+    "fx_to_base": 7.8382,
     "gbp_rate": 0.78278,
-    "gross_base": 681.13,
+    "gross_base": 681.14,
     "gross_gbp": 68.02,
     "gross_local": 86.9,
     "gross_rate": 0.335516,
-    "net_base": 476.79,
+    "net_base": 476.8,
     "net_gbp": 47.62,
     "net_local": 60.83,
     "pay_date": "2026-12-30",
@@ -160,7 +160,7 @@
     "con_id": 4661,
     "description": "AUTOMATIC DATA PROCESSING",
     "ex_date": "2026-12-11",
-    "fx_to_base": 7.8381,
+    "fx_to_base": 7.8382,
     "gbp_rate": 0.78278,
     "gross_base": 134.03,
     "gross_gbp": 13.39,
@@ -183,7 +183,7 @@
     "con_id": 12869,
     "description": "THERMO FISHER SCIENTIFIC INC",
     "ex_date": "2026-12-15",
-    "fx_to_base": 7.8381,
+    "fx_to_base": 7.8382,
     "gbp_rate": 0.78278,
     "gross_base": 7.37,
     "gross_gbp": 0.74,
@@ -201,8 +201,8 @@
     "wht_pct": 29.8
    }
   ],
-  "status": "error",
-  "updated": "2026-12-25 05:25 UTC"
+  "status": "ok",
+  "updated": "2026-12-26 06:25 UTC"
  },
  "live_ledger": {
   "base_ccy": "HKD",
@@ -217,7 +217,7 @@
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-26 05:25 UTC"
+  "updated": "2026-12-26 06:25 UTC"
  },
  "schema": "accruals/1"
 }
