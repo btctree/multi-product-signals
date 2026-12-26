@@ -90,8 +90,8 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-25 05:25 UTC",
-  "error": "",
+  "checked": "2026-12-26 00:25 UTC",
+  "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
@@ -201,7 +201,7 @@
     "wht_pct": 29.8
    }
   ],
-  "status": "ok",
+  "status": "error",
   "updated": "2026-12-25 05:25 UTC"
  },
  "live_ledger": {
@@ -217,7 +217,7 @@
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-25 23:25 UTC"
+  "updated": "2026-12-26 00:25 UTC"
  },
  "schema": "accruals/1"
 }
