@@ -90,7 +90,7 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-26 03:25 UTC",
+  "checked": "2026-12-26 04:25 UTC",
   "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
   "has_interest_section": true,
   "has_open_div_section": true,
@@ -217,7 +217,7 @@
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-26 03:25 UTC"
+  "updated": "2026-12-26 04:25 UTC"
  },
  "schema": "accruals/1"
 }
