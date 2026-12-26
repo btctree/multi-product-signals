@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "tickers": [
     "TXN",
     "WMT",
@@ -2866,7 +2866,7 @@
     "MSTR": "analyst: +41% momentum"
   },
   "lowvol_strikes": {
-    "0868.HK": 2
+    "0868.HK": 3
   },
   "nodata_strikes": {
     "EA": 4,
