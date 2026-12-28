@@ -90,7 +90,7 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-28 08:25 UTC",
+  "checked": "2026-12-28 10:00 UTC",
   "error": "<urlopen error [Errno -2] Name or service not known>",
   "has_interest_section": true,
   "has_open_div_section": true,
