@@ -206,18 +206,18 @@
  },
  "live_ledger": {
   "base_ccy": "HKD",
-  "div_base": 1784.18,
+  "div_base": 1784.13,
   "div_ccy": {
    "USD": 227.61
   },
   "fx": {
    "GBP": 10.029877,
    "HKD": 1.0,
-   "USD": 7.8390026
+   "USD": 7.8386703
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-28 14:25 UTC"
+  "updated": "2026-12-28 15:25 UTC"
  },
  "schema": "accruals/1"
 }
