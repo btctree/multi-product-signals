@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "tickers": [
     "TXN",
     "WMT",
@@ -788,7 +788,6 @@
     "0316.HK",
     "0322.HK",
     "0762.HK",
-    "0868.HK",
     "0968.HK",
     "0992.HK",
     "1044.HK",
@@ -2048,6 +2047,12 @@
         "CC=F"
       ],
       "via": "no Yahoo data 5 days running (delisted/renamed?)"
+    },
+    {
+      "date": "2026-12-28",
+      "tickers": [
+        "0868.HK"
+      ]
     }
   ],
   "add_reasons": {
@@ -2865,9 +2870,7 @@
     "6594.T": "analyst: near 52w high",
     "MSTR": "analyst: +41% momentum"
   },
-  "lowvol_strikes": {
-    "0868.HK": 4
-  },
+  "lowvol_strikes": {},
   "nodata_strikes": {
     "EA": 4,
     "WBD": 4
