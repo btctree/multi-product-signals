@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-28 23:25 UTC",
- "netliq": 200581,
+ "updated": "2026-12-28 23:35 UTC",
+ "netliq": 200580,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 5,
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-28 10:00 UTC",
+  "at": "2026-12-28 23:35 UTC",
   "dry": false,
-  "commit": "1625eb919fe1",
+  "commit": "6d182207882d",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,43 +1215,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-28 10:00 UTC",
+  "at": "2026-12-28 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7430.93,
-    "sma100": 7556.35,
-    "pct_vs_sma100": -1.66,
+    "close": 7418.97,
+    "sma100": 7553.31,
+    "pct_vs_sma100": -1.78,
     "below": true,
-    "bar": "2026-12-24"
+    "bar": "2026-12-28"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22697.41,
-    "sma100": 24034.66,
-    "pct_vs_sma100": -5.56,
+    "close": 22383.55,
+    "sma100": 23999.34,
+    "pct_vs_sma100": -6.73,
     "below": true,
-    "bar": "2026-12-24"
+    "bar": "2026-12-28"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 60245.04,
-    "sma100": 63467.35,
-    "pct_vs_sma100": -5.08,
+    "close": 59947.27,
+    "sma100": 63448.15,
+    "pct_vs_sma100": -5.52,
     "below": true,
-    "bar": "2026-12-25"
+    "bar": "2026-12-28"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6257.19,
-    "sma100": 6252.79,
-    "pct_vs_sma100": 0.07,
+    "close": 6290.64,
+    "sma100": 6253.13,
+    "pct_vs_sma100": 0.6,
     "below": false,
-    "bar": "2026-12-24"
+    "bar": "2026-12-28"
    }
   },
   "would_have_skipped": [
@@ -1385,19 +1385,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-28 10:00 UTC",
+  "at": "2026-12-28 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-25",
+  "evening": true,
+  "close_through": "2026-12-28",
   "first_day": "2026-07-20",
-  "netliq": 200367,
+  "netliq": 200580,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 5.32,
+  "fall_pct": 5.22,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,22 +1417,27 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-28 10:00 UTC",
-  "book_as_of": "2026-12-24",
-  "book_generated_utc": "2026-12-24T22:43:36Z",
+  "at": "2026-12-28 23:35 UTC",
+  "book_as_of": "2026-12-28",
+  "book_generated_utc": "2026-12-28T22:43:23Z",
   "book_source": "file",
-  "settled_close": "2026-12-25",
-  "stale": true,
-  "trading_nav_hkd": null,
+  "settled_close": "2026-12-28",
+  "stale": false,
+  "trading_nav_hkd": 198741.26,
   "orders": [],
-  "skips": [],
+  "skips": [
+   {
+    "symbol": "7832.T",
+    "reason": "signal E-Dip, but one lot (100) costs HK$34,155 and its slot is HK$9,858"
+   }
+  ],
   "refused": null,
   "whatif": [],
   "working": [],
   "method": "own account",
   "own": {
    "since": "2026-12-21",
-   "close": "2026-12-24",
+   "close": "2026-12-28",
    "stocks": [],
    "funds": [
     {
@@ -1443,36 +1448,31 @@
     {
      "symbol": "BIL",
      "qty": 98,
-     "last": 91.3199996948
+     "last": 91.3399963379
     },
     {
      "symbol": "USDU",
      "qty": 271,
-     "last": 28.2000007629
+     "last": 27.4899997711
     }
-   ]
-  },
-  "exits_only": "book stale; not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [
-   {
-    "symbol": "TBF",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "BIL",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "USDU",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
+   ],
+   "market": {
+    "stock_limit_pct": 42.3,
+    "stocks_pct": 0.0,
+    "defensive": true,
+    "rebalance": [],
+    "signals": 1,
+    "slots_used": 0,
+    "bar": 3034
    }
-  ],
+  },
+  "nav_parts": {
+   "free_cash": 17984,
+   "free_cash_parts": [
+    "USD 17,984"
+   ],
+   "working_buys": 0
+  },
   "results": []
  }
 }
