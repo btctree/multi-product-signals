@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-28 23:35 UTC",
+ "generated": "2026-12-29 05:25 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -3561,6 +3561,25 @@
  "dividends": {
   "payments": [
    {
+    "date": "2026-12-28",
+    "tax_year": "2026/27",
+    "symbol": "BIL",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 6.06,
+    "wht_local": 1.82,
+    "net_local": 4.24,
+    "gbp_rate": 0.78241,
+    "gross_gbp": 4.74,
+    "wht_gbp": 1.42,
+    "net_gbp": 3.32,
+    "wht_pct": 30.0,
+    "estimated": false,
+    "description": "BIL(US78468R6633) CASH DIVIDEND USD 0.318763 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US78468R6633",
+    "income_type": "interest"
+   },
+   {
     "date": "2026-12-10",
     "tax_year": "2026/27",
     "symbol": "LLY",
@@ -3978,11 +3997,11 @@
     "net_gbp": 32.59,
     "excluded_estimated": 0,
     "has_pil": false,
-    "interest_payments": 2,
+    "interest_payments": 3,
     "interest_excluded_estimated": 0,
-    "interest_gross_gbp": 20.14,
-    "interest_wht_gbp": 6.04,
-    "interest_net_gbp": 14.1,
+    "interest_gross_gbp": 24.88,
+    "interest_wht_gbp": 7.46,
+    "interest_net_gbp": 17.42,
     "allowance_gbp": 500.0,
     "above_allowance_gbp": 0.0
    }
