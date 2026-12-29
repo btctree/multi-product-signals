@@ -64,8 +64,8 @@ from growth_sims import config as CFG          # noqa: E402
 from growth_sims import growth_log as GL       # noqa: E402
 
 DATA_DIR = REPO / "data"
-# build_all's variant -> the growth line's key in config
-KEY_OF = {"d3e1": "d3e1", "mf": "d3e1_mf"}
+# build_all's variant (plus plain Model E) -> the growth line's key in config
+KEY_OF = {"d3e1": "d3e1", "mf": "d3e1_mf", "e": "e"}
 E1_TEXT = "the E1 earnings filter from SEC filings by filing date"
 E1_OFF_TEXT = "the E1 earnings filter SWITCHED OFF (a local check, not the live model)"
 
@@ -89,6 +89,11 @@ def day_after(day):
 
 
 def method_text(variant, e1_on):
+    if variant == "e":
+        return ("The nightly D3+E1 job's own frozen simulator of the bot's original plain Model E rules "
+                "(15 slots, two runs a weekday, IBKR costs, the HK$50,000 order cap, E dips only - no D3 breakouts, "
+                "no E1 earnings filter, no market filter), run on the prices that job saved, in cash until the %s "
+                "close and trading from the next session." % CFG.START)
     e1 = E1_TEXT if e1_on else E1_OFF_TEXT
     base = ("The nightly D3+E1 job's own frozen simulator of the bot's rules (15 slots, two runs a weekday, IBKR costs, the "
             "HK$50,000 order cap, %s), run on the prices that job saved, in cash until the %s close and trading from the next "
@@ -165,7 +170,7 @@ def main(argv=None):
                     help="on (default): E1 from the cached SEC copies (SEC asked only for a due copy, with SEC_USER_AGENT); "
                          "off: D3+E, NOT the live model - a local check")
     ap.add_argument("--end", help="last close, YYYY-MM-DD (default: the last settled close, not past the cache's last refresh)")
-    ap.add_argument("--variants", default="d3e1,mf", help="comma list of d3e1, mf (default both)")
+    ap.add_argument("--variants", default="d3e1,mf,e", help="comma list of d3e1, mf, e (default all three)")
     ap.add_argument("--published-dir", default=str(DATA_DIR),
                     help="where the D3+E1 job's committed curves are read from, for the default end (default: data/)")
     ap.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID") or "local", help="recorded in each new row")
@@ -186,6 +191,7 @@ def main(argv=None):
 
     from forward import frozen as FZ
     from forward import live_sim as LS
+    from forward.fp_sim import ForwardSim
     from shadow_d3e1 import check_curve as CK
     from shadow_d3e1 import run_shadow_curve as RSC
     import numpy as np
@@ -231,9 +237,43 @@ def main(argv=None):
     built, shared = {}, {}
     try:
         for e_end, group in sorted(groups.items()):
+            rsc_group = [v for v in group if v in ("d3e1", "mf")]
+            want_e = "e" in group
             try:
-                built.update(RSC.build_all(fz, now, a.cache_dir, variants=tuple(group), start=engine_start,
-                                           capital=CFG.CAPITAL_HKD, end=e_end, e1=a.e1, agent=agent, offline=True))
+                if rsc_group:
+                    built.update(RSC.build_all(fz, now, a.cache_dir, variants=tuple(rsc_group), start=engine_start,
+                                               capital=CFG.CAPITAL_HKD, end=e_end, e1=a.e1, agent=agent, offline=True))
+                elif want_e:
+                    # Load and gate the offline cache and install LS.DATA cleanly with zero SEC calls
+                    RSC.build_all(fz, now, a.cache_dir, variants=("d3e1",), start=engine_start,
+                                  capital=CFG.CAPITAL_HKD, end=e_end, e1="off", agent=agent, offline=True)
+                if want_e:
+                    s_eff_e = RSC.first_session_on_or_after(engine_start)
+                    e_cfg = dict(fz.settings["sim"], capital=float(CFG.CAPITAL_HKD), start=s_eff_e, end=e_end,
+                                 **fz.settings["arms"]["E_A"])
+                    t_e = time.time()
+                    e_res = ForwardSim(e_cfg, fp=True).go().result()
+                    e_sec = round(time.time() - t_e, 1)
+                    captured["e"] = {"res": e_res, "cfg": dict(e_cfg)}
+                    curve = e_res["curve"]
+                    if not len(curve):
+                        built["e"] = (None, {"refused": "the plain Model E simulator valued no day between %s and %s"
+                                                        % (s_eff_e, e_end)})
+                    else:
+                        e_model = spec("e")[1]
+                        e_doc = {
+                            "schema": CK.SCHEMA, "model": e_model,
+                            "engine": RSC.ENGINE_TEXT, "stock_list": RSC.stock_list_text(fz),
+                            "start_date": s_eff_e, "start_capital_hkd": CFG.CAPITAL_HKD,
+                            "generated_utc": utc_stamp(now), "as_of_bar": str(curve.index[-1].date()),
+                            "series": [[d.date().isoformat(), round(float(x), 2)] for d, x in curve.items()],
+                        }
+                        probs_e = CK.check_doc(e_doc, model=e_model, capital=CFG.CAPITAL_HKD,
+                                               start=engine_start, start_latest=s_eff_e)
+                        if probs_e:
+                            built["e"] = (None, {"refused": "the plain Model E curve fails its checks: " + "; ".join(probs_e)})
+                        else:
+                            built["e"] = (e_doc, {"variant": "e", "start_date": s_eff_e, "timings_s": {"sim": e_sec}})
             except RSC.Refused as e:
                 for v in group:
                     shared[v] = {"refused": str(e), "reports": getattr(e, "reports", None)}
@@ -263,7 +303,9 @@ def main(argv=None):
             if doc is None:
                 raise Refused(rep.get("refused") or "not built")
             e1_on = a.e1 == "on"
-            if e1_on:
+            if v == "e":
+                pass
+            elif e1_on:
                 probs = CK.check_report(rep, variant=v)
                 if probs:
                     raise Refused("; ".join(probs))
@@ -272,6 +314,8 @@ def main(argv=None):
             cap = captured.get(v)
             if cap is None:
                 raise Refused("no simulator result was seen")
+            if v == "e" and cap["cfg"].get("variant") != "E":
+                raise Refused("plain Model E ran with variant %r" % (cap["cfg"].get("variant"),))
             s_eff = rep["start_date"]
             if cap["cfg"].get("start") != s_eff or float(cap["cfg"].get("capital")) != float(CFG.CAPITAL_HKD):
                 raise Refused("the simulator ran with start %s, capital %s" % (cap["cfg"].get("start"), cap["cfg"].get("capital")))

@@ -1,6 +1,6 @@
-# Growth sims: three model lines from 20 Jul
+# Growth sims: four model lines from 20 Jul
 
-The Positions tab's "Growth vs S&P 500" card shows the account beside three MODEL lines. Each model is a simulation. It
+The Positions tab's "Growth vs Indices & Models" card shows the account beside four MODEL lines. Each model is a simulation. It
 starts in cash with the account's own money on the account's first day on the chart, follows its own rules every day
 after that, and gets a new day each night. These lines are not real money and are not traded. Nothing under `execution/`
 reads them, so they change nothing the bot does.
@@ -10,6 +10,7 @@ reads them, so they change nothing the bot does.
 | `v19` | `data/growth_sim_v19.json` | V19-Cap30-Live | V19's own engine (`engine/v19_runtime`, import only) on the nightly V19 job's price cache |
 | `d3e1` | `data/growth_sim_d3e1.json` | D3+E1 | the D3+E1 job's frozen simulator (`engine/shadow_d3e1`, `engine/forward`, import only) on that job's cache |
 | `d3e1_mf` | `data/growth_sim_d3e1_mf.json` | D3+E1 with market filter | the same, with the 100-day market filter |
+| `e` | `data/growth_sim_e.json` | Model E (plain) | the same frozen simulator, plain Model E dips only (no D3 breakouts, no E1 earnings filter, no market filter) |
 
 ## The start (`config.py`, one place each)
 

@@ -23,6 +23,8 @@ SPECS = {
              "model": "D3+E1"},
     "d3e1_mf": {"key": "d3e1_mf", "file": "growth_sim_d3e1_mf.json", "path": "data/growth_sim_d3e1_mf.json",
                 "model": "D3+E1 with market filter"},
+    "e": {"key": "e", "file": "growth_sim_e.json", "path": "data/growth_sim_e.json",
+          "model": "Model E (plain)"},
 }
 SPEC = SPECS
 KEYS = tuple(SPECS)
@@ -34,6 +36,7 @@ PUBLISHED = {
     "v19": ("data/v19_target_book.json",),
     "d3e1": ("data/d3e1_shadow_curve.json",),
     "d3e1_mf": ("data/d3e1_mf_shadow_curve.json",),
+    "e": ("data/d3e1_shadow_curve.json",),
 }
 
 # The check warns (never fails) when a file's last row is more than this many weekdays before its run date.

@@ -58,7 +58,8 @@ START, CAP = "2026-07-20", 208327
 GEN = "2026-09-12T00:00:00Z"            # SPY built after the 11 Sep close: settled to 11 Sep
 SPECS = [("gs_v19", "v19", "growth_sim_v19.json", "V19-Cap30-Live", "#338ced"),
          ("gs_d3e1", "d3e1", "growth_sim_d3e1.json", "D3+E1", "#a3e635"),
-         ("gs_d3e1_mf", "d3e1_mf", "growth_sim_d3e1_mf.json", "D3+E1 with market filter", "#f43f5e")]
+         ("gs_d3e1_mf", "d3e1_mf", "growth_sim_d3e1_mf.json", "D3+E1 with market filter", "#f43f5e"),
+         ("gs_e", "e", "growth_sim_e.json", "Model E (plain)", "#c084fc")]
 
 
 def weekdays(a, b):
@@ -117,8 +118,10 @@ def fixture():
     mf = gsim("d3e1_mf", "D3+E1 with market filter",
               [d for d in days if d not in ("2026-08-03", "2026-09-07")], 0.0005, 0.007,
               method="The same simulator with the 100-day market filter")
+    me = gsim("e", "Model E (plain)", days, 0.0006, 0.008,
+              method="The same frozen simulator running plain Model E dips only")
     return {"hist": {"series": series, "flows": flows}, "spy": spy, "others": others, "gen": GEN,
-            "v19": v19, "d3": d3, "mf": mf}
+            "v19": v19, "d3": d3, "mf": mf, "me": me}
 
 
 def account(g, win=0):
@@ -193,12 +196,12 @@ const test=String.raw`(async()=>{
   const draw=k=>{ try{ renderBench(); }catch(e){ R[k+'Err']=String(e&&e.stack||e); } return card(); };
   const dsOf=()=>CHARTS.length?CHARTS[CHARTS.length-1].data.datasets:[];
   const ok=j=>({kind:'ok', j}), none={kind:'notbuilt', status:404};
-  const files=(a,b,c)=>BENCH_MODELS.map((m,i)=>benchModelFile(m,[a,b,c][i]));
+  const files=(a,b,c,d)=>BENCH_MODELS.map((m,i)=>benchModelFile(m,[a,b,c,d][i]||none));
   const comp=(win,models)=>benchCompute(G.hist.series, G.hist.flows, G.spy, win, G.gen,
     BENCH_OTHERS.map((o,i)=>({...o, prices:G.others[i]})), models);
   R.saved=[...BENCH_HIDE].sort();
   BENCH_HIDE=new Set(); BENCH_WIN=0; BOT=null;
-  const all=files(ok(G.v19), ok(G.d3), ok(G.mf));
+  const all=files(ok(G.v19), ok(G.d3), ok(G.mf), ok(G.me));
   BENCH={hist:G.hist, bench:{prices:G.spy, generated_at:G.gen},
          others:BENCH_OTHERS.map((o,i)=>({...o, prices:G.others[i]})), models:all};
   CHARTS.length=0; R.all=draw('all'); await settle();
@@ -228,7 +231,7 @@ const test=String.raw`(async()=>{
   // the rules a file must meet (growth_log.problems rule 1, and that it is this line's file)
   const P=(j,i)=>growthSimProblem(j, BENCH_MODELS[i===undefined?1:i]);
   const D=G.d3, rw=f=>({...D, rows:f(D.rows.map(r=>({...r})))});
-  R.prob={good:P(D), goodV19:P(G.v19,0), goodMf:P(G.mf,2),
+  R.prob={good:P(D), goodV19:P(G.v19,0), goodMf:P(G.mf,2), goodE:P(G.me,3),
     notObj:P([]), schema:P({...D, schema:'growth_sim/2'}), swapKey:P(G.mf,1), swapBack:P(D,2),
     model:P({...D, model:'Original model (D3+E1)'}), start:P({...D, start_date:'2026-07-21'}),
     cap:P({...D, start_capital_hkd:208000}), capStr:P({...D, start_capital_hkd:'208327'}),
@@ -331,9 +334,9 @@ def t1_the_card_and_its_three_model_rows(R):
     assert "bnote" not in note, "the models' one-line note must never fold away"
     assert ("Each starts in cash with HK$208,327, your account on 20 Jul, follows its own rules every day, "
             "and keeps every past day as first worked out; a new day is added each night.") in note, note
-    # the three rows, in order, after the real lines, each its line's switch
+    # the four rows, in order, after the real lines, each its line's switch
     at = [h.index('<tr data-bk="%s" onclick="benchToggle(\'%s\')" style="cursor:pointer">' % (k, k))
-          for k in ("acct", "spy", "DIA", "QQQ", "gs_v19", "gs_d3e1", "gs_d3e1_mf")]
+          for k in ("acct", "spy", "DIA", "QQQ", "gs_v19", "gs_d3e1", "gs_d3e1_mf", "gs_e")]
     assert at == sorted(at) and h.index(hdr) < at[4], "the model rows must sit under their own header"
     for key, _id, _f, name, color in SPECS:
         r = _row(h, key)
@@ -362,7 +365,7 @@ def t2_each_file_on_its_own(R):
             in m), m
     assert ("D3+E1 — not drawn: its file is malformed (it is the file of another line (d3e1_mf))." in m), m
     assert "D3+E1 with market filter — could not be fetched (HTTP 503): try again." in m, m
-    for key in ("gs_v19", "gs_d3e1", "gs_d3e1_mf"):
+    for key in ("gs_v19", "gs_d3e1", "gs_d3e1_mf", "gs_e"):
         assert 'data-bk="%s"' % key not in m and 'data-gs="%s"' % key in m, key
     assert R["mixedKeys"] == ["acct", "spy", "DIA", "QQQ"], "a line drawn from a file that failed"
     assert "Models — simulated from 20 Jul" in m and "HK$208,327" in m, "the start falls back to the page's own"
@@ -370,7 +373,7 @@ def t2_each_file_on_its_own(R):
     assert "V19-Cap30-Live — could not be fetched (HTTP 429): try again." in e, e
     assert "D3+E1 — not drawn: its file is malformed (not valid JSON)." in e, e
     assert "D3+E1 with market filter — could not be fetched: try again." in e, e
-    assert R["none3"].count("building - the first nightly run draws it.") == 3
+    assert R["none3"].count("building - the first nightly run draws it.") == 4
     assert "color:var(--red)" not in R["none3"], "a file not built yet is calm, never red"
     # the money rows read the account alone, whatever the files
     for k in ("mixed", "errs", "none3"):
@@ -397,7 +400,7 @@ def t3_the_lines_on_the_charts_days(R):
     c = R["cAll"]
     assert c["labels"] == labels and _close(c["you"], you), "the account line is not the account"
     assert "2026-09-07" not in labels and "2026-09-08" in labels
-    docs = {"gs_v19": g["v19"], "gs_d3e1": g["d3"], "gs_d3e1_mf": g["mf"]}
+    docs = {"gs_v19": g["v19"], "gs_d3e1": g["d3"], "gs_d3e1_mf": g["mf"], "gs_e": g["me"]}
     got = {x["key"]: x for x in c["models"]}
     for key, doc in docs.items():
         line = got[key]
@@ -445,7 +448,7 @@ def t3_the_lines_on_the_charts_days(R):
     assert a["drawn"] is False and a["before"] is True and a["lastRow"] == "2026-09-01", a
     # the chart: solid, width 1.5, its colour, no spanGaps, "(simulated)" in the tooltip
     ds = {d["k"]: d for d in R["ds"]}
-    assert list(ds) == ["acct", "spy", "DIA", "QQQ", "gs_v19", "gs_d3e1", "gs_d3e1_mf"], list(ds)
+    assert list(ds) == ["acct", "spy", "DIA", "QQQ", "gs_v19", "gs_d3e1", "gs_d3e1_mf", "gs_e"], list(ds)
     for key, _i, _f, name, color in SPECS:
         d = ds[key]
         assert d["color"] == color and d["w"] == 1.5 and d["dash"] == [] and not d["spanGaps"], d
@@ -498,7 +501,7 @@ def t5_old_keys_toggles_and_the_refresh(R):
     assert R["hiddenDs"] == ["gs_v19"], R["hiddenDs"]
     assert R["store2"] == '["gs_v19"]', "a key that is not a line was stored: %r" % R["store2"]
     assert R["store3"] == "[]", R["store3"]
-    assert R["kept"] == ["ok", "ok", "ok"], "the five-minute refresh dropped the model lines"
+    assert R["kept"] == ["ok", "ok", "ok", "ok"], "the five-minute refresh dropped the model lines"
     print("t5 the old page's keys (sim_filter, sim_ks, fwd_d3e1, ...) ignored on load and on tap; a model "
           "row is its line's stored switch, kept by the rebuild and the chart; the refresh keeps the "
           "lines OK")
@@ -509,7 +512,7 @@ def t6_the_rules_and_the_footnote(R):
         print("t6 node not on PATH - skipped")
         return
     p = R["prob"]
-    for k in ("good", "goodV19", "goodMf", "dec2"):
+    for k in ("good", "goodV19", "goodMf", "goodE", "dec2"):
         assert p[k] == "", (k, p[k])
     want = {"notObj": "not a growth_sim file", "schema": "unknown schema growth_sim/2",
             "swapKey": "it is the file of another line (d3e1_mf)",

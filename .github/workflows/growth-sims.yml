@@ -1,11 +1,12 @@
 name: Growth sims (models from 20 Jul)
 
-# The Positions tab's "Growth vs S&P 500" card draws three MODEL lines beside the account. Each is a simulation that starts in
+# The Positions tab's "Growth vs Indices & Models" card draws four MODEL lines beside the account. Each is a simulation that starts in
 # cash with the account's own money (its NetLiq on 20 Jul 2026, its first day on the chart: engine/growth_sims/config.py) and
 # follows its own rules every day after that close:
 #   data/growth_sim_v19.json       V19-Cap30-Live             V19's own engine on the nightly V19 job's price cache
 #   data/growth_sim_d3e1.json      D3+E1                      the D3+E1 job's frozen simulator on that job's cache
 #   data/growth_sim_d3e1_mf.json   D3+E1 with market filter   the same, with the 100-day market filter
+#   data/growth_sim_e.json         Model E (plain)            the same frozen simulator, plain Model E dips only (no D3, no E1)
 # The files are ADD-ONLY (owner, 18 Dec 2026: past figures are never recalculated): a stored day never changes; each night only
 # appends the new days, joined on with the run's own day returns. See engine/growth_sims/README.md.
 #
@@ -190,7 +191,7 @@ jobs:
             git fetch --quiet --depth 1 origin +refs/heads/main:refs/remotes/origin/main
             git reset --quiet --hard origin/main
             refused=""
-            for key in v19 d3e1 d3e1_mf; do
+            for key in v19 d3e1 d3e1_mf e; do
               case "$key" in
                 v19) src="$RUNNER_TEMP/in/v19/growth_sim_v19.json" ;;
                 *) src="$RUNNER_TEMP/in/d3e1/growth_sim_${key}.json" ;;
@@ -212,14 +213,14 @@ jobs:
               echo "nothing new to commit"; pushed=yes; break
             fi
             staged=$(git diff --cached --name-only | grep -v -x -e data/growth_sim_v19.json -e data/growth_sim_d3e1.json \
-              -e data/growth_sim_d3e1_mf.json || true)
+              -e data/growth_sim_d3e1_mf.json -e data/growth_sim_e.json || true)
             if [ -n "$staged" ]; then echo "::error::refusing: other files staged: $staged"; exit 1; fi
             # the message comes from the files just checked and staged, never from the build jobs
             what=$(python3 -I engine/growth_sims/growth_log.py summary $(git diff --cached --name-only)) \
               || { echo "::error::cannot name the commit"; exit 1; }
             git commit --quiet -m "growth sims: ${what} [skip ci]" || { echo "::error::the commit failed"; exit 1; }
             other=$(git diff --name-only HEAD~1 HEAD | grep -v -x -e data/growth_sim_v19.json -e data/growth_sim_d3e1.json \
-              -e data/growth_sim_d3e1_mf.json || true)
+              -e data/growth_sim_d3e1_mf.json -e data/growth_sim_e.json || true)
             if [ -n "$other" ]; then echo "::error::refusing to push: the commit touches $other"; exit 1; fi
             if git push origin HEAD:refs/heads/main; then pushed=yes; break; fi
             echo "push race, retry $i"; sleep 10

@@ -611,7 +611,7 @@ def t5_the_notes_toggle(N):
     assert '<tr data-gs-note="1"><td colspan="4" class="nm"' in h and \
         "bnote" not in h[h.index('<tr data-gs-note="1">'):h.index("</tr>", h.index('<tr data-gs-note="1">'))], \
         "the models' one-line note must stay visible"
-    assert 'data-bk="gs_d3e1"' in h and h.count("building - the first nightly run draws it") == 2
+    assert 'data-bk="gs_d3e1"' in h and h.count("building - the first nightly run draws it") == 3
     assert h.index("Your worst dip") < h.index("note-tog") < h.index('id="bench-notes"')
     t1, t2 = N["none"]["t1"], N["none"]["t2"]
     assert t1 == {"notes": True, "text": "\u2212 Hide notes", "aria": "true", "off": False,

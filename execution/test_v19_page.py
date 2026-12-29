@@ -785,13 +785,13 @@ def t12_stops_only_runs_and_the_newer_word(R):
     gs = dict(re.findall(r"\{key:'gs_[a-z0-9_]+', id:'([a-z0-9_]+)', file:'growth_sim_[a-z0-9_]+\.json', "
                          r"name:'[^']*',\s*color:'(#[0-9a-f]{6})'\}", page))
     mc = dict(re.findall(r"color:'(#[0-9a-f]{6})', file:'(d3e1[a-z_]*)_shadow_curve\.json'", page))
-    assert gs == {"v19": "#338ced", "d3e1": "#a3e635", "d3e1_mf": "#f43f5e"}, gs
+    assert gs == {"v19": "#338ced", "d3e1": "#a3e635", "d3e1_mf": "#f43f5e", "e": "#c084fc"}, gs
     assert mc == {"#a3e635": "d3e1", "#f43f5e": "d3e1_mf"}, mc
     assert "short:'V19', color:'#338ced'" in page
     others = {"#29d086", "#93a4c0", "#ffc14d", "#4d9bff"}
     for k in ("color:'#29d086'", "color:'#93a4c0'", "color:'#ffc14d'", "color:'#4d9bff'"):
         assert k in page, k
-    assert not (set(gs.values()) & others) and len(set(gs.values())) == 3
+    assert not (set(gs.values()) & others) and len(set(gs.values())) == 4
     # narrow phones: the header's four boxes wrap to two rows instead of a sideways swipe
     assert "@media(max-width:380px){.stats{flex-wrap:wrap;overflow-x:visible}" in flat
     print("t12 the 10:00 UTC stops-only run: its checks with results, 'V19's buys and sells go at the 23:35 UTC "

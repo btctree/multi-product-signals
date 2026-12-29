@@ -47,7 +47,7 @@ CAP = C.CAPITAL_HKD
 NOW1 = "2026-07-31T23:10:00Z"
 NOW2 = "2026-08-07T23:10:00Z"
 NOW3 = "2026-08-14T23:10:00Z"
-FILES = ("data/growth_sim_v19.json", "data/growth_sim_d3e1.json", "data/growth_sim_d3e1_mf.json")
+FILES = ("data/growth_sim_v19.json", "data/growth_sim_d3e1.json", "data/growth_sim_d3e1_mf.json", "data/growth_sim_e.json")
 
 
 # ------------------------------------------------------------------------------------------------------------ fixtures --
@@ -120,8 +120,8 @@ def t1_config_is_the_account_on_its_first_day():
     assert C.CAPITAL_HKD == first["nl"] == 208327, (C.CAPITAL_HKD, first)
     assert isinstance(C.CAPITAL_HKD, int) and not isinstance(C.CAPITAL_HKD, bool)
     assert C.SCHEMA == "growth_sim/1"
-    assert C.KEYS == ("v19", "d3e1", "d3e1_mf")
-    want = {"v19": "V19-Cap30-Live", "d3e1": "D3+E1", "d3e1_mf": "D3+E1 with market filter"}
+    assert C.KEYS == ("v19", "d3e1", "d3e1_mf", "e")
+    want = {"v19": "V19-Cap30-Live", "d3e1": "D3+E1", "d3e1_mf": "D3+E1 with market filter", "e": "Model E (plain)"}
     for k in C.KEYS:
         s = C.SPECS[k]
         assert s["key"] == k and s["model"] == want[k], s
@@ -629,7 +629,7 @@ def t13_the_workflow_text():
     s = _commit_script(text)
     for f in FILES:
         assert s.count(f) == 2, (f, "named in both guards")                 # staged guard + commit guard
-    assert "for key in v19 d3e1 d3e1_mf; do" in s and 'dst="data/growth_sim_${key}.json"' in s
+    assert "for key in v19 d3e1 d3e1_mf e; do" in s and 'dst="data/growth_sim_${key}.json"' in s
     assert 'python3 -I engine/growth_sims/growth_log.py check "$src" --key "$key" --git-path "$dst"' in s
     assert '-m "growth sims: ${what} [skip ci]"' in s and "growth_log.py summary $(git diff --cached --name-only)" in s
     # the push retry loop: 3 tries, each from the newest main, never a rebase
@@ -729,13 +729,14 @@ def t14_the_commit_step_end_to_end():
         v2bad["rows"][3]["nav"] = round(v2bad["rows"][3]["nav"] + 1, 2)
         d1, _ = first_doc("d3e1")
         m1, _ = first_doc("d3e1_mf")
-        rc, out = night([("v19", v2bad), ("d3e1", d1), ("d3e1", m1)])
+        e1, _ = first_doc("e")
+        rc, out = night([("v19", v2bad), ("d3e1", d1), ("d3e1", m1), ("d3e1", e1)])
         assert rc == 1 and "::error::v19: refused by the check" in out and "not committed tonight: v19" in out, out
-        assert origin_log()[0] == "growth sims: d3e1 d3e1_mf to 2026-07-31 [skip ci]", origin_log()
+        assert origin_log()[0] == "growth sims: d3e1 d3e1_mf e to 2026-07-31 [skip ci]", origin_log()
         assert at_origin("data/growth_sim_v19.json") == v1 and at_origin("data/growth_sim_d3e1.json") == d1
-        assert at_origin("data/growth_sim_d3e1_mf.json") == m1
+        assert at_origin("data/growth_sim_d3e1_mf.json") == m1 and at_origin("data/growth_sim_e.json") == e1
         assert sorted(git(origin, "show", "--name-only", "--format=", "main").split()) == \
-            ["data/growth_sim_d3e1.json", "data/growth_sim_d3e1_mf.json"]
+            ["data/growth_sim_d3e1.json", "data/growth_sim_d3e1_mf.json", "data/growth_sim_e.json"]
 
         # night 3: nothing handed over (a night with nothing new): no commit, green
         n = len(origin_log())
@@ -771,6 +772,7 @@ def t16_never_past_a_close_the_model_job_published():
     assert C.PUBLISHED["v19"] == ("data/v19_target_book.json",)
     assert C.PUBLISHED["d3e1"] == ("data/d3e1_shadow_curve.json",)
     assert C.PUBLISHED["d3e1_mf"] == ("data/d3e1_mf_shadow_curve.json",)
+    assert C.PUBLISHED["e"] == ("data/d3e1_shadow_curve.json",)
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         a, b = td / "a.json", td / "b.json"
@@ -808,7 +810,7 @@ def t16_never_past_a_close_the_model_job_published():
     call = d3[d3.index("GL.published_close("):][:200]
     assert "CFG.PUBLISHED[KEY_OF[v]]" in call and "for v in variants" not in call, call
     assert 'early[v] = "the D3+E1 job\'s committed curve' in d3
-    assert "groups.setdefault(ends[v], []).append(v)" in d3 and "variants=tuple(group)" in d3 and "end=e_end" in d3
+    assert "groups.setdefault(ends[v], []).append(v)" in d3 and "variants=tuple(rsc_group)" in d3 and "end=e_end" in d3
     assert "if published and str(published) < end:" in d3 and "end = str(published)" in d3
     assert "if published < cut:" in v19 and "cut = published" in v19
     assert "--end" not in WF.read_text(encoding="utf-8"), "the nightly job must use the capped default end"
@@ -816,11 +818,12 @@ def t16_never_past_a_close_the_model_job_published():
     import importlib
     RD = importlib.import_module("growth_sims.run_d3e1_growth")
     RV = importlib.import_module("growth_sims.run_v19_growth")
-    texts = [RD.method_text(v, e1) for v in ("d3e1", "mf") for e1 in (True, False)]
+    texts = [RD.method_text(v, e1) for v in ("d3e1", "mf", "e") for e1 in (True, False)]
     texts += [RV.method_text(src) for src in ("the frozen audited ETF/FX files", "the ETF/FX files that job downloaded",
                                               "the given ETF/FX files")]
     assert max(len(t) for t in texts) <= 600, max(len(t) for t in texts)
     assert "100-day market filter" in RD.method_text("mf", True) and "market filter" not in RD.method_text("d3e1", True)
+    assert "plain Model E" in RD.method_text("e", True) and "no D3 breakouts" in RD.method_text("e", True)
     page = (REPO / "docs" / "index.html").read_text(encoding="utf-8")
     assert "if(method.length>800)" in page and "slice(0,400)" not in page
     print("t16 a line's default end never passes the as_of_bar its model's own job committed (the smallest of "
