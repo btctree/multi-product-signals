@@ -213,11 +213,11 @@
   "fx": {
    "GBP": 9.963324,
    "HKD": 1.0,
-   "USD": 7.841595
+   "USD": 7.841885
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-30 20:25 UTC"
+  "updated": "2026-12-30 21:25 UTC"
  },
  "schema": "accruals/1"
 }
