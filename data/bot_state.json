@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-30 23:25 UTC",
- "netliq": 201444,
+ "updated": "2026-12-30 23:35 UTC",
+ "netliq": 201449,
  "base_ccy": "HKD",
  "cash": {
   "HKD": 5,
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-30 10:00 UTC",
+  "at": "2026-12-30 23:35 UTC",
   "dry": false,
-  "commit": "3c8811f782f4",
+  "commit": "ff0aad6c9bb3",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,43 +1215,43 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-30 10:00 UTC",
+  "at": "2026-12-30 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
     "name": "S&P 500",
-    "close": 7393.4,
-    "sma100": 7550.14,
-    "pct_vs_sma100": -2.08,
+    "close": 7331.44,
+    "sma100": 7545.88,
+    "pct_vs_sma100": -2.84,
     "below": true,
-    "bar": "2026-12-29"
+    "bar": "2026-12-30"
    },
    "HK": {
     "index": "^HSI",
     "name": "Hang Seng",
-    "close": 22496.09,
-    "sma100": 23969.0,
-    "pct_vs_sma100": -6.15,
+    "close": 22723.81,
+    "sma100": 23939.55,
+    "pct_vs_sma100": -5.08,
     "below": true,
-    "bar": "2026-12-29"
+    "bar": "2026-12-30"
    },
    "JP": {
     "index": "^N225",
     "name": "Nikkei 225",
-    "close": 60755.81,
-    "sma100": 63412.09,
-    "pct_vs_sma100": -4.19,
+    "close": 61060.46,
+    "sma100": 63385.14,
+    "pct_vs_sma100": -3.67,
     "below": true,
-    "bar": "2026-12-29"
+    "bar": "2026-12-30"
    },
    "EU": {
     "index": "^STOXX50E",
     "name": "Euro Stoxx 50",
-    "close": 6296.88,
-    "sma100": 6250.86,
-    "pct_vs_sma100": 0.74,
+    "close": 6311.32,
+    "sma100": 6248.62,
+    "pct_vs_sma100": 1.0,
     "below": false,
-    "bar": "2026-12-29"
+    "bar": "2026-12-30"
    }
   },
   "would_have_skipped": [
@@ -1385,19 +1385,19 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-30 10:00 UTC",
+  "at": "2026-12-30 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-29",
+  "evening": true,
+  "close_through": "2026-12-30",
   "first_day": "2026-07-20",
-  "netliq": 201201,
+  "netliq": 201449,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
   "line": 194696,
-  "fall_pct": 4.93,
+  "fall_pct": 4.81,
   "would_block": false,
   "block_start": null,
   "block_end": null,
@@ -1417,13 +1417,13 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-30 10:00 UTC",
-  "book_as_of": "2026-12-29",
-  "book_generated_utc": "2026-12-29T22:43:09Z",
+  "at": "2026-12-30 23:35 UTC",
+  "book_as_of": "2026-12-30",
+  "book_generated_utc": "2026-12-30T22:43:08Z",
   "book_source": "file",
-  "settled_close": "2026-12-29",
+  "settled_close": "2026-12-30",
   "stale": false,
-  "trading_nav_hkd": 199324.83,
+  "trading_nav_hkd": 201281.58,
   "orders": [],
   "skips": [],
   "refused": null,
@@ -1432,57 +1432,42 @@
   "method": "own account",
   "own": {
    "since": "2026-12-21",
-   "close": "2026-12-29",
+   "close": "2026-12-30",
    "stocks": [],
    "funds": [
     {
      "symbol": "TBF",
      "qty": 259,
-     "last": 25.8500003815
+     "last": 25.9099998474
     },
     {
      "symbol": "BIL",
      "qty": 98,
-     "last": 91.3499984741
+     "last": 91.3700027466
     },
     {
      "symbol": "USDU",
      "qty": 271,
-     "last": 27.6399993896
+     "last": 27.6700000763
     }
    ],
    "market": {
-    "stock_limit_pct": 42.3,
+    "stock_limit_pct": 23.2,
     "stocks_pct": 0.0,
     "defensive": true,
     "rebalance": [],
     "signals": 0,
     "slots_used": 0,
-    "bar": 3035
+    "bar": 3036
    }
   },
-  "repeat": true,
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
-  "stop_checks": [
-   {
-    "symbol": "TBF",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "BIL",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   },
-   {
-    "symbol": "USDU",
-    "stop_from": "stored D3+E1 stop",
-    "stop": null,
-    "note": "no stop (a fund, or none recorded)"
-   }
-  ],
+  "nav_parts": {
+   "free_cash": 19646,
+   "free_cash_parts": [
+    "USD 19,646"
+   ],
+   "working_buys": 0
+  },
   "results": []
  }
 }
