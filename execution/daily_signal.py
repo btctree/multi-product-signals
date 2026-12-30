@@ -625,6 +625,202 @@ def v19_own_lines(block):
         return []
 
 
+V19_GATE_EXEMPT = ("3042.HK", "3046.HK", "GLD", "SLV", "GDX", "PDBC", "XLE")
+
+
+def _load_v19_book():
+    """Read v19_target_book.json from the repo next to BOT_STATE, falling back to V19_BOOK_URL.
+    Returns dict or None; never raises."""
+    local = os.path.join(os.path.dirname(BOT_STATE), "v19_target_book.json")
+    try:
+        if os.path.isfile(local):
+            with open(local, encoding="utf-8") as f:
+                doc = json.load(f)
+            if isinstance(doc, dict) and doc.get("schema") == "v19_target_book/1":
+                return doc
+    except Exception:
+        pass
+    try:
+        doc = get_json(V19_BOOK_URL)
+        if isinstance(doc, dict) and doc.get("schema") == "v19_target_book/1":
+            return doc
+    except Exception:
+        pass
+    return None
+
+
+def _fmt_gate(mkt, info):
+    mt = int(info.get("mt") or 1)
+    if mt in (3, 6):
+        tag = "T%d (blocked" % mt
+        e50 = info.get("e50_vs200_pct")
+        if isinstance(e50, (int, float)) and not isinstance(e50, bool) and -2.0 <= e50 < 0.0:
+            tag += ", e50 %+.1f%%" % e50
+        return "%s %s)" % (mkt, tag)
+    if mt == 4:
+        return "%s T4 (half)" % mkt
+    return "%s T%d (full)" % (mkt, mt)
+
+
+def _fmt_px(px, ccy):
+    pre = {"USD": "$", "JPY": "\u00a5", "HKD": "HK$"}.get(str(ccy or ""), "")
+    try:
+        v = float(px)
+    except (TypeError, ValueError):
+        return "?"
+    if v >= 1000:
+        return "%s%.0f" % (pre, v)
+    if v >= 10:
+        return "%s%.2f" % (pre, v)
+    return "%s%.3f" % (pre, v)
+
+
+def _fmt_hk_k(hkd):
+    try:
+        v = float(hkd)
+    except (TypeError, ValueError):
+        return "?"
+    return "HK$%.1fk" % (v / 1000.0) if v >= 1000.0 else "HK$%.0f" % v
+
+
+def v19_watch_lines(block, nav_hkd, held_syms=None, book=None):
+    """V19 mode: compact 'NEXT ENTRY WATCH (V19)' block showing market gates, next ETF
+    rebalance countdown, and the closest affordable near-entry stocks for this account.
+    Read-only advisory; never raises."""
+    try:
+        if os.environ.get("V19_DIGEST", "1") == "0":
+            return []
+        b = book if isinstance(book, dict) else _load_v19_book()
+        if not isinstance(b, dict):
+            return []
+        watch = b.get("upcoming_watch") if isinstance(b.get("upcoming_watch"), dict) else None
+        of = b.get("own_facts") if isinstance(b.get("own_facts"), dict) else None
+        if not watch and not of:
+            return []
+
+        markets = {}
+        if watch and isinstance(watch.get("markets"), dict):
+            for m in ("US", "JP", "HK"):
+                if isinstance(watch["markets"].get(m), dict):
+                    markets[m] = watch["markets"][m]
+        elif of and isinstance(of.get("mt"), dict):
+            for m in ("US", "JP", "HK"):
+                seq = of["mt"].get(m)
+                if isinstance(seq, list) and seq:
+                    markets[m] = {"mt": int(seq[-1])}
+        if not markets:
+            return []
+
+        rebal = watch.get("next_rebal_bars") if watch else None
+        if rebal is None and of and isinstance(of.get("bar"), int):
+            bar = int(of["bar"])
+            rebal = 0 if (bar % 15 == 0) else ((((bar // 15) + 1) * 15) - bar)
+
+        gate_parts = [_fmt_gate(m, markets[m]) for m in ("US", "JP", "HK") if m in markets]
+        if isinstance(rebal, int):
+            gate_parts.append("ETF rebal: %s" % ("tonight" if rebal == 0 else "%d bars" % rebal))
+
+        L = ["<b>\U0001F52D NEXT ENTRY WATCH (V19)</b>"]
+        L.append("Gates: " + esc(" · ".join(gate_parts)))
+
+        if not watch:
+            L.append("<i>Candidate list populates after the next nightly V19 build.</i>")
+            L.append("")
+            return L
+
+        nav = float(nav_hkd or 0.0)
+        if nav <= 0.0:
+            nav = float((block or {}).get("trading_nav_hkd") or 200000.0)
+        full_slot = nav * 0.10 * 0.992
+        half_slot = nav * 0.05 * 0.992
+        own_m = ((block or {}).get("own") or {}).get("market") if isinstance(block, dict) else None
+        slots_used = int(own_m.get("slots_used") or 0) if isinstance(own_m, dict) else 0
+        room_hkd = nav
+        if isinstance(own_m, dict) and own_m.get("stock_limit_pct") is not None:
+            lim = float(own_m.get("stock_limit_pct") or 0.0)
+            used = float(own_m.get("stocks_pct") or 0.0)
+            room_hkd = nav * max(0.0, (lim - used) / 100.0)
+
+        if slots_used >= 10:
+            L.append("<i>All 10 stock slots are in use - waiting for an exit first.</i>")
+            L.append("")
+            return L
+        if room_hkd < 2000.0:
+            L.append("<i>Stock exposure is at V19's current limit - no new stock room.</i>")
+            L.append("")
+            return L
+
+        held = set(str(s).upper() for s in (held_syms or ()))
+        open_aff, blocked_aff = [], []
+        for c in (watch.get("candidates") or []):
+            if not isinstance(c, dict) or not c.get("tk"):
+                continue
+            tk = str(c["tk"])
+            if tk.upper() in held:
+                continue
+            mk = str(c.get("mk") or "US")
+            mt = int((markets.get(mk) or {}).get("mt") or 1)
+            exempt = tk in V19_GATE_EXEMPT
+            lot = int(c.get("lot") or 1)
+            lot_hkd = float(c.get("lot_hkd") or 0.0)
+            if lot <= 0 or lot_hkd <= 0.0:
+                continue
+            if mt in (3, 6) and not exempt:
+                cap = min(full_slot, room_hkd)
+                qty = int(cap // lot_hkd) * lot
+                if qty >= lot:
+                    blocked_aff.append((c, qty, qty * (lot_hkd / lot)))
+            else:
+                cap = min(half_slot if (mt == 4 and not exempt) else full_slot, room_hkd)
+                qty = int(cap // lot_hkd) * lot
+                if qty >= lot:
+                    open_aff.append((c, qty, qty * (lot_hkd / lot)))
+
+        def _row_line(c, qty, est_hkd):
+            return ("• <code>%s</code> %s · RSI3 <b>%.1f</b> · %.0f%% 52wH · %+.0f%% 90d (%d sh ~%s)"
+                    % (esc(c["tk"]), esc(_fmt_px(c.get("px"), c.get("ccy"))),
+                       float(c.get("rsi3") or 0.0), float(c.get("pct_hi52") or 0.0),
+                       float(c.get("mom90_pct") or 0.0), int(qty), esc(_fmt_hk_k(est_hkd))))
+
+        if open_aff:
+            L.append("<i>Closest affordable (need RSI3 &lt; 25, ≥88% 52wH):</i>")
+            for c, qty, est in open_aff[:4]:
+                L.append(_row_line(c, qty, est))
+        elif blocked_aff:
+            L.append("<i>No affordable candidate in open markets; waiting on gate unlock:</i>")
+            for c, qty, est in blocked_aff[:3]:
+                L.append(_row_line(c, qty, est))
+        else:
+            L.append("<i>No trend-qualified affordable stocks near a dip right now.</i>")
+
+        od_shown = []
+        for c in (watch.get("on_deck") or []):
+            if not isinstance(c, dict) or not c.get("tk") or str(c["tk"]).upper() in held:
+                continue
+            mk = str(c.get("mk") or "US")
+            mt = int((markets.get(mk) or {}).get("mt") or 1)
+            exempt = str(c["tk"]) in V19_GATE_EXEMPT
+            if mt in (3, 6) and not exempt:
+                continue
+            lot = int(c.get("lot") or 1)
+            lot_hkd = float(c.get("lot_hkd") or 0.0)
+            cap = min(half_slot if (mt == 4 and not exempt) else full_slot, room_hkd)
+            if lot > 0 and lot_hkd > 0.0 and int(cap // lot_hkd) * lot >= lot:
+                od_shown.append("<code>%s</code> RSI3 %.1f · %+.0f%% 90d"
+                                % (esc(c["tk"]), float(c.get("rsi3") or 0.0),
+                                   float(c.get("mom90_pct") or 0.0)))
+            if len(od_shown) >= 2:
+                break
+        if od_shown:
+            L.append("On deck (need 90d &gt;30%): " + " · ".join(od_shown))
+
+        L.append("")
+        return L
+    except Exception as e:
+        log("v19 watch lines skipped: %s" % str(e)[:80])
+        return []
+
+
 def _v19_none(block, side):
     """The empty SELL or BUY list: say so when an earlier order on that side waits."""
     return ("   none new (one sent earlier is waiting - see below)"
@@ -1169,6 +1365,7 @@ def build_report(on_demand=False):
     if v19_live:
         L += _v19_waiting_lines(v19)
         L += v19_own_lines(v19)
+        L += v19_watch_lines(v19, est_netliq, held_syms=held_syms)
 
     if after_close:
         # One reason line per market, then its names - not a ~120-character

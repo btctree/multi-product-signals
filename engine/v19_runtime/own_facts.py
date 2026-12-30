@@ -204,6 +204,125 @@ def _panel_names(tickers, names):
     return out
 
 
+def _rsi3_last(c: np.ndarray) -> float | None:
+    """Wilder RSI(3) on a ticker's native valid closes (matches indicators.rsi)."""
+    if len(c) < 5:
+        return None
+    s = pd.Series(c[-60:], dtype=float)
+    d = s.diff()
+    up = d.clip(lower=0.0).ewm(alpha=1.0 / 3.0, adjust=False).mean()
+    dn = (-d.clip(upper=0.0)).ewm(alpha=1.0 / 3.0, adjust=False).mean()
+    u, v = float(up.iloc[-1]), float(dn.iloc[-1])
+    if not (math.isfinite(u) and math.isfinite(v)):
+        return None
+    if v <= 0.0:
+        return 100.0 if u > 0.0 else 50.0
+    return 100.0 - 100.0 / (1.0 + u / v)
+
+
+def upcoming_watch(proj, country_idx: dict) -> dict:
+    """Read-only summary of market gates and the closest near-entry stocks at this close.
+
+    Used only by execution/daily_signal.py for the Telegram Next Entry Watch block; the
+    trading bot (ib_bot.py / v19_own.py) never reads this field.
+    """
+    import v17_clean_engine as V17
+    x = proj["ext"]
+    CAL = proj["CAL"]
+    T = len(CAL) - 1
+    s = T - 1
+    pan, DATA, real, ctry = x["pan"], x["DATA"], x["real"], x["ctry"]
+    VALID, Close, ATR, MOM90 = pan["VALID"], pan["Close"], pan["ATR14"], pan["MOM90"]
+    SMA50 = pan.get("SMA50")
+    SMA200 = pan.get("SMA200")
+    tickers, mkts = pan["tickers"], pan["mkts"]
+    hk_lots = V17.load_hk_board_lots()
+
+    usd_arr = real["HKD_RATE"].to_numpy(float)
+    usd_hkd = float(usd_arr[s])
+    jpy_ser = DATA["USDJPY=X"]["Close"].reindex(CAL).ffill() if "USDJPY=X" in DATA else pd.Series(145.0, index=CAL)
+    usdjpy = float(jpy_ser.fillna(120.0).to_numpy(float)[s])
+    jpy_hkd = usd_hkd / max(50.0, usdjpy)
+    fx_map = {"US": usd_hkd, "JP": jpy_hkd, "HK": 1.0}
+    ccy_map = {"US": "USD", "JP": "JPY", "HK": "HKD"}
+
+    markets = {}
+    cal_hist = CAL[:T]
+    for m in ("US", "JP", "HK"):
+        mt = int(np.asarray(ctry[m])[s]) if m in ctry else 1
+        info = {"mt": mt}
+        idx_sym = (country_idx or {}).get(m)
+        if idx_sym and idx_sym in DATA:
+            ic = DATA[idx_sym]["Close"].reindex(cal_hist).ffill().dropna()
+            if len(ic) >= 200:
+                last_c = float(ic.iloc[-1])
+                s200 = float(ic.rolling(200).mean().iloc[-1])
+                e50 = float(ic.ewm(span=50, adjust=False).mean().iloc[-1])
+                if math.isfinite(s200) and s200 > 0 and math.isfinite(e50):
+                    info["vs200_pct"] = round((last_c / s200 - 1.0) * 100.0, 2)
+                    info["e50_vs200_pct"] = round((e50 / s200 - 1.0) * 100.0, 2)
+        markets[m] = info
+
+    cands, on_deck = [], []
+    for j in range(len(tickers)):
+        m, tk = mkts[j], tickers[j]
+        if m not in ("US", "JP", "HK") or not VALID[s, j]:
+            continue
+        c = float(Close[s, j])
+        atr = float(ATR[s, j])
+        m90 = float(MOM90[s, j])
+        if not (math.isfinite(c) and c > 0 and math.isfinite(atr) and math.isfinite(m90)):
+            continue
+        if m90 < 0.24 or (atr / c) <= 0.012:
+            continue
+        s50 = float(SMA50[s, j]) if SMA50 is not None else float("nan")
+        s200 = float(SMA200[s, j]) if SMA200 is not None else float("nan")
+        vi = np.flatnonzero(VALID[:T, j])
+        if len(vi) < 200:
+            continue
+        c_nat = Close[vi, j].astype(float)
+        if not math.isfinite(s50):
+            s50 = float(np.mean(c_nat[-50:]))
+        if not math.isfinite(s200):
+            s200 = float(np.mean(c_nat[-200:]))
+        if not (c > s200 and s50 > s200):
+            continue
+        hi52 = float(np.max(c_nat[-252:]))
+        if not (math.isfinite(hi52) and hi52 > 0):
+            continue
+        pct_hi52 = round(c / hi52 * 100.0, 1)
+        r3 = _rsi3_last(c_nat)
+        if r3 is None:
+            continue
+        lot = 1 if m == "US" else (100 if (m == "JP" or tk in V17.CRYPTO_HKEX_SYMS) else int(hk_lots.get(tk, 0)))
+        if lot <= 0:
+            continue
+        row = {
+            "tk": tk, "mk": m, "ccy": ccy_map[m], "px": round(c, 4 if c < 10 else 2),
+            "lot": int(lot), "lot_hkd": round(lot * c * fx_map[m], 2),
+            "rsi3": round(r3, 1), "pct_hi52": pct_hi52, "mom90_pct": round(m90 * 100.0, 1),
+        }
+        if m90 > 0.30 and pct_hi52 >= 85.0:
+            cands.append(row)
+        elif 0.24 <= m90 <= 0.30 and pct_hi52 >= 88.0 and r3 < 40.0:
+            on_deck.append(row)
+
+    cands.sort(key=lambda r: (r["rsi3"], -r["mom90_pct"]))
+    on_deck.sort(key=lambda r: (-r["mom90_pct"], r["rsi3"]))
+    bar = int(T)
+    rem = 0 if (bar % 15 == 0) else ((((bar // 15) + 1) * 15) - bar)
+    return {
+        "schema": "v19_upcoming_watch/1",
+        "as_of": str(CAL[s].date()),
+        "bar": bar,
+        "next_rebal_bars": int(rem),
+        "fx": {"USD": round(usd_hkd, 4), "JPY": round(jpy_hkd, 6), "HKD": 1.0},
+        "markets": markets,
+        "candidates": cands[:25],
+        "on_deck": on_deck[:6],
+    }
+
+
 def from_projection(base, proj, extra=()):
     """The book's "own_facts": from the run extended one session past tonight's close.
     extra: names the live account holds (account_names) - priced whatever V19 signalled."""

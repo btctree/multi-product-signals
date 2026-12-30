@@ -96,6 +96,7 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
     nxt = NO.book_fields(full, proj, str(CAL[-1].date()))
     # the market facts the bot applies V19's rules to its OWN account with (own_facts.py)
     facts = OF.from_projection(full, proj, OF.account_names(REPO))
+    watch = OF.upcoming_watch(proj, COUNTRY_IDX)
     del full, proj
 
     nav = float(r["eq"].iloc[-1])
@@ -149,6 +150,7 @@ def build(etf_dir: Path | None = None, parity: dict | None = None,
         "cash_hkd_equiv": cash_hkd_equiv,
         **nxt,
         "own_facts": facts,
+        "upcoming_watch": watch,
         "guards": {"max_gross": r["max_gross"],
                    "min_cash_ccy": r["min_cash_ccy"],
                    "max_non_cash_etf_realized_wt": r["max_non_cash_etf_realized_wt"],
