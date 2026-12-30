@@ -5,7 +5,7 @@
   "stock_list": "today's list, frozen 2026-11-05: 992 tickers, 882 of them simulated (880 stocks in US/JP/HK/EU + 2 crypto, never bought); holds 990 of V19's 990 tickers",
   "start_date": "2015-05-04",
   "start_capital_hkd": 200000,
-  "generated_utc": "2026-12-29T22:40:23Z",
+  "generated_utc": "2026-12-30T09:40:38Z",
   "as_of_bar": "2026-12-29",
   "series": [
     ["2015-05-04", 200041.44],
@@ -3049,6 +3049,6 @@
     ["2026-12-24", 1424033.99],
     ["2026-12-25", 1423618.51],
     ["2026-12-28", 1423891.31],
-    ["2026-12-29", 1423478.04]
+    ["2026-12-29", 1426155.68]
   ]
 }
