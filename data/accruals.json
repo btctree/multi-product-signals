@@ -90,21 +90,21 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-30 03:25 UTC",
-  "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
+  "checked": "2026-12-30 05:25 UTC",
+  "error": "",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
    {
-    "accrued_local": 6.66,
+    "accrued_local": 5.82,
     "ccy": "EUR",
     "ending_base": null,
     "ending_local": 0.0,
-    "from_date": "2025-12-29",
+    "from_date": "2025-12-30",
     "fx_to_base": null,
     "reversal_local": -6.66,
-    "starting_local": 0.0,
-    "to_date": "2026-12-28"
+    "starting_local": 0.84,
+    "to_date": "2026-12-29"
    }
   ],
   "open_dividends": [
@@ -114,19 +114,19 @@
     "con_id": 67531165,
     "description": "PROSHARES SHORT 20+ TREASURY",
     "ex_date": "2026-12-23",
-    "fx_to_base": 7.8386,
-    "gbp_rate": 0.78241,
-    "gross_base": 681.17,
+    "fx_to_base": 7.8373,
+    "gbp_rate": 0.78236,
+    "gross_base": 681.06,
     "gross_gbp": 67.99,
     "gross_local": 86.9,
     "gross_rate": 0.335516,
-    "net_base": 476.82,
+    "net_base": 476.74,
     "net_gbp": 47.59,
     "net_local": 60.83,
     "pay_date": "2026-12-30",
     "qty": 259.0,
     "symbol": "TBF",
-    "tax_base": 204.35,
+    "tax_base": 204.32,
     "tax_gbp": 20.4,
     "tax_local": 26.07,
     "wht_pct": 30.0
@@ -137,19 +137,19 @@
     "con_id": 140149911,
     "description": "WISDOMTREE BBG USD BULLISH",
     "ex_date": "2026-12-28",
-    "fx_to_base": 7.8386,
-    "gbp_rate": 0.78241,
-    "gross_base": 1678.71,
-    "gross_gbp": 167.56,
+    "fx_to_base": 7.8373,
+    "gbp_rate": 0.78236,
+    "gross_base": 1678.44,
+    "gross_gbp": 167.55,
     "gross_local": 214.16,
     "gross_rate": 0.79027,
-    "net_base": 1175.08,
-    "net_gbp": 117.29,
+    "net_base": 1174.89,
+    "net_gbp": 117.28,
     "net_local": 149.91,
     "pay_date": "2026-12-30",
     "qty": 271.0,
     "symbol": "USDU",
-    "tax_base": 503.63,
+    "tax_base": 503.55,
     "tax_gbp": 50.27,
     "tax_local": 64.25,
     "wht_pct": 30.0
@@ -160,14 +160,14 @@
     "con_id": 4661,
     "description": "AUTOMATIC DATA PROCESSING",
     "ex_date": "2026-12-11",
-    "fx_to_base": 7.8386,
-    "gbp_rate": 0.78241,
-    "gross_base": 134.04,
+    "fx_to_base": 7.8373,
+    "gbp_rate": 0.78236,
+    "gross_base": 134.02,
     "gross_gbp": 13.38,
     "gross_local": 17.1,
     "gross_rate": 1.9,
-    "net_base": 93.83,
-    "net_gbp": 9.37,
+    "net_base": 93.81,
+    "net_gbp": 9.36,
     "net_local": 11.97,
     "pay_date": "2027-01-01",
     "qty": 9.0,
@@ -183,8 +183,8 @@
     "con_id": 12869,
     "description": "THERMO FISHER SCIENTIFIC INC",
     "ex_date": "2026-12-15",
-    "fx_to_base": 7.8386,
-    "gbp_rate": 0.78241,
+    "fx_to_base": 7.8373,
+    "gbp_rate": 0.78236,
     "gross_base": 7.37,
     "gross_gbp": 0.74,
     "gross_local": 0.94,
@@ -201,23 +201,23 @@
     "wht_pct": 29.8
    }
   ],
-  "status": "error",
-  "updated": "2026-12-29 05:25 UTC"
+  "status": "ok",
+  "updated": "2026-12-30 05:25 UTC"
  },
  "live_ledger": {
   "base_ccy": "HKD",
-  "div_base": 1751.43,
+  "div_base": 1751.42,
   "div_ccy": {
    "USD": 223.37
   },
   "fx": {
    "GBP": 9.982916,
    "HKD": 1.0,
-   "USD": 7.84015
+   "USD": 7.8407
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-30 04:25 UTC"
+  "updated": "2026-12-30 05:25 UTC"
  },
  "schema": "accruals/1"
 }
