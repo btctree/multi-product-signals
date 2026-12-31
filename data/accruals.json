@@ -90,8 +90,8 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2026-12-31 00:25 UTC",
-  "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
+  "checked": "2026-12-31 02:25 UTC",
+  "error": "<urlopen error [Errno -2] Name or service not known>",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
@@ -206,18 +206,18 @@
  },
  "live_ledger": {
   "base_ccy": "HKD",
-  "div_base": 99.05,
+  "div_base": 99.07,
   "div_ccy": {
    "USD": 12.63
   },
   "fx": {
    "GBP": 9.967299,
    "HKD": 1.0,
-   "USD": 7.84235
+   "USD": 7.843582
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-31 01:25 UTC"
+  "updated": "2026-12-31 02:25 UTC"
  },
  "schema": "accruals/1"
 }
