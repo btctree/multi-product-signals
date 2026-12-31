@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-30 23:35 UTC",
+ "generated": "2026-12-31 05:25 UTC",
  "coverage_start": "2026-07-23",
  "years": {
   "2026/27": {
@@ -3561,6 +3561,44 @@
  "dividends": {
   "payments": [
    {
+    "date": "2026-12-30",
+    "tax_year": "2026/27",
+    "symbol": "USDU",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 214.16,
+    "wht_local": 64.25,
+    "net_local": 149.91,
+    "gbp_rate": 0.78747,
+    "gross_gbp": 168.64,
+    "wht_gbp": 50.59,
+    "net_gbp": 118.05,
+    "wht_pct": 30.0,
+    "estimated": false,
+    "description": "USDU(US97717W4713) CASH DIVIDEND USD 0.79027 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US97717W4713",
+    "income_type": "interest"
+   },
+   {
+    "date": "2026-12-30",
+    "tax_year": "2026/27",
+    "symbol": "TBF",
+    "ccy": "USD",
+    "type": "dividend",
+    "gross_local": 86.9,
+    "wht_local": 26.07,
+    "net_local": 60.83,
+    "gbp_rate": 0.78747,
+    "gross_gbp": 68.43,
+    "wht_gbp": 20.53,
+    "net_gbp": 47.9,
+    "wht_pct": 30.0,
+    "estimated": false,
+    "description": "TBF(US74347X8496) CASH DIVIDEND USD 0.335516 PER SHARE (Ordinary Dividend)",
+    "fund_isin": "US74347X8496",
+    "income_type": "interest"
+   },
+   {
     "date": "2026-12-28",
     "tax_year": "2026/27",
     "symbol": "BIL",
@@ -3997,11 +4035,11 @@
     "net_gbp": 32.59,
     "excluded_estimated": 0,
     "has_pil": false,
-    "interest_payments": 3,
+    "interest_payments": 5,
     "interest_excluded_estimated": 0,
-    "interest_gross_gbp": 24.88,
-    "interest_wht_gbp": 7.46,
-    "interest_net_gbp": 17.42,
+    "interest_gross_gbp": 261.95,
+    "interest_wht_gbp": 78.58,
+    "interest_net_gbp": 183.37,
     "allowance_gbp": 500.0,
     "above_allowance_gbp": 0.0
    }
