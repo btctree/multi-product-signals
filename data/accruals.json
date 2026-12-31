@@ -166,11 +166,11 @@
   },
   "fx": {
    "HKD": 1.0,
-   "USD": 7.8431063
+   "USD": 7.843567
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2026-12-31 13:25 UTC"
+  "updated": "2026-12-31 14:25 UTC"
  },
  "schema": "accruals/1"
 }
