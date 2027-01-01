@@ -90,8 +90,8 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2027-01-01 05:25 UTC",
-  "error": "<urlopen error [Errno -2] Name or service not known>",
+  "checked": "2027-01-01 07:25 UTC",
+  "error": "",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
@@ -100,11 +100,11 @@
     "ccy": "EUR",
     "ending_base": null,
     "ending_local": 0.0,
-    "from_date": "2025-12-31",
+    "from_date": "2026-01-01",
     "fx_to_base": null,
     "reversal_local": -6.66,
     "starting_local": 0.84,
-    "to_date": "2026-12-30"
+    "to_date": "2026-12-31"
    }
   ],
   "open_dividends": [
@@ -114,14 +114,14 @@
     "con_id": 4661,
     "description": "AUTOMATIC DATA PROCESSING",
     "ex_date": "2026-12-11",
-    "fx_to_base": 7.8415,
-    "gbp_rate": 0.78747,
-    "gross_base": 134.09,
-    "gross_gbp": 13.47,
+    "fx_to_base": 7.8427,
+    "gbp_rate": 0.78696,
+    "gross_base": 134.11,
+    "gross_gbp": 13.46,
     "gross_local": 17.1,
     "gross_rate": 1.9,
-    "net_base": 93.86,
-    "net_gbp": 9.43,
+    "net_base": 93.88,
+    "net_gbp": 9.42,
     "net_local": 11.97,
     "pay_date": "2027-01-01",
     "qty": 9.0,
@@ -137,8 +137,8 @@
     "con_id": 12869,
     "description": "THERMO FISHER SCIENTIFIC INC",
     "ex_date": "2026-12-15",
-    "fx_to_base": 7.8415,
-    "gbp_rate": 0.78747,
+    "fx_to_base": 7.8427,
+    "gbp_rate": 0.78696,
     "gross_base": 7.37,
     "gross_gbp": 0.74,
     "gross_local": 0.94,
@@ -155,8 +155,8 @@
     "wht_pct": 29.8
    }
   ],
-  "status": "error",
-  "updated": "2026-12-31 05:25 UTC"
+  "status": "ok",
+  "updated": "2027-01-01 07:25 UTC"
  },
  "live_ledger": {
   "base_ccy": "HKD",
@@ -170,7 +170,7 @@
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2027-01-01 06:25 UTC"
+  "updated": "2027-01-01 07:25 UTC"
  },
  "schema": "accruals/1"
 }
