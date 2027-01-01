@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-01 23:25 UTC",
+ "updated": "2027-01-01 23:35 UTC",
  "netliq": 202625,
  "base_ccy": "HKD",
  "cash": {
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2027-01-01 10:00 UTC",
+  "at": "2027-01-01 23:35 UTC",
   "dry": false,
-  "commit": "0f23a160162c",
+  "commit": "e3d4991d44ff",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,7 +1215,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2027-01-01 10:00 UTC",
+  "at": "2027-01-01 23:35 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1385,12 +1385,12 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2027-01-01 10:00 UTC",
+  "at": "2027-01-01 23:35 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": false,
-  "close_through": "2026-12-31",
+  "evening": true,
+  "close_through": "2027-01-01",
   "first_day": "2026-07-20",
   "netliq": 202625,
   "peak": 211626,
@@ -1417,13 +1417,13 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2027-01-01 10:00 UTC",
+  "at": "2027-01-01 23:35 UTC",
   "book_as_of": "2026-12-31",
   "book_generated_utc": "2026-12-31T22:43:15Z",
   "book_source": "file",
-  "settled_close": "2026-12-31",
-  "stale": false,
-  "trading_nav_hkd": 202475.14,
+  "settled_close": "2027-01-01",
+  "stale": true,
+  "trading_nav_hkd": null,
   "orders": [],
   "skips": [],
   "refused": null,
@@ -1450,19 +1450,9 @@
      "qty": 271,
      "last": 27.7999992371
     }
-   ],
-   "market": {
-    "stock_limit_pct": 23.2,
-    "stocks_pct": 0.0,
-    "defensive": true,
-    "rebalance": [],
-    "signals": 0,
-    "slots_used": 0,
-    "bar": 3037
-   }
+   ]
   },
-  "repeat": true,
-  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "exits_only": "book stale",
   "stop_checks": [
    {
     "symbol": "TBF",
