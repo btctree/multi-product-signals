@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-01 09:25 UTC",
+ "updated": "2027-01-01 10:00 UTC",
  "netliq": 202625,
  "base_ccy": "HKD",
  "cash": {
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2026-12-31 23:35 UTC",
+  "at": "2027-01-01 10:00 UTC",
   "dry": false,
-  "commit": "4f596102b735",
+  "commit": "0f23a160162c",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,7 +1215,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2026-12-31 23:35 UTC",
+  "at": "2027-01-01 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1385,14 +1385,14 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2026-12-31 23:35 UTC",
+  "at": "2027-01-01 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2026-12-31",
   "first_day": "2026-07-20",
-  "netliq": 202633,
+  "netliq": 202625,
   "peak": 211626,
   "peak_wealth": 219880,
   "peak_date": "2026-12-04",
@@ -1417,7 +1417,7 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2026-12-31 23:35 UTC",
+  "at": "2027-01-01 10:00 UTC",
   "book_as_of": "2026-12-31",
   "book_generated_utc": "2026-12-31T22:43:15Z",
   "book_source": "file",
@@ -1461,13 +1461,28 @@
     "bar": 3037
    }
   },
-  "nav_parts": {
-   "free_cash": 19648,
-   "free_cash_parts": [
-    "USD 19,648"
-   ],
-   "working_buys": 0
-  },
+  "repeat": true,
+  "exits_only": "not the evening run - V19 orders go at 23:35 UTC only",
+  "stop_checks": [
+   {
+    "symbol": "TBF",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "BIL",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   },
+   {
+    "symbol": "USDU",
+    "stop_from": "stored D3+E1 stop",
+    "stop": null,
+    "note": "no stop (a fund, or none recorded)"
+   }
+  ],
   "results": []
  }
 }
