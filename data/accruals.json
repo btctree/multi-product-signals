@@ -90,8 +90,8 @@
     "type": "broker_interest"
    }
   ],
-  "checked": "2027-01-01 03:25 UTC",
-  "error": "Flex SendRequest: Statement could not be generated at this time. Please try again shortly.",
+  "checked": "2027-01-01 05:25 UTC",
+  "error": "<urlopen error [Errno -2] Name or service not known>",
   "has_interest_section": true,
   "has_open_div_section": true,
   "interest_accruals": [
@@ -170,7 +170,7 @@
   },
   "int_base": 0.0,
   "int_ccy": {},
-  "updated": "2027-01-01 04:25 UTC"
+  "updated": "2027-01-01 05:25 UTC"
  },
  "schema": "accruals/1"
 }
