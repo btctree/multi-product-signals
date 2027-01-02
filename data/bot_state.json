@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-02 09:25 UTC",
+ "updated": "2027-01-02 10:00 UTC",
  "netliq": 202625,
  "base_ccy": "HKD",
  "cash": {
@@ -1177,9 +1177,9 @@
   }
  ],
  "config": {
-  "at": "2027-01-01 23:35 UTC",
+  "at": "2027-01-02 10:00 UTC",
   "dry": false,
-  "commit": "e3d4991d44ff",
+  "commit": "a895d30c8a11",
   "target_positions": 15,
   "sizing": "V19 target weight x trading NAV",
   "max_order_base": 50000.0,
@@ -1215,7 +1215,7 @@
  },
  "market_filter": {
   "mode": "shadow",
-  "at": "2027-01-01 23:35 UTC",
+  "at": "2027-01-02 10:00 UTC",
   "markets": {
    "US": {
     "index": "^GSPC",
@@ -1385,11 +1385,11 @@
  },
  "kill_switch_shadow": {
   "mode": "shadow",
-  "at": "2027-01-01 23:35 UTC",
+  "at": "2027-01-02 10:00 UTC",
   "trip": 0.08,
   "days": 20,
   "status": "ok",
-  "evening": true,
+  "evening": false,
   "close_through": "2027-01-01",
   "first_day": "2026-07-20",
   "netliq": 202625,
@@ -1417,7 +1417,7 @@
  },
  "v19": {
   "mode": "live",
-  "at": "2027-01-01 23:35 UTC",
+  "at": "2027-01-02 10:00 UTC",
   "book_as_of": "2026-12-31",
   "book_generated_utc": "2026-12-31T22:43:15Z",
   "book_source": "file",
@@ -1452,7 +1452,7 @@
     }
    ]
   },
-  "exits_only": "book stale",
+  "exits_only": "book stale; not the evening run - V19 orders go at 23:35 UTC only",
   "stop_checks": [
    {
     "symbol": "TBF",
